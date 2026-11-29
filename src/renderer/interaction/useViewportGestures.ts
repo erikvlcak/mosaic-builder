@@ -22,6 +22,8 @@ export interface ViewportGestureArgs {
     clientX: number;
     clientY: number;
   }) => void;
+  /** False while the document is a background tab (design D15). */
+  enabled?: boolean;
 }
 
 /**
@@ -47,7 +49,7 @@ export function useViewportGestures(args: ViewportGestureArgs): {
 
   useEffect(() => {
     const el = args.scrollRef.current;
-    if (el === null) return;
+    if (el === null || args.enabled === false) return;
 
     function onWheel(e: WheelEvent): void {
       const cur = s.current;
@@ -133,7 +135,7 @@ export function useViewportGestures(args: ViewportGestureArgs): {
       window.removeEventListener("pointercancel", onUp);
       window.removeEventListener("blur", onUp);
     };
-  }, [args.scrollRef]);
+  }, [args.scrollRef, args.enabled]);
 
   return { panning };
 }

@@ -32,10 +32,18 @@ function isTypingTarget(t: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
 
-export function useKeyboardShortcuts(h: ShortcutHandlers): void {
+/**
+ * `enabled` is false while the document is a background tab (design D15),
+ * so only the visible document answers shortcuts.
+ */
+export function useKeyboardShortcuts(
+  h: ShortcutHandlers,
+  enabled = true,
+): void {
   const hRef = useRef(h);
   hRef.current = h;
   useEffect(() => {
+    if (!enabled) return;
     function onKey(e: KeyboardEvent): void {
       const handlers = hRef.current;
       // Cmd/Ctrl-Z and Cmd/Ctrl-Shift-Z come first — they intentionally
@@ -108,5 +116,5 @@ export function useKeyboardShortcuts(h: ShortcutHandlers): void {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [enabled]);
 }

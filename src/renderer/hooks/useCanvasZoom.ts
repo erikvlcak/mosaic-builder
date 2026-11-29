@@ -126,6 +126,9 @@ export function useCanvasZoom(args: {
     const el = scrollRef.current;
     if (el === null) return;
     function applyFit(): void {
+      // A background tab is display:none and measures 0×0 (design D15). Skip
+      // it so the tab keeps its zoom and re-fits when it is shown again.
+      if (el!.clientWidth === 0 && el!.clientHeight === 0) return;
       // Keep the zoom-out floor current on every resize, even when we're not
       // in fit mode (the user may be zoomed in and about to zoom back out).
       recomputeFitFloor();

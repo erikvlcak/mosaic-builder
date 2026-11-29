@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { DefaultTextStyle } from "../../model/default-text-style";
 import { NumberField } from "./inputs/NumberField";
 import { ColorField } from "./inputs/ColorField";
@@ -9,16 +10,17 @@ interface Props {
 }
 
 export function TextStylePickerPanel({ value, onChange }: Props): JSX.Element {
+  const fontId = useId();
   function patch(p: Partial<DefaultTextStyle>): void {
     onChange({ ...value, ...p });
   }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <label htmlFor="text-picker-font" className="field">
+      <label htmlFor={fontId} className="field">
         <span className="field-label">Font</span>
         <select
-          id="text-picker-font"
+          id={fontId}
           aria-label="Font"
           className="input"
           value={value.font}

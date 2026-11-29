@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 
 interface Props {
   /**
@@ -34,9 +35,10 @@ export function Popover({
   const panelRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const documentActive = useDocumentActive();
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !documentActive) return;
     function onPointerDown(e: PointerEvent): void {
       const t = e.target;
       if (!(t instanceof Node)) return;
@@ -55,7 +57,7 @@ export function Popover({
       document.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [open, anchorRef]);
+  }, [open, documentActive, anchorRef]);
 
   if (!open) return null;
   return (

@@ -3,6 +3,7 @@ import type { Figure } from "../../model/types";
 import type { ExportStatus } from "../../hooks/useFigureExport";
 import { TIFF_DPI } from "../../hooks/useFigureExport";
 import { PDF_DPI } from "../../export/pdf";
+import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 
 interface Props {
   figure: Figure;
@@ -33,6 +34,7 @@ export function ExportMenu({
   const [open, setOpen] = useState(false);
   const [jpegOpen, setJpegOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement | null>(null);
+  const documentActive = useDocumentActive();
 
   const outW = Math.round(figure.canvas.widthPx * exportScale);
   const outH = Math.round(figure.canvas.heightPx * exportScale);
@@ -46,7 +48,7 @@ export function ExportMenu({
   const exporting = status.kind === "exporting";
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !documentActive) return;
     function onDoc(e: PointerEvent): void {
       if (wrapRef.current === null) return;
       if (!wrapRef.current.contains(e.target as Node)) {
@@ -66,7 +68,7 @@ export function ExportMenu({
       document.removeEventListener("pointerdown", onDoc);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, documentActive]);
 
   // Close the menu after a run is dispatched so the toast (success/error) is
   // the single feedback surface.

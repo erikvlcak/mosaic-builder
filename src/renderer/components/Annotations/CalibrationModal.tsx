@@ -10,10 +10,11 @@
  * intended for a future "calibrate from panel view" mode (M7+).
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Dispatch } from "react";
 import type { FigureAction } from "../../model/figure-actions";
 import { setImageCalibration } from "../../model/figure-actions";
+import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 
 interface Props {
   bitmap: ImageBitmap;
@@ -49,6 +50,8 @@ export function CalibrationModal({
   const [length, setLength] = useState<string>("100");
   const [unit, setUnit] = useState<"um" | "mm">("um");
   const [error, setError] = useState<string | null>(null);
+  const documentActive = useDocumentActive();
+  const lengthId = useId();
 
   // Fit-to-modal scale (preserve aspect).
   const fitScale = Math.min(MAX_W / bitmap.width, MAX_H / bitmap.height, 1);
@@ -113,6 +116,7 @@ export function CalibrationModal({
 
   // Keyboard: Escape closes; Enter saves.
   useEffect(() => {
+    if (!documentActive) return;
     function onKey(e: KeyboardEvent): void {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -129,7 +133,7 @@ export function CalibrationModal({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pts, length, unit]);
+  }, [pts, length, unit, documentActive]);
 
   return (
     <div
@@ -208,14 +212,14 @@ export function CalibrationModal({
           }}
         >
           <label
-            htmlFor="cal-len"
+            htmlFor={lengthId}
             className="field-row"
             style={{ marginRight: 4 }}
           >
             Length
           </label>
           <input
-            id="cal-len"
+            id={lengthId}
             type="number"
             className="input input-num"
             min={0}

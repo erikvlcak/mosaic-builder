@@ -1,4 +1,4 @@
-import type { Dispatch } from "react";
+import { useId, type Dispatch } from "react";
 import type { TextAnnotation } from "../../model/annotations";
 import type { FigureAction } from "../../model/figure-actions";
 import { updateAnnotation, removeAnnotation } from "../../model/figure-actions";
@@ -15,6 +15,7 @@ interface Props {
 }
 
 export function TextAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
+  const fontId = useId();
   function patch(p: Partial<TextAnnotation>, immediate = false): void {
     dispatch(updateAnnotation(anno.id, p));
     if (immediate) commit.flush();
@@ -29,10 +30,10 @@ export function TextAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
         onChange={(text) => patch({ text })}
         onBlur={commit.flush}
       />
-      <label htmlFor="text-anno-font" className="field">
+      <label htmlFor={fontId} className="field">
         <span className="field-label">Font</span>
         <select
-          id="text-anno-font"
+          id={fontId}
           aria-label="Font"
           className="input"
           value={anno.font}
