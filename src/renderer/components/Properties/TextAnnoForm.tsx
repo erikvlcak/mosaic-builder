@@ -6,20 +6,13 @@ import type { FieldCommit } from "../../hooks/useFieldCommit";
 import { TextField } from "./inputs/TextField";
 import { NumberField } from "./inputs/NumberField";
 import { ColorField } from "./inputs/ColorField";
+import { FONT_OPTIONS } from "./inputs/font-options";
 
 interface Props {
   anno: TextAnnotation;
   dispatch: Dispatch<FigureAction>;
   commit: FieldCommit;
 }
-
-const FONT_OPTIONS = [
-  "Arial, Helvetica, sans-serif",
-  "Helvetica, Arial, sans-serif",
-  "Times New Roman, serif",
-  "Georgia, serif",
-  "Courier New, monospace",
-];
 
 export function TextAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
   function patch(p: Partial<TextAnnotation>, immediate = false): void {

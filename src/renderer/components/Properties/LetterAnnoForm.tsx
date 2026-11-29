@@ -23,6 +23,7 @@ import type { FigureAction } from "../../model/figure-actions";
 import { setLetterOverride } from "../../model/figure-actions";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
 import { TextField } from "./inputs/TextField";
+import { FONT_OPTIONS } from "./inputs/font-options";
 
 type StyleField = "color" | "bgColor" | "font" | "sizePt" | "bold" | "italic";
 
@@ -37,14 +38,6 @@ interface Props {
   dispatch: Dispatch<FigureAction>;
   commit: FieldCommit;
 }
-
-const FONT_OPTIONS = [
-  "Arial, Helvetica, sans-serif",
-  "Helvetica, Arial, sans-serif",
-  "Times New Roman, serif",
-  "Georgia, serif",
-  "Courier New, monospace",
-];
 
 export function LetterAnnoForm({
   panelId,

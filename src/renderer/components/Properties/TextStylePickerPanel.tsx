@@ -1,19 +1,12 @@
 import type { DefaultTextStyle } from "../../model/default-text-style";
 import { NumberField } from "./inputs/NumberField";
 import { ColorField } from "./inputs/ColorField";
+import { FONT_OPTIONS } from "./inputs/font-options";
 
 interface Props {
   value: DefaultTextStyle;
   onChange: (next: DefaultTextStyle) => void;
 }
-
-const FONT_OPTIONS = [
-  "Arial, Helvetica, sans-serif",
-  "Helvetica, Arial, sans-serif",
-  "Times New Roman, serif",
-  "Georgia, serif",
-  "Courier New, monospace",
-];
 
 export function TextStylePickerPanel({ value, onChange }: Props): JSX.Element {
   function patch(p: Partial<DefaultTextStyle>): void {

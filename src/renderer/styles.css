@@ -732,6 +732,18 @@ body {
   gap: 6px;
 }
 
+/* Popover (STYLE ▸ Letters / Scale bar): a `.menu` panel that holds a form.
+   Its wrapper is the `position: relative` anchor. */
+.popover {
+  top: calc(100% + 4px);
+  left: 0;
+  width: 264px;
+  padding: 12px;
+  gap: 10px;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}
+
 .toast {
   display: flex;
   align-items: flex-start;
