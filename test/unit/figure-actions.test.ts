@@ -40,6 +40,7 @@ import {
   setLetterOverride,
   setGlobalStyle,
   setLettersEnabled,
+  setScalebarCornerAll,
   setImageCalibration,
   setOuterGutter,
   setPanelHidden,
@@ -1164,6 +1165,42 @@ describe("figureReducer (M6 annotations)", () => {
     const s0 = initialFigureState();
     const s1 = figureReducer(s0, setLettersEnabled(true));
     expect(s1).toBe(s0);
+  });
+
+  // ADD_ANNOTATION refuses a bar on an uncalibrated panel; this action
+  // doesn't care, so these states put the bars in directly.
+  function withBars(...bars: ScaleBarAnnotation[]): FigureState {
+    const s0 = initialFigureState();
+    return { ...s0, annotations: [...bars, textAnno("t1")] };
+  }
+
+  it("SET_SCALEBAR_CORNER_ALL moves every bar and the global corner (B10)", () => {
+    const s = withBars(
+      { ...scalebarAnno("sb1", "p1"), cornerOverride: "br" },
+      scalebarAnno("sb2", "p2"),
+    );
+    const s1 = figureReducer(s, setScalebarCornerAll("tl"));
+    expect(s1.globalStyle.scalebar.corner).toBe("tl");
+    expect(
+      s1.annotations.map((x) =>
+        x.kind === "scalebar" ? x.cornerOverride : x.kind,
+      ),
+    ).toEqual(["tl", "tl", "text"]);
+    expect(s1.annotations[2]).toBe(s.annotations[2]);
+    expect(s1.globalStyle.letters).toEqual(s.globalStyle.letters);
+  });
+
+  it("SET_SCALEBAR_CORNER_ALL with no bars sets only the global corner (B10)", () => {
+    const s0 = initialFigureState();
+    const s1 = figureReducer(s0, setScalebarCornerAll("bl"));
+    expect(s1.globalStyle.scalebar.corner).toBe("bl");
+    expect(s1.annotations).toBe(s0.annotations);
+  });
+
+  it("SET_SCALEBAR_CORNER_ALL returns the same state when everything already sits there", () => {
+    // DEFAULT_GLOBAL_STYLE.scalebar.corner is "br".
+    const s = withBars({ ...scalebarAnno("sb1", "p1"), cornerOverride: "br" });
+    expect(figureReducer(s, setScalebarCornerAll("br"))).toBe(s);
   });
 
   it("SET_IMAGE_CALIBRATION writes calibration onto a pool item", () => {

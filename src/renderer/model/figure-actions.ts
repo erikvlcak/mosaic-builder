@@ -21,7 +21,7 @@ import {
   type CellCoord,
 } from "./merge";
 import type { Annotation, AnnotationKind } from "./annotations";
-import type { GlobalAnnoStyle } from "./global-style";
+import type { Corner as AnnoCorner, GlobalAnnoStyle } from "./global-style";
 import { relocateImageBoundAnnotations } from "./relocate-anno";
 import {
   setTrackWeight,
@@ -93,6 +93,7 @@ export type FigureAction =
   | { type: "CLEAR_ALL_LETTER_OVERRIDES" }
   | { type: "SET_GLOBAL_STYLE"; style: GlobalAnnoStyle }
   | { type: "SET_LETTERS_ENABLED"; enabled: boolean }
+  | { type: "SET_SCALEBAR_CORNER_ALL"; corner: AnnoCorner }
   | {
       type: "SET_IMAGE_CALIBRATION";
       imageId: string;
@@ -251,6 +252,10 @@ export const setGlobalStyle = (style: GlobalAnnoStyle): FigureAction => ({
 export const setLettersEnabled = (enabled: boolean): FigureAction => ({
   type: "SET_LETTERS_ENABLED",
   enabled,
+});
+export const setScalebarCornerAll = (corner: AnnoCorner): FigureAction => ({
+  type: "SET_SCALEBAR_CORNER_ALL",
+  corner,
 });
 export const setImageCalibration = (
   imageId: string,
@@ -983,6 +988,31 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
           letters: { ...s.globalStyle.letters, enabled: a.enabled },
           scalebar: { ...s.globalStyle.scalebar },
         },
+      };
+    }
+
+    case "SET_SCALEBAR_CORNER_ALL": {
+      // Every placed bar stores its own cornerOverride (the draw code reads
+      // the global corner only for a bar without one), so the global corner
+      // alone would move nothing. Bars and default move in one action: one
+      // undo step.
+      let touched = false;
+      const annotations = s.annotations.map((x) => {
+        if (x.kind !== "scalebar" || x.cornerOverride === a.corner) return x;
+        touched = true;
+        return { ...x, cornerOverride: a.corner };
+      });
+      const globalSame = s.globalStyle.scalebar.corner === a.corner;
+      if (!touched && globalSame) return s;
+      return {
+        ...s,
+        annotations: touched ? annotations : s.annotations,
+        globalStyle: globalSame
+          ? s.globalStyle
+          : {
+              letters: { ...s.globalStyle.letters },
+              scalebar: { ...s.globalStyle.scalebar, corner: a.corner },
+            },
       };
     }
 
