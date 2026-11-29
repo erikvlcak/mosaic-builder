@@ -4,6 +4,10 @@ import { ExportMenu } from "./components/Toolbar/ExportMenu";
 import { GridControls } from "./components/Toolbar/GridControls";
 import { MergeControls } from "./components/Toolbar/MergeControls";
 import {
+  StyleControls,
+  type StylePopoverId,
+} from "./components/Toolbar/StyleControls";
+import {
   AnnotationToolbar,
   type Tool,
 } from "./components/Toolbar/AnnotationToolbar";
@@ -56,7 +60,6 @@ import {
   flipPanelV,
   resetPanelTransform,
   removeAnnotation,
-  setLettersEnabled,
   resetFigureAction,
   placeIntoPanel,
   restorePanelAt,
@@ -69,6 +72,7 @@ import {
   unplacePanel,
 } from "./model/figure-actions";
 import type { ScaleBarAnnotation } from "./model/annotations";
+import type { Corner } from "./model/global-style";
 import { useHistoryReducer } from "./state/use-history-reducer";
 import { isDirty } from "./state/dirty";
 import { applyLoadedProject } from "./state/load-project";
@@ -138,6 +142,9 @@ export function App(): JSX.Element {
   );
   const [defaultScalebarStyle, setDefaultScalebarStyle] =
     useState<DefaultScalebarStyle>(initialDefaultScalebarStyle);
+  // UI-only, like the picker defaults above: at most one STYLE popover open.
+  const [openStylePopover, setOpenStylePopover] =
+    useState<StylePopoverId | null>(null);
   // Space = hand tool (viewport pan override). Owned here, provided to
   // deep handlers via InteractionProvider.
   const spaceHeld = useSpaceHeldState();
@@ -571,6 +578,14 @@ export function App(): JSX.Element {
       history.commit();
     },
     [dispatch, history],
+  );
+
+  // "Corner (all bars)" also points the Scale tool's picker at that corner,
+  // so the next bar placed lands with the others (design D6).
+  const onScalebarCornerAll = useCallback(
+    (cornerOverride: Corner) =>
+      setDefaultScalebarStyle((prev) => ({ ...prev, cornerOverride })),
+    [],
   );
 
   // Placement tools are one-shot: the annotation layer returns to Select
@@ -1090,23 +1105,6 @@ export function App(): JSX.Element {
                 history.commit();
               }}
             />
-            <label
-              className="checkbox-row"
-              title="Show or hide auto-generated per-panel letter labels (A, B, C…)"
-              style={{ whiteSpace: "nowrap" }}
-            >
-              <input
-                type="checkbox"
-                checked={state.globalStyle.letters.enabled}
-                onChange={() =>
-                  dispatch(
-                    setLettersEnabled(!state.globalStyle.letters.enabled),
-                  )
-                }
-                data-testid="anno-letters-toggle"
-              />
-              Panel letters
-            </label>
           </ToolGroup>
           <span className="toolbar-divider" aria-hidden="true" />
           <ToolGroup label="Merge">
@@ -1121,6 +1119,17 @@ export function App(): JSX.Element {
           <span className="toolbar-divider" aria-hidden="true" />
           <ToolGroup label="Annotate">
             <AnnotationToolbar active={activeTool} onChange={setActiveTool} />
+          </ToolGroup>
+          <span className="toolbar-divider" aria-hidden="true" />
+          <ToolGroup label="Style">
+            <StyleControls
+              state={state}
+              dispatch={dispatch}
+              commit={fieldCommit}
+              open={openStylePopover}
+              onOpenChange={setOpenStylePopover}
+              onScalebarCornerAll={onScalebarCornerAll}
+            />
           </ToolGroup>
           <ToolGroup label="Zoom" atEnd>
             <ZoomControls

@@ -1,7 +1,7 @@
 /**
  * Toolbar exposing the annotation tool selector. The figure-wide "panel
- * letters" visibility toggle lives in the Grid group (it's a figure-wide
- * visibility control, not a placement tool).
+ * letters" visibility toggle heads STYLE ▸ Letters (it's a figure-wide
+ * style control, not a placement tool).
  */
 
 export type Tool = "select" | "text" | "symbol" | "scalebar";

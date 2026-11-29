@@ -748,6 +748,11 @@ body {
   font-weight: 600;
 }
 
+.popover-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
 .toast {
   display: flex;
   align-items: flex-start;
