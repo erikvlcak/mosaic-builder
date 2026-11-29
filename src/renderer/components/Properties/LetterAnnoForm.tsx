@@ -23,6 +23,7 @@ import type { FigureAction } from "../../model/figure-actions";
 import { setLetterOverride } from "../../model/figure-actions";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
 import { TextField } from "./inputs/TextField";
+import { ColorInputs } from "./inputs/ColorField";
 import { FONT_OPTIONS } from "./inputs/font-options";
 
 type StyleField = "color" | "bgColor" | "font" | "sizePt" | "bold" | "italic";
@@ -231,7 +232,7 @@ export function LetterAnnoForm({
         overridden={colorOverridden}
         onToggle={(on) => setOverrideEnabled("color", on)}
       >
-        <HexInput
+        <ColorInputs
           label="Color"
           value={effColor}
           onChange={(c) => patchStyle("color", c)}
@@ -244,7 +245,7 @@ export function LetterAnnoForm({
         overridden={bgOverridden}
         onToggle={(on) => setOverrideEnabled("bgColor", on)}
       >
-        <HexInput
+        <ColorInputs
           label="Background"
           value={effBg}
           allowAlpha
@@ -322,56 +323,5 @@ function OverrideRow({
       </div>
       {children}
     </div>
-  );
-}
-
-interface HexInputProps {
-  label: string;
-  value: string;
-  allowAlpha?: boolean;
-  onChange: (hex: string) => void;
-  onBlur: () => void;
-}
-
-const HEX6 = /^#[0-9A-Fa-f]{6}$/;
-const HEX8 = /^#[0-9A-Fa-f]{8}$/;
-
-/**
- * Inline color picker for the override form. Mirrors the swatch+hex layout
- * of `ColorField` without ColorField's own label row, which would repeat
- * the label `OverrideRow` already shows above it.
- */
-function HexInput({
-  label,
-  value,
-  allowAlpha = false,
-  onChange,
-  onBlur,
-}: HexInputProps): JSX.Element {
-  const swatch = value.length >= 7 ? value.slice(0, 7) : "#000000";
-  return (
-    <span style={{ display: "flex", gap: 6 }}>
-      <input
-        type="color"
-        aria-label={label}
-        className="input-color"
-        value={swatch}
-        onChange={(e) => onChange(e.currentTarget.value)}
-        onBlur={onBlur}
-      />
-      <input
-        type="text"
-        aria-label={`${label} hex`}
-        className="input"
-        value={value}
-        spellCheck={false}
-        onChange={(e) => {
-          const v = e.currentTarget.value;
-          if (HEX6.test(v) || (allowAlpha && HEX8.test(v))) onChange(v);
-        }}
-        onBlur={onBlur}
-        style={{ flex: 1, fontVariantNumeric: "tabular-nums" }}
-      />
-    </span>
   );
 }

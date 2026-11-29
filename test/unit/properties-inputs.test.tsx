@@ -85,6 +85,34 @@ describe("ColorField", () => {
     fireEvent.change(text, { target: { value: "#00FF00" } });
     expect(onChange).toHaveBeenLastCalledWith("#00FF00");
   });
+
+  it("offers a transparent toggle only with allowAlpha", async () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <ColorField label="Bg" value="#FF0000" onChange={onChange} />,
+    );
+    expect(screen.queryByLabelText("Bg transparent")).toBeNull();
+
+    rerender(
+      <ColorField label="Bg" value="#FF0000" allowAlpha onChange={onChange} />,
+    );
+    const toggle = screen.getByLabelText("Bg transparent");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    await userEvent.click(toggle);
+    expect(onChange).toHaveBeenLastCalledWith("#FFFFFF00");
+
+    rerender(
+      <ColorField
+        label="Bg"
+        value="#12345600"
+        allowAlpha
+        onChange={onChange}
+      />,
+    );
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    await userEvent.click(toggle);
+    expect(onChange).toHaveBeenLastCalledWith("#123456");
+  });
 });
 
 describe("SelectField", () => {

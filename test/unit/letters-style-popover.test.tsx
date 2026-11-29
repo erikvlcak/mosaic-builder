@@ -72,6 +72,23 @@ describe("LettersStylePopover", () => {
     expect(lastLetters()?.bgColor).toBe("#00000080");
   });
 
+  it("None clears the letter background and seals the step", () => {
+    const base = initialFigureState();
+    const state: FigureState = {
+      ...base,
+      globalStyle: {
+        ...base.globalStyle,
+        letters: { ...base.globalStyle.letters, bgColor: "#FFFFFF" },
+      },
+    };
+    const { lastLetters, commit } = setup(state);
+    fireEvent.click(screen.getByLabelText("Background transparent"));
+    const letters = lastLetters();
+    expect(letters).toBeDefined();
+    expect("bgColor" in letters!).toBe(false);
+    expectSealed(commit);
+  });
+
   it("size, padding and the default corner reach the letter style", () => {
     const { lastLetters, commit } = setup();
     fireEvent.change(screen.getByLabelText("Size (pt)"), {

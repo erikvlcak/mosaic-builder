@@ -10,7 +10,11 @@ import type { FigureState, LetterPattern } from "../../model/figure-state";
 import type { LetterStyle } from "../../model/global-style";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
 import { NumberField } from "../Properties/inputs/NumberField";
-import { ColorField } from "../Properties/inputs/ColorField";
+import {
+  ColorField,
+  TRANSPARENT_HEX,
+  isTransparentHex,
+} from "../Properties/inputs/ColorField";
 import { CornerField } from "../Properties/inputs/CornerField";
 import { SelectField } from "../Properties/inputs/SelectField";
 import { FONT_OPTIONS } from "../Properties/inputs/font-options";
@@ -132,9 +136,19 @@ export function LettersStylePopover({
       />
       <ColorField
         label="Background"
-        value={letters.bgColor ?? "#FFFFFF00"}
+        value={letters.bgColor ?? TRANSPARENT_HEX}
         allowAlpha
-        onChange={(bgColor) => patch({ bgColor })}
+        onChange={(bgColor) => {
+          if (!isTransparentHex(bgColor)) {
+            patch({ bgColor });
+            return;
+          }
+          if (letters.bgColor === undefined) return;
+          const { bgColor: _drop, ...rest } = letters;
+          dispatch(setGlobalStyle({ ...state.globalStyle, letters: rest }));
+          commit.markDirty();
+          commit.flush();
+        }}
         onBlur={commit.flush}
       />
       <label className="checkbox-row">
