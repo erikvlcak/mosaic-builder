@@ -37,6 +37,8 @@ interface Props {
   globalLetters: LetterStyle;
   dispatch: Dispatch<FigureAction>;
   commit: FieldCommit;
+  /** Opens STYLE ▸ Letters, where the figure-wide values live. */
+  onEditGlobalLetterStyle?: () => void;
 }
 
 export function LetterAnnoForm({
@@ -46,6 +48,7 @@ export function LetterAnnoForm({
   globalLetters,
   dispatch,
   commit,
+  onEditGlobalLetterStyle,
 }: Props): JSX.Element {
   const overrideStyle = override?.style;
   const overrideText = override?.text;
@@ -258,6 +261,15 @@ export function LetterAnnoForm({
       >
         Reset to global
       </button>
+      {onEditGlobalLetterStyle !== undefined && (
+        <button
+          type="button"
+          className="link-button"
+          onClick={onEditGlobalLetterStyle}
+        >
+          Edit global letter style…
+        </button>
+      )}
     </div>
   );
 }

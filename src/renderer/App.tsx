@@ -1340,6 +1340,7 @@ export function App(): JSX.Element {
             onAddImages={() => {
               void onAddImagesClick();
             }}
+            onEditGlobalLetterStyle={() => setOpenStylePopover("letters")}
           />
         </div>
         {calibratingImageId !== null && calibratingBitmap !== undefined && (

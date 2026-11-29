@@ -753,6 +753,22 @@ body {
   display: inline-flex;
 }
 
+/* A text-only button that reads as a link (e.g. "Edit global letter style…"). */
+.link-button {
+  appearance: none;
+  font: inherit;
+  font-size: 12px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--c-accent);
+  cursor: pointer;
+  align-self: flex-start;
+}
+.link-button:hover {
+  text-decoration: underline;
+}
+
 .toast {
   display: flex;
   align-items: flex-start;

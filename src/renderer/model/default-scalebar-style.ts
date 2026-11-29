@@ -10,7 +10,7 @@ import type { Corner } from "./global-style";
  * scalebar *visual* style (bar color, height, label font/size) lives in
  * `state.globalStyle.scalebar` — there is no per-annotation override for
  * those — so it intentionally does not appear here. Editing those goes
- * through `CanvasAndGlobalStyleForm`.
+ * through STYLE ▸ Scale bar (`ScalebarStylePopover`).
  */
 export interface DefaultScalebarStyle {
   lengthValue: number;
