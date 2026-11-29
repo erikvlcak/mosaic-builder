@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
-import { useMenuEvents } from "../../src/renderer/hooks/useMenuEvents";
+import {
+  routeDocumentMenuEvent,
+  useMenuEvents,
+} from "../../src/renderer/hooks/useMenuEvents";
 
 describe("useMenuEvents", () => {
-  it("subscribes via window.api.onMenuEvent and forwards to handlers", () => {
+  it("keeps tab events in the shell and hands every other event to the active document (B11, B13, B15, B16)", () => {
     let listener: ((ev: string) => void) | undefined;
     const unsubscribe = vi.fn();
     // Simulate the preload-injected window.api shape, restricted to what the
@@ -22,6 +25,34 @@ describe("useMenuEvents", () => {
     const handlers = {
       onNew: vi.fn(),
       onOpen: vi.fn(),
+      onCloseTab: vi.fn(),
+      onNextTab: vi.fn(),
+      onPrevTab: vi.fn(),
+      onDocumentEvent: vi.fn<(ev: string) => void>(),
+    };
+    const { unmount } = renderHook(() => useMenuEvents(handlers));
+    listener?.("menu:new");
+    listener?.("menu:close-tab");
+    listener?.("menu:next-tab");
+    listener?.("menu:prev-tab");
+    listener?.("menu:save");
+    listener?.("menu:undo");
+    expect(handlers.onNew).toHaveBeenCalledTimes(1);
+    expect(handlers.onCloseTab).toHaveBeenCalledTimes(1);
+    expect(handlers.onNextTab).toHaveBeenCalledTimes(1);
+    expect(handlers.onPrevTab).toHaveBeenCalledTimes(1);
+    expect(handlers.onDocumentEvent.mock.calls.map((c) => c[0])).toEqual([
+      "menu:save",
+      "menu:undo",
+    ]);
+    unmount();
+    expect(unsubscribe).toHaveBeenCalled();
+  });
+});
+
+describe("routeDocumentMenuEvent", () => {
+  it("maps each document menu event to its handler (B15)", () => {
+    const h = {
       onSave: vi.fn(),
       onSaveAs: vi.fn(),
       onExportPng: vi.fn(),
@@ -35,16 +66,13 @@ describe("useMenuEvents", () => {
       onZoomFit: vi.fn(),
       onZoomActual: vi.fn(),
     };
-    const { unmount } = renderHook(() => useMenuEvents(handlers));
-    listener?.("menu:save");
-    listener?.("menu:undo");
-    listener?.("menu:zoom-in");
-    listener?.("menu:zoom-fit");
-    expect(handlers.onSave).toHaveBeenCalledTimes(1);
-    expect(handlers.onUndo).toHaveBeenCalledTimes(1);
-    expect(handlers.onZoomIn).toHaveBeenCalledTimes(1);
-    expect(handlers.onZoomFit).toHaveBeenCalledTimes(1);
-    unmount();
-    expect(unsubscribe).toHaveBeenCalled();
+    routeDocumentMenuEvent("menu:save", h);
+    routeDocumentMenuEvent("menu:undo", h);
+    routeDocumentMenuEvent("menu:zoom-in", h);
+    routeDocumentMenuEvent("menu:zoom-fit", h);
+    expect(h.onSave).toHaveBeenCalledTimes(1);
+    expect(h.onUndo).toHaveBeenCalledTimes(1);
+    expect(h.onZoomIn).toHaveBeenCalledTimes(1);
+    expect(h.onZoomFit).toHaveBeenCalledTimes(1);
   });
 });
