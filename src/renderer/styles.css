@@ -744,6 +744,10 @@ body {
   overflow-y: auto;
 }
 
+.popover-title {
+  font-weight: 600;
+}
+
 .toast {
   display: flex;
   align-items: flex-start;
