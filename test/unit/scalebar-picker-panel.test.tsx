@@ -28,4 +28,16 @@ describe("ScalebarPickerPanel calibration status", () => {
     );
     expect(screen.queryByTestId("scalebar-cal-status")).toBeNull();
   });
+
+  it("labels its corner 'Corner (this bar)' (B10)", () => {
+    render(
+      <ScalebarPickerPanel
+        value={initialDefaultScalebarStyle()}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("group", { name: "Corner (this bar)" }),
+    ).toBeTruthy();
+  });
 });

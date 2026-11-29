@@ -64,7 +64,7 @@ export function ScalebarPickerPanel({
         onChange={(lengthUnit) => patch({ lengthUnit })}
       />
       <CornerField
-        label="Corner"
+        label="Corner (this bar)"
         value={value.cornerOverride}
         onChange={(cornerOverride) => patch({ cornerOverride })}
       />
