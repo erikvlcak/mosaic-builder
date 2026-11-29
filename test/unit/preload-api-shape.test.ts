@@ -36,9 +36,10 @@ describe("preload API contract", () => {
       loadProject: () => Promise.resolve({ ok: false, reason: "canceled" }),
       onMenuEvent: () => () => {},
       confirmDiscard: () => Promise.resolve("cancel"),
-      setDirty: () => {},
+      syncTabs: () => {},
       requestClose: () => {},
       onAppEvent: () => () => {},
+      onSelectTab: () => () => {},
     };
     expect(typeof fake.ping).toBe("function");
     expect(typeof fake.exportPng).toBe("function");

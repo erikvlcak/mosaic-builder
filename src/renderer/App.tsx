@@ -223,23 +223,35 @@ export function App(): JSX.Element {
   // clean-marking to the effect below, which runs after that render settles.
   const markCleanNextRef = useRef(false);
   const dirty = isDirty(state, savedStateRef.current);
+  const docName =
+    projectPath !== null ? basename(projectPath) : "untitled.mosaic";
+  const docNameRef = useRef(docName);
+  docNameRef.current = docName;
+  const syncDirtyToMain = useCallback((d: boolean) => {
+    window.api.syncTabs(
+      [{ id: "main", title: docNameRef.current, dirty: d }],
+      "main",
+    );
+  }, []);
   // Save happens synchronously against the current `state`, so it can mark
   // clean immediately.
   const markCleanNow = useCallback(() => {
     savedStateRef.current = stateRef.current;
-    window.api.setDirty(false);
-  }, []);
+    syncDirtyToMain(false);
+  }, [syncDirtyToMain]);
   // Keep main's cached dirty flag in sync so its window-close guard is correct,
   // and consume a deferred clean request once the post-dispatch state is live.
+  // Only on a change of dirty or name: main rebuilds the whole menu per sync.
   useEffect(() => {
-    if (markCleanNextRef.current) {
-      markCleanNextRef.current = false;
-      savedStateRef.current = state;
-      window.api.setDirty(false);
-      return;
-    }
-    window.api.setDirty(dirty);
-  }, [state, dirty]);
+    syncDirtyToMain(dirty);
+  }, [dirty, docName, syncDirtyToMain]);
+  // Runs after the sync above, so a deferred clean-mark has the last word.
+  useEffect(() => {
+    if (!markCleanNextRef.current) return;
+    markCleanNextRef.current = false;
+    savedStateRef.current = state;
+    syncDirtyToMain(false);
+  }, [state, syncDirtyToMain]);
 
   const selection = useMergeSelection();
 
@@ -889,7 +901,7 @@ export function App(): JSX.Element {
   // document is dirty. Returns true if the caller should proceed.
   const confirmDiscardIfDirty = useCallback(async (): Promise<boolean> => {
     if (!isDirty(stateRef.current, savedStateRef.current)) return true;
-    const choice = await window.api.confirmDiscard();
+    const choice = await window.api.confirmDiscard(docNameRef.current);
     if (choice === "cancel") return false;
     if (choice === "save") return onSaveProject();
     return true; // discard
@@ -967,17 +979,18 @@ export function App(): JSX.Element {
     onZoomActual: zoom.actualSize,
   });
 
-  // Window-close save flow: main shows the unsaved-changes dialog and, on
-  // "Save", pushes this event. Save, then ask main to close the now-clean
-  // window. If the save is canceled or fails, we simply don't call
-  // requestClose — the window stays open.
+  // Window-close flow: main holds the close while the figure is unsaved and
+  // pushes this event. Ask Save / Don't Save / Cancel, then let the window
+  // close. A cancelled or failed save keeps it open.
   useEffect(() => {
     return window.api.onAppEvent((ev) => {
-      if (ev === "app:before-close") {
-        void onSaveProject().then((saved) => {
-          if (saved) window.api.requestClose();
-        });
-      }
+      if (ev !== "app:before-close") return;
+      void (async () => {
+        const choice = await window.api.confirmDiscard(docNameRef.current);
+        if (choice === "cancel") return;
+        if (choice === "save" && !(await onSaveProject())) return;
+        window.api.requestClose();
+      })();
     });
   }, [onSaveProject]);
 
@@ -1057,7 +1070,7 @@ export function App(): JSX.Element {
               data-testid="doc-name"
               title={projectPath ?? "Unsaved figure"}
             >
-              {projectPath !== null ? basename(projectPath) : "untitled.mosaic"}
+              {docName}
               {dirty && (
                 <span
                   className="app-doc-dirty"
