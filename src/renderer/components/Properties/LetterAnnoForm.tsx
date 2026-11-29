@@ -9,9 +9,11 @@
  *    derived label as placeholder). Empty input clears the text override
  *    but preserves any style override (so a recolored letter doesn't lose
  *    its color when the user wipes the text).
- *  - Each style field has a paired "Use global" checkbox. Checked ⇒ field
- *    falls back to `globalStyle.letters`. Unchecking starts an override at
- *    the current global value so the user has a sensible starting point.
+ *  - Style fields are never disabled: editing one writes that field's
+ *    override, starting from the global value for every other field. The
+ *    paired "Use global" checkbox shows whether the field is overridden;
+ *    ticking it drops the override, unticking it seeds the override with
+ *    the current global value so the visible field doesn't jump.
  */
 
 import type { Dispatch } from "react";
@@ -123,8 +125,7 @@ export function LetterAnnoForm({
   const boldOverridden = overrideStyle?.bold !== undefined;
   const italicOverridden = overrideStyle?.italic !== undefined;
 
-  // Effective values shown in disabled (non-overridden) fields fall back
-  // to the global style.
+  // Un-overridden fields show the global value they currently inherit.
   const effColor = overrideStyle?.color ?? globalLetters.color;
   const effBg = overrideStyle?.bgColor ?? globalLetters.bgColor ?? "#FFFFFF00";
   const effFont = overrideStyle?.font ?? globalLetters.font;
@@ -150,7 +151,6 @@ export function LetterAnnoForm({
         <select
           aria-label="Font"
           className="input"
-          disabled={!fontOverridden}
           value={effFont}
           onChange={(e) => patchStyle("font", e.currentTarget.value, true)}
           style={{ width: "100%" }}
@@ -175,7 +175,6 @@ export function LetterAnnoForm({
           value={effSize}
           min={4}
           max={144}
-          disabled={!sizeOverridden}
           onChange={(e) => {
             const raw = e.currentTarget.value;
             if (raw === "") return;
@@ -211,7 +210,6 @@ export function LetterAnnoForm({
             className="btn"
             aria-label="Bold"
             aria-pressed={effBold}
-            disabled={!(boldOverridden || italicOverridden)}
             title="Bold"
             onClick={() => patchStyle("bold", !effBold, true)}
             style={{ fontWeight: 700, minWidth: 32 }}
@@ -223,7 +221,6 @@ export function LetterAnnoForm({
             className="btn"
             aria-label="Italic"
             aria-pressed={effItalic}
-            disabled={!(boldOverridden || italicOverridden)}
             title="Italic"
             onClick={() => patchStyle("italic", !effItalic, true)}
             style={{ fontStyle: "italic", minWidth: 32 }}
@@ -241,7 +238,6 @@ export function LetterAnnoForm({
         <HexInput
           label="Color"
           value={effColor}
-          disabled={!colorOverridden}
           onChange={(c) => patchStyle("color", c)}
           onBlur={commit.flush}
         />
@@ -255,7 +251,6 @@ export function LetterAnnoForm({
         <HexInput
           label="Background"
           value={effBg}
-          disabled={!bgOverridden}
           allowAlpha
           onChange={(c) => patchStyle("bgColor", c)}
           onBlur={commit.flush}
@@ -328,7 +323,6 @@ function OverrideRow({
 interface HexInputProps {
   label: string;
   value: string;
-  disabled: boolean;
   allowAlpha?: boolean;
   onChange: (hex: string) => void;
   onBlur: () => void;
@@ -339,14 +333,12 @@ const HEX8 = /^#[0-9A-Fa-f]{8}$/;
 
 /**
  * Inline color picker for the override form. Mirrors the swatch+hex layout
- * of `ColorField` but supports `disabled` so the field can be greyed out
- * when "Use global" is checked. We don't reach for ColorField because it
- * has no disabled prop and adding one ripples through every other form.
+ * of `ColorField` without ColorField's own label row, which would repeat
+ * the label `OverrideRow` already shows above it.
  */
 function HexInput({
   label,
   value,
-  disabled,
   allowAlpha = false,
   onChange,
   onBlur,
@@ -359,7 +351,6 @@ function HexInput({
         aria-label={label}
         className="input-color"
         value={swatch}
-        disabled={disabled}
         onChange={(e) => onChange(e.currentTarget.value)}
         onBlur={onBlur}
       />
@@ -369,7 +360,6 @@ function HexInput({
         className="input"
         value={value}
         spellCheck={false}
-        disabled={disabled}
         onChange={(e) => {
           const v = e.currentTarget.value;
           if (HEX6.test(v) || (allowAlpha && HEX8.test(v))) onChange(v);

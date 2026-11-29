@@ -106,4 +106,104 @@ describe("LetterAnnoForm", () => {
     const last = lastCall(dispatch);
     expect(last?.override).toEqual({ style: { color: "#FF0000" } });
   });
+
+  it("keeps every style field enabled while its 'Use global' is ticked (B1)", () => {
+    render(
+      <LetterAnnoForm
+        panelId="p1"
+        override={undefined}
+        derivedText="A"
+        globalLetters={DEFAULT_GLOBAL_STYLE.letters}
+        dispatch={vi.fn()}
+        commit={COMMIT}
+      />,
+    );
+    for (const name of [
+      "Font",
+      "Size (pt)",
+      "Color",
+      "Color hex",
+      "Background",
+      "Background hex",
+    ]) {
+      const field = screen.getByLabelText<HTMLInputElement>(name);
+      expect(field.disabled, name).toBe(false);
+    }
+    for (const name of ["Bold", "Italic"]) {
+      const btn = screen.getByRole<HTMLButtonElement>("button", { name });
+      expect(btn.disabled, name).toBe(false);
+    }
+  });
+
+  it("choosing a Font writes a font-only override and unticks its 'Use global' (B1)", async () => {
+    const dispatch = vi.fn();
+    const props = {
+      panelId: "p1",
+      derivedText: "B",
+      globalLetters: DEFAULT_GLOBAL_STYLE.letters,
+      dispatch,
+      commit: COMMIT,
+    };
+    const { rerender } = render(
+      <LetterAnnoForm {...props} override={undefined} />,
+    );
+    // userEvent, not fireEvent: a disabled <select> ignores a real choice,
+    // while fireEvent.change would still reach React's onChange.
+    await userEvent.selectOptions(screen.getByLabelText("Font"), "Georgia");
+    const override = lastCall(dispatch)?.override;
+    expect(override).toEqual({ style: { font: "Georgia, serif" } });
+
+    rerender(<LetterAnnoForm {...props} override={override ?? undefined} />);
+    const useGlobal =
+      screen.getByLabelText<HTMLInputElement>("Use global font");
+    expect(useGlobal.checked).toBe(false);
+    const font = screen.getByLabelText<HTMLSelectElement>("Font");
+    expect(font.value).toBe("Georgia, serif");
+  });
+
+  it("typing a Size writes a size-only override; ticking its 'Use global' drops it (B2)", () => {
+    const dispatch = vi.fn();
+    const props = {
+      panelId: "p1",
+      derivedText: "B",
+      globalLetters: DEFAULT_GLOBAL_STYLE.letters,
+      dispatch,
+      commit: COMMIT,
+    };
+    const { rerender } = render(
+      <LetterAnnoForm {...props} override={undefined} />,
+    );
+    fireEvent.change(screen.getByLabelText("Size (pt)"), {
+      target: { value: "18" },
+    });
+    expect(lastCall(dispatch)?.override).toEqual({ style: { sizePt: 18 } });
+
+    rerender(
+      <LetterAnnoForm {...props} override={{ style: { sizePt: 18 } }} />,
+    );
+    const useGlobal = screen.getByLabelText<HTMLInputElement>(
+      "Use global size (pt)",
+    );
+    expect(useGlobal.checked).toBe(false);
+    fireEvent.click(useGlobal);
+    // An empty override; the reducer's normalizeOverride turns it into a delete.
+    expect(lastCall(dispatch)?.override).toEqual({});
+  });
+
+  it("clicking Bold while Style uses global overrides bold only (B1)", () => {
+    const dispatch = vi.fn();
+    render(
+      <LetterAnnoForm
+        panelId="p1"
+        override={undefined}
+        derivedText="B"
+        globalLetters={DEFAULT_GLOBAL_STYLE.letters}
+        dispatch={dispatch}
+        commit={COMMIT}
+      />,
+    );
+    // DEFAULT_GLOBAL_STYLE.letters.bold is true, so the click turns it off.
+    fireEvent.click(screen.getByRole("button", { name: "Bold" }));
+    expect(lastCall(dispatch)?.override).toEqual({ style: { bold: false } });
+  });
 });
