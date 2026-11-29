@@ -1,0 +1,251 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import {
+  useTabs,
+  type DocumentHandle,
+  type LoadedProject,
+  type UseTabsDeps,
+} from "../../src/renderer/tabs/useTabs";
+import type { DiscardChoice, LoadProjectResult } from "../../src/preload/api";
+
+function loaded(filePath: string): LoadedProject {
+  return {
+    ok: true,
+    filePath,
+    file: {} as LoadedProject["file"],
+    images: [],
+    missing: [],
+  };
+}
+
+function setup(
+  opts: { choices?: DiscardChoice[]; load?: LoadProjectResult } = {},
+) {
+  const choices = [...(opts.choices ?? [])];
+  const api = {
+    confirmDiscard: vi.fn((_name: string) =>
+      Promise.resolve(choices.shift() ?? "cancel"),
+    ),
+    loadProject: vi.fn(() =>
+      Promise.resolve(
+        opts.load ?? ({ ok: false, reason: "canceled" } as const),
+      ),
+    ),
+    syncTabs: vi.fn(),
+    requestClose: vi.fn(),
+  } satisfies UseTabsDeps["api"];
+  let n = 0;
+  const deps: UseTabsDeps = {
+    api,
+    pushToast: vi.fn(),
+    newId: () => `t${++n}`,
+  };
+  const hook = renderHook(() => useTabs(deps));
+  const handle = (save = true): DocumentHandle => ({
+    handleMenuEvent: vi.fn(),
+    save: vi.fn(() => Promise.resolve(save)),
+    applyLoaded: vi.fn(() => Promise.resolve()),
+  });
+  return { api, hook, handle };
+}
+
+describe("useTabs", () => {
+  it("starts with one Untitled tab; New adds Untitled 2 and makes it active (B11)", () => {
+    const { hook } = setup();
+    expect(hook.result.current.activeTitle).toBe("Untitled");
+    act(() => hook.result.current.newTab());
+    expect(hook.result.current.infos).toHaveLength(2);
+    expect(hook.result.current.activeId).toBe("t2");
+    expect(hook.result.current.activeTitle).toBe("Untitled 2");
+  });
+
+  it("Open switches to a tab that has the file, loads into an untouched tab, else adds a tab (B12)", async () => {
+    const { hook, handle } = setup({ load: loaded("/figs/a.mosaic") });
+    const h1 = handle();
+    act(() => {
+      hook.result.current.register("t1", h1);
+      hook.result.current.reportMeta("t1", {
+        path: null,
+        dirty: false,
+        untouched: true,
+      });
+    });
+    await act(() => hook.result.current.open());
+    expect(h1.applyLoaded).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.infos).toHaveLength(1);
+
+    act(() => {
+      hook.result.current.reportMeta("t1", {
+        path: "/figs/a.mosaic",
+        dirty: false,
+        untouched: false,
+      });
+      hook.result.current.newTab();
+    });
+    expect(hook.result.current.activeId).toBe("t2");
+    await act(() => hook.result.current.open());
+    expect(hook.result.current.activeId).toBe("t1");
+    expect(hook.result.current.infos).toHaveLength(2);
+    expect(h1.applyLoaded).toHaveBeenCalledTimes(1);
+
+    act(() =>
+      hook.result.current.reportMeta("t1", {
+        path: "/figs/b.mosaic",
+        dirty: true,
+        untouched: false,
+      }),
+    );
+    await act(() => hook.result.current.open());
+    expect(hook.result.current.infos).toHaveLength(3);
+    expect(hook.result.current.activeTitle).toBe("a.mosaic");
+    expect(hook.result.current.entries[2]!.initialLoad?.filePath).toBe(
+      "/figs/a.mosaic",
+    );
+  });
+
+  it("closing an unsaved tab asks first: Cancel keeps it, Don't Save closes it; the last tab leaves a fresh Untitled (B13)", async () => {
+    const { api, hook, handle } = setup({ choices: ["cancel", "discard"] });
+    act(() => {
+      hook.result.current.register("t1", handle());
+      hook.result.current.reportMeta("t1", {
+        path: null,
+        dirty: true,
+        untouched: false,
+      });
+    });
+    expect(await act(() => hook.result.current.closeTab("t1"))).toBe(false);
+    expect(api.confirmDiscard).toHaveBeenLastCalledWith("Untitled");
+    expect(hook.result.current.infos.map((t) => t.id)).toEqual(["t1"]);
+    expect(await act(() => hook.result.current.closeTab("t1"))).toBe(true);
+    expect(hook.result.current.infos.map((t) => t.id)).toEqual(["t2"]);
+    expect(hook.result.current.activeTitle).toBe("Untitled");
+  });
+
+  it("Save in the close prompt saves first and keeps the tab when the save fails (B13)", async () => {
+    const { hook, handle } = setup({ choices: ["save", "save"] });
+    const failing = handle(false);
+    act(() => {
+      hook.result.current.newTab();
+      hook.result.current.register("t2", failing);
+      hook.result.current.reportMeta("t2", {
+        path: null,
+        dirty: true,
+        untouched: false,
+      });
+    });
+    expect(await act(() => hook.result.current.closeTab("t2"))).toBe(false);
+    expect(failing.save).toHaveBeenCalledTimes(1);
+    const ok = handle(true);
+    act(() => hook.result.current.register("t2", ok));
+    expect(await act(() => hook.result.current.closeTab("t2"))).toBe(true);
+    expect(hook.result.current.infos.map((t) => t.id)).toEqual(["t1"]);
+    expect(hook.result.current.activeId).toBe("t1");
+  });
+
+  it("closing the window asks about each unsaved tab in turn; Cancel on the second keeps both (B14)", async () => {
+    const { api, hook, handle } = setup({ choices: ["save", "cancel"] });
+    const h1 = handle();
+    const h2 = handle();
+    act(() => {
+      hook.result.current.newTab();
+      hook.result.current.register("t1", h1);
+      hook.result.current.register("t2", h2);
+      hook.result.current.reportMeta("t1", {
+        path: "/a.mosaic",
+        dirty: true,
+        untouched: false,
+      });
+      hook.result.current.reportMeta("t2", {
+        path: null,
+        dirty: true,
+        untouched: false,
+      });
+    });
+    await act(() => hook.result.current.closeWindow());
+    expect(api.confirmDiscard.mock.calls.map((c) => c[0])).toEqual([
+      "a.mosaic",
+      "Untitled 2",
+    ]);
+    expect(h1.save).toHaveBeenCalledTimes(1);
+    expect(api.requestClose).not.toHaveBeenCalled();
+    expect(hook.result.current.infos).toHaveLength(2);
+    expect(hook.result.current.activeId).toBe("t2");
+  });
+
+  it("closing the window closes once every unsaved tab is saved or discarded (B14)", async () => {
+    const { api, hook, handle } = setup({ choices: ["discard", "save"] });
+    act(() => {
+      hook.result.current.newTab();
+      hook.result.current.register("t1", handle());
+      hook.result.current.register("t2", handle());
+      hook.result.current.reportMeta("t1", {
+        path: null,
+        dirty: true,
+        untouched: false,
+      });
+      hook.result.current.reportMeta("t2", {
+        path: null,
+        dirty: true,
+        untouched: false,
+      });
+    });
+    await act(() => hook.result.current.closeWindow());
+    expect(api.requestClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("cycles through the tabs and keeps main's tab list current (B16)", () => {
+    const { api, hook } = setup();
+    act(() => {
+      hook.result.current.newTab();
+      hook.result.current.newTab();
+    });
+    act(() => hook.result.current.cycle(1));
+    expect(hook.result.current.activeId).toBe("t1");
+    act(() => hook.result.current.cycle(-1));
+    expect(hook.result.current.activeId).toBe("t3");
+    act(() => hook.result.current.select("t2"));
+    expect(api.syncTabs).toHaveBeenLastCalledWith(
+      [
+        { id: "t1", title: "Untitled", dirty: false },
+        { id: "t2", title: "Untitled 2", dirty: false },
+        { id: "t3", title: "Untitled 3", dirty: false },
+      ],
+      "t2",
+    );
+  });
+
+  it("a second close while a prompt is open starts no second sequence (B14)", async () => {
+    const { api, hook, handle } = setup({ choices: ["discard"] });
+    act(() => {
+      hook.result.current.register("t1", handle());
+      hook.result.current.reportMeta("t1", {
+        path: null,
+        dirty: true,
+        untouched: false,
+      });
+    });
+    await act(() =>
+      Promise.all([
+        hook.result.current.closeWindow(),
+        hook.result.current.closeWindow(),
+      ]),
+    );
+    expect(api.confirmDiscard).toHaveBeenCalledTimes(1);
+    expect(api.requestClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("menu events go to the active tab's handle (B15)", () => {
+    const { hook, handle } = setup();
+    const h1 = handle();
+    const h2 = handle();
+    act(() => {
+      hook.result.current.newTab();
+      hook.result.current.register("t1", h1);
+      hook.result.current.register("t2", h2);
+    });
+    expect(hook.result.current.activeHandle()).toBe(h2);
+    act(() => hook.result.current.select("t1"));
+    expect(hook.result.current.activeHandle()).toBe(h1);
+  });
+});
