@@ -20,7 +20,7 @@ import {
 } from "./dialogs";
 import { writeBytesToPath, writePngFile } from "./fs-write";
 import { pickAndReadImages } from "./open-images";
-import { saveProjectToPath, loadProjectFromPath } from "./project-io";
+import { saveProject, loadProjectFromPath } from "./project-io";
 import type { SaveProjectInput } from "../preload/api";
 
 // `vite-plugin-electron` sets this on process.env at dev-server start.
@@ -202,29 +202,12 @@ function registerIpc(): void {
     });
   });
 
-  ipcMain.handle(
-    API_CHANNELS.projectSave,
-    async (event, input: SaveProjectInput) => {
-      const senderWindow = BrowserWindow.fromWebContents(event.sender);
-      const picked = await pickMosaicSavePath({
-        parentWindow: senderWindow,
-        defaultName: input.defaultName,
-      });
-      if (picked.canceled || picked.filePath === undefined) {
-        return { ok: false, reason: "canceled" } as const;
-      }
-      try {
-        await saveProjectToPath(picked.filePath, input.file);
-        return { ok: true, filePath: picked.filePath } as const;
-      } catch (e) {
-        return {
-          ok: false,
-          reason: "write-failed",
-          message: e instanceof Error ? e.message : String(e),
-        } as const;
-      }
-    },
-  );
+  ipcMain.handle(API_CHANNELS.projectSave, (event, input: SaveProjectInput) => {
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    return saveProject(input, (defaultName) =>
+      pickMosaicSavePath({ parentWindow: senderWindow, defaultName }),
+    );
+  });
 
   ipcMain.handle(
     API_CHANNELS.confirmDiscard,

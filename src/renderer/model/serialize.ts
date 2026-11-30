@@ -64,6 +64,27 @@ export function toMosaicFile(inp: ToMosaicInput): MosaicFileV5 {
   };
 }
 
+/**
+ * Re-derive every pool item's `relPath` for the .mosaic path actually
+ * written. The renderer serializes before main knows where a Save As or a
+ * first save lands, so a relPath computed then can point at the wrong file
+ * (the loader tries relPath before the absolute filePath).
+ */
+export function withRelPathsFor(
+  file: MosaicFile,
+  mosaicPath: string,
+): MosaicFile {
+  const baseDir = pathDirname(mosaicPath);
+  const pool = file.state.pool.map((item) => {
+    const { relPath: _stale, ...rest } = item as typeof item & {
+      relPath?: string;
+    };
+    const rel = posixRelative(baseDir, item.filePath);
+    return rel !== null ? { ...rest, relPath: rel } : rest;
+  });
+  return { ...file, state: { ...file.state, pool } } as MosaicFile;
+}
+
 export interface FromMosaicResult {
   state: FigureState;
   canvas: { widthPx: number; heightPx: number; background: string };

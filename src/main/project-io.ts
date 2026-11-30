@@ -1,6 +1,8 @@
 import { writeFile, readFile, stat, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { validateMosaicFile, type MosaicFile } from "../renderer/model/schema";
+import { withRelPathsFor } from "../renderer/model/serialize";
+import type { SaveProjectInput, SaveProjectResult } from "../preload/api";
 import { mimeFromExt, type ImageMime } from "./mime";
 import { sha256OfBytes } from "./sha256";
 
@@ -52,6 +54,36 @@ export async function saveProjectToPath(
   } catch (e) {
     await rm(tmp, { force: true }).catch(() => undefined);
     throw e;
+  }
+}
+
+/**
+ * Save writes straight to a known `filePath`; only an untitled tab or a
+ * Save As (no `filePath`) asks `pick` for one (design D14).
+ */
+export async function saveProject(
+  input: SaveProjectInput,
+  pick: (
+    defaultName: string,
+  ) => Promise<{ canceled: boolean; filePath?: string | undefined }>,
+): Promise<SaveProjectResult> {
+  let target = input.filePath;
+  if (target === undefined) {
+    const picked = await pick(input.defaultName);
+    if (picked.canceled || picked.filePath === undefined) {
+      return { ok: false, reason: "canceled" };
+    }
+    target = picked.filePath;
+  }
+  try {
+    await saveProjectToPath(target, withRelPathsFor(input.file, target));
+    return { ok: true, filePath: target };
+  } catch (e) {
+    return {
+      ok: false,
+      reason: "write-failed",
+      message: e instanceof Error ? e.message : String(e),
+    };
   }
 }
 
