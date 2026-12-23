@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   scaleBarFigurePx,
   scaleBarRect,
+  visibleImageDims,
 } from "../../src/renderer/render/scalebar";
 import { effectivePanelScale } from "../../src/renderer/render/coords";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
@@ -44,6 +45,16 @@ describe("effectivePanelScale", () => {
     const t: PanelTransform = { ...T, fit: "cover", zoom: 1 };
     // panel 100x100, img 200x100 → cover = max(100/200, 100/100) = 1
     expect(effectivePanelScale(t, 100, 100, 200, 100)).toBeCloseTo(1, 10);
+  });
+});
+
+describe("visibleImageDims", () => {
+  it("is the whole image without a crop, and the crop's share of each axis with one", () => {
+    const image = { width: 800, height: 600 };
+    expect(visibleImageDims(image, undefined)).toEqual({ w: 800, h: 600 });
+    expect(
+      visibleImageDims(image, { x: 0.1, y: 0.2, w: 0.5, h: 0.25 }),
+    ).toEqual({ w: 400, h: 150 });
   });
 });
 

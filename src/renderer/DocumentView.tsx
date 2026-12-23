@@ -1027,6 +1027,10 @@ export function DocumentView({
 
   const calibratingBitmap =
     calibratingImageId !== null ? bitmaps.get(calibratingImageId) : undefined;
+  const calibratingItem =
+    calibratingImageId !== null
+      ? imagesByIdMemo.get(calibratingImageId)
+      : undefined;
 
   const barControls = (
     <>
@@ -1384,10 +1388,11 @@ export function DocumentView({
               onEditGlobalLetterStyle={() => setOpenStylePopover("letters")}
             />
           </div>
-          {calibratingImageId !== null && calibratingBitmap !== undefined && (
+          {calibratingItem !== undefined && calibratingBitmap !== undefined && (
             <CalibrationModal
               bitmap={calibratingBitmap}
-              imageId={calibratingImageId}
+              imageId={calibratingItem.id}
+              imageWidth={calibratingItem.width}
               onClose={() => {
                 setCalibratingImageId(null);
                 // Cancelled (or after success) — drop any pending scale-bar

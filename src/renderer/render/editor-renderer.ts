@@ -2,14 +2,13 @@ import type { Figure } from "../model/types";
 import type { ImagePoolItem } from "../model/pool";
 import { drawFigure } from "./draw-figure";
 
-// Browsers cap a single canvas's backing-store dimensions (~16384px in
-// Chromium; lower on some GPUs/Safari). Exceeding it makes the context
-// silently fail to paint — the "canvas crashes on upload" symptom, since a
-// high-res image drives editorScale (and thus model×editorScale×dpr) past the
-// cap. 8192 is safe across the browsers/GPUs we ship on and is still far more
-// resolution than the on-screen display box can show. Exports use their own
+// Memory sets this limit: at twice this size the canvas alone took about
+// 850 MB (design D8), and a high-res image drives editorScale (and thus
+// model×editorScale×dpr) that far. It is also well below the size at which
+// browsers silently stop painting a canvas (~16384px in Chromium). The accepted
+// cost is softer letters when zoomed far in. Exports use their own
 // full-resolution OffscreenCanvas path and are unaffected by this editor cap.
-export const MAX_EDITOR_CANVAS_PX = 8192;
+export const MAX_EDITOR_CANVAS_PX = 4096;
 
 export interface EditorRenderer {
   setFigure(figure: Figure): void;
@@ -31,9 +30,8 @@ export function createEditorRenderer(
 ): EditorRenderer {
   let figure: Figure | null = null;
   let images: Map<string, ImageBitmap> = new Map();
-  // Pool items carry per-image calibration; without them, drawFigure's
-  // scale-bar pass treats every image as uncalibrated and silently skips
-  // the bar.
+  // Pool items carry each image's calibration and original dimensions;
+  // without them, no scale bar is drawn.
   let pool: Map<string, ImagePoolItem> = new Map();
   let editorScale = 1;
   // Chrome-only theme: selects the empty-panel placeholder palette. Figure
@@ -68,9 +66,8 @@ export function createEditorRenderer(
     // composed into the single ctx transform so drawFigure still paints in
     // the 800x600 model coordinate system and never learns about zoom.
     //
-    // Clamp so neither axis exceeds MAX_EDITOR_CANVAS_PX — a high-res image
-    // can push model×editorScale×dpr past the browser's canvas-size limit,
-    // which silently blanks the whole editor. We scale `combined` down to the
+    // Clamp so neither axis exceeds MAX_EDITOR_CANVAS_PX, which a high-res
+    // image's model×editorScale×dpr can. We scale `combined` down to the
     // largest multiple that keeps both axes within the cap; the same clamped
     // value feeds the ctx transform below, so drawing stays consistent with
     // the backing store (just at a slightly lower editor resolution — still

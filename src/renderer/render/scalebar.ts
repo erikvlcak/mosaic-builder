@@ -1,10 +1,25 @@
 import type { Calibration } from "../model/pool";
-import type { PanelTransform } from "../model/panels";
+import type { PanelCrop, PanelTransform } from "../model/panels";
 import {
   effectivePanelScale,
   rotatedImageDims,
   type PanelRect,
 } from "./coords";
+
+/**
+ * The size, in source px, of the part of an image its panel shows. Pass the
+ * pool item, never the loaded picture: that one may be a smaller copy, and
+ * calibration is per px of the original (design D7).
+ */
+export function visibleImageDims(
+  image: { width: number; height: number },
+  crop: PanelCrop | undefined,
+): { w: number; h: number } {
+  return {
+    w: image.width * (crop?.w ?? 1),
+    h: image.height * (crop?.h ?? 1),
+  };
+}
 
 /**
  * Compute the figure-pixel length of the scale bar.
@@ -13,6 +28,8 @@ import {
  *
  * where S = effective panel scale = zoom * baseScale_for_fit (rotated dims).
  *
+ * - `imgW` × `imgH` is the visible part of the original (`visibleImageDims`):
+ *   the panel fits the cropped slice, not the whole image.
  * - `lengthUnit` is normalised to µm (mm → ×1000) before multiplying.
  * - `lengthUnit === "px"` skips calibration entirely: barLengthFigurePx = lengthValue * S.
  * - Stretch fit uses min(panelW/imgW, panelH/imgH) as a defensive S — scale bars

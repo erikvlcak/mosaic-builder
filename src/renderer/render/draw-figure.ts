@@ -93,9 +93,9 @@ export interface DrawFigureOpts {
 }
 
 /**
- * @param pool Optional pool-item map for annotation calibration lookup
- *   (Task 6 scale bars). Default empty so Task 5 (letters/text/box) callers
- *   don't need to plumb it through.
+ * @param pool Pool items by image id, for a scale bar's calibration and the
+ *   original's dimensions: without its item a bar is not drawn. Default empty
+ *   so callers that draw no scale bars don't need to plumb it through.
  * @param opts Editor-only rendering hints; omitted (all off) on the export path.
  */
 export function drawFigure(
@@ -161,7 +161,6 @@ export function drawFigure(
     panelRectsById,
     panelsById,
     imagesById: pool,
-    bitmaps: images,
   });
 }
 

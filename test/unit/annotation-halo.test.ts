@@ -83,7 +83,6 @@ const DEPS = {
   panelRectsById: new Map([["p1", PANEL_RECT]]),
   panelsById: new Map(),
   imagesById: new Map(),
-  bitmaps: new Map<string, ImageBitmap>(),
 };
 
 function figWith(

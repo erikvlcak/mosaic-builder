@@ -11,10 +11,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import {
-  createEditorRenderer,
-  MAX_EDITOR_CANVAS_PX,
-} from "../../src/renderer/render/editor-renderer";
+import { createEditorRenderer } from "../../src/renderer/render/editor-renderer";
 import type { Figure } from "../../src/renderer/model/types";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
@@ -295,18 +292,19 @@ describe("editor-renderer: editorScale", () => {
     expect(canvas.width).toBe(200);
   });
 
-  it("clamps the backing store to the max canvas dimension for huge scales", async () => {
-    // A high-res image drives editorScale up; 100 * 500 * 2 = 100000 would
-    // blow past the browser's ~16384px canvas limit and paint nothing (the
-    // "canvas crashes on upload" bug). The backing store must stay ≤ the max.
+  it("never makes the canvas larger than 4096 px on a side", async () => {
+    // 800 * 8 * 2 = 12800 by 600 * 8 * 2 = 9600 is asked for; the longer side
+    // stops at 4096 and the other keeps the 4:3 shape.
     const r = createEditorRenderer(canvas);
-    r.setEditorScale(500);
-    r.setFigure(FIG);
+    r.setEditorScale(8);
+    r.setFigure({
+      ...FIG,
+      canvas: { widthPx: 800, heightPx: 600, background: "#000" },
+    });
     await Promise.resolve();
     await Promise.resolve();
-    expect(canvas.width).toBeLessThanOrEqual(MAX_EDITOR_CANVAS_PX);
-    expect(canvas.height).toBeLessThanOrEqual(MAX_EDITOR_CANVAS_PX);
-    expect(canvas.width).toBeGreaterThan(0);
+    expect(canvas.width).toBe(4096);
+    expect(canvas.height).toBe(3072);
   });
 
   it("keeps the ctx transform consistent with the clamped backing store", async () => {
