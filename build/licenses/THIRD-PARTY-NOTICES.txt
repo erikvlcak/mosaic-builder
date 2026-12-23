@@ -1,0 +1,87 @@
+THIRD-PARTY NOTICES
+
+Mosaic Builder reads images with sharp, which brings libvips and the
+libraries below. This notice covers those; the licences of Electron and
+Chromium come with the application separately.
+
+
+1. sharp
+
+sharp 0.35.6
+Copyright 2013 Lovell Fuller and others.
+https://github.com/lovell/sharp
+
+Licensed under the Apache License, Version 2.0. The full text is in the
+LICENSE file of the @img/sharp-* folder named in section 3, and at
+https://www.apache.org/licenses/LICENSE-2.0
+
+
+2. Libraries under the GNU Lesser General Public License, version 3
+
+fribidi 1.0.18
+glib 2.91.0
+libexif 0.6.26
+libheif 1.23.7
+librsvg 2.63.4
+libvips 8.18.8
+pango 1.58.2
+proxy-libintl 0.5
+
+The ones published under version 2 or 2.1 of that licence are used under
+version 3, through its "any later version" clause. LGPL-3.0.txt and
+GPL-3.0.txt, next to this file, hold the full text of the licence and of the
+GNU General Public License it builds on.
+
+
+3. Replacing these libraries, and their source
+
+The libraries of sections 2 and 4 are built by the sharp-libvips project:
+
+sharp-libvips 1.3.5
+https://github.com/lovell/sharp-libvips/tree/v1.3.5
+
+That repository holds the build scripts and names the source archive of every
+library. The libraries are dynamically linked: they are separate files in the
+application's folder, which you may replace with your own build of the same
+version. The files are in app.asar.unpacked/node_modules/@img, inside the
+application's resources folder (on macOS, Contents/Resources in the
+application bundle):
+
+macOS:   sharp-libvips-darwin-arm64/lib/libvips-cpp.8.18.8.dylib
+         sharp-libvips-darwin-x64/lib/libvips-cpp.8.18.8.dylib
+Windows: sharp-win32-x64/lib/libvips-42.dll
+         sharp-win32-x64/lib/libvips-cpp-8.18.8.dll
+Linux:   sharp-libvips-linux-x64/lib/libvips-cpp.so.8.18.8
+
+
+4. Other libraries built into the same files
+
+aom 3.15.3: BSD 2-Clause, and Alliance for Open Media Patent License 1.0
+  https://aomedia.org/license/patent-license/
+cairo 1.18.6: Mozilla Public License 1.1
+cgif 0.5.4: MIT License
+expat 2.11.0: MIT License
+fontconfig 2.18.4: fontconfig License (BSD-like)
+  https://gitlab.freedesktop.org/fontconfig/fontconfig/blob/main/COPYING
+freetype 2.15.0: freetype License (BSD-like)
+  https://git.savannah.gnu.org/cgit/freetype/freetype2.git/tree/docs/FTL.TXT
+harfbuzz 15.2.0: MIT License
+highway 1.4.0: BSD 3-Clause
+lcms 2.20: MIT License
+libarchive 3.8.11: BSD 2-Clause
+libffi 3.8.2: MIT License
+libimagequant 2.4.1: BSD 2-Clause
+  https://github.com/lovell/libimagequant/blob/main/COPYRIGHT
+libnsgif (part of libvips): MIT License
+libpng 1.6.59: libpng License
+  https://github.com/pnggroup/libpng/blob/master/LICENSE
+libtiff 4.7.2: libtiff License (BSD-like)
+  https://gitlab.com/libtiff/libtiff/blob/master/LICENSE.md
+libultrahdr 2.0.2: MIT License
+libwebp 1.6.0: New BSD License
+libxml2 2.15.4: MIT License
+mozjpeg 0826579: zlib License, IJG License, BSD 3-Clause
+  https://github.com/mozilla/mozjpeg/blob/master/LICENSE.md
+pixman 0.46.4: MIT License
+zlib-ng 2.3.3: zlib License
+  https://github.com/zlib-ng/zlib-ng/blob/develop/LICENSE.md

@@ -2,6 +2,10 @@ appId: com.mosaicbuilder.app
 productName: Mosaic Builder
 copyright: Copyright © 2026 Mosaic Builder contributors
 asar: true
+# electron-builder unpacks native files by their extension and misses Linux's
+# libvips-cpp.so.<version>, which the system can't load from inside the asar.
+asarUnpack:
+  - "**/node_modules/@img/**"
 directories:
   output: release
   buildResources: build
@@ -19,7 +23,13 @@ files:
 extraResources:
   - from: resources/icons
     to: icons
+  - from: build/licenses
+    to: licenses
+# sharp's native packages are installed for every target; each installer leaves
+# out the ones that can't run on its platform.
 mac:
+  files:
+    - "!**/node_modules/@img/sharp-*{linux,win32}*/**"
   category: public.app-category.graphics-design
   icon: resources/icons/icon.icns
   hardenedRuntime: true
@@ -32,11 +42,15 @@ mac:
     - target: zip
       arch: [x64, arm64]
 win:
+  files:
+    - "!**/node_modules/@img/sharp-*{darwin,linux,arm64}*/**"
   icon: resources/icons/icon.ico
   target:
     - target: nsis
       arch: [x64]
 linux:
+  files:
+    - "!**/node_modules/@img/sharp-*{darwin,win32,linuxmusl,arm64}*/**"
   icon: resources/icons/icon-512.png
   category: Graphics
   target:

@@ -1,3 +1,10 @@
 onlyBuiltDependencies:
   - electron
   - esbuild
+# sharp ships its native code as one package per OS and CPU, and pnpm installs
+# only this machine's. Listing every target of the package:* scripts lets one
+# machine build all the installers; without it the build only logs a warning
+# and the app fails at its first image.
+supportedArchitectures:
+  os: [darwin, win32, linux]
+  cpu: [x64, arm64]
