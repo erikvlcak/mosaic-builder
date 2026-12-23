@@ -1,0 +1,392 @@
+// @vitest-environment jsdom
+import { StrictMode } from "react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  within,
+} from "@testing-library/react";
+import { App } from "../../src/renderer/App";
+import { useWorkingCopies } from "../../src/renderer/hooks/useWorkingCopies";
+import type { ImagePoolItem } from "../../src/renderer/model/pool";
+import type { MosaicApi, WorkingCopyResult } from "../../src/preload/api";
+
+class FakeBitmap {
+  closed = false;
+  constructor(
+    readonly width: number,
+    readonly height: number,
+  ) {}
+  close(): void {
+    this.closed = true;
+  }
+}
+
+/** Every bitmap made in the test, the old decoder's included. */
+let made: FakeBitmap[];
+let requests: {
+  filePath: string;
+  mime: string;
+  answer: (result: WorkingCopyResult) => void;
+}[];
+let drawn: { canvas: HTMLCanvasElement; what: unknown }[];
+let frames: FrameRequestCallback[];
+let picked: string[];
+let menuListener: ((ev: string) => void) | undefined;
+
+// Draws nothing, but like a real context it refuses a closed bitmap.
+function fakeContext(canvas: HTMLCanvasElement): RenderingContext {
+  const own: Record<string, unknown> = {
+    drawImage: (bitmap: FakeBitmap) => {
+      if (bitmap.closed) throw new Error("drew a closed ImageBitmap");
+      drawn.push({ canvas, what: bitmap });
+    },
+    fillText: (text: string) => drawn.push({ canvas, what: text }),
+    measureText: () => ({ width: 10 }),
+  };
+  return new Proxy(own, {
+    get: (target, key: string) => target[key] ?? (() => {}),
+  }) as unknown as RenderingContext;
+}
+
+beforeEach(() => {
+  made = [];
+  requests = [];
+  drawn = [];
+  frames = [];
+  picked = [];
+  const api: Partial<MosaicApi> = {
+    onMenuEvent: (cb) => {
+      menuListener = cb as (ev: string) => void;
+      return () => {};
+    },
+    onAppEvent: () => () => {},
+    onSelectTab: () => () => {},
+    syncTabs: vi.fn(),
+    confirmDiscard: () => Promise.resolve("discard"),
+    openImages: () =>
+      Promise.resolve({
+        canceled: false,
+        files: picked.map((name) => ({
+          filePath: `/pics/${name}`,
+          mime: "image/png",
+          bytes: new Uint8Array([1]),
+        })),
+      }),
+    loadWorkingCopy: (filePath, mime) =>
+      new Promise((answer) => requests.push({ filePath, mime, answer })),
+  };
+  vi.stubGlobal("api", api);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  vi.stubGlobal("PointerEvent", MouseEvent);
+  vi.stubGlobal("ImageData", class {});
+  vi.stubGlobal("createImageBitmap", () => {
+    const bitmap = new FakeBitmap(20, 10);
+    made.push(bitmap);
+    return Promise.resolve(bitmap);
+  });
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) =>
+    frames.push(cb),
+  );
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+    function (this: HTMLCanvasElement) {
+      return fakeContext(this);
+    },
+  );
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+/** One turn of the event loop runs everything a settled promise sets off. */
+const settled = () =>
+  act(() => new Promise<void>((done) => setImmediate(done)));
+
+const COPY: WorkingCopyResult = {
+  ok: true,
+  copy: { width: 20, height: 10, rgba: new Uint8Array(800) },
+};
+
+/** Answers a load and returns the bitmap made from it, if any. */
+async function answer(index: number, result: WorkingCopyResult = COPY) {
+  const before = made.length;
+  requests[index]!.answer(result);
+  await settled();
+  return made[before];
+}
+
+async function addToTray(...names: string[]): Promise<void> {
+  picked = names;
+  fireEvent.click(screen.getByTestId("add-images"));
+  await settled();
+}
+
+/** Adds an image straight into the first panel, which selects it. */
+async function addToPanel(name: string): Promise<void> {
+  picked = [name];
+  fireEvent.click(screen.getByTestId("browse-zone-0-0"));
+  await settled();
+}
+
+const undo = () => fireEvent.click(screen.getByTestId("undo-btn"));
+const redo = () => fireEvent.click(screen.getByTestId("redo-btn"));
+const press = (name: string) =>
+  fireEvent.click(screen.getByRole("button", { name }));
+
+/** Runs the waiting frames; returns what the last one put on the figure. */
+function painted(): unknown[] {
+  drawn = [];
+  act(() => frames.splice(0).forEach((frame) => frame(0)));
+  const canvas = screen.getByTestId("editor-canvas");
+  return drawn.filter((d) => d.canvas === canvas).map((d) => d.what);
+}
+
+const tray = () => within(screen.getByTestId("tray"));
+
+function drawApp(): void {
+  render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+}
+
+describe("pictures follow the pool", () => {
+  it("brings a removed image back with its picture on Undo (B18)", async () => {
+    drawApp();
+    await addToTray("cells.png");
+    const first = await answer(0);
+    expect(first).toBeDefined();
+    expect(drawn.map((d) => d.what)).toContain(first);
+
+    press("Remove cells.png");
+    expect(tray().queryByText("cells.png")).toBeNull();
+    expect(first?.closed).toBe(true);
+
+    drawn = [];
+    undo();
+    expect(tray().getByText("cells.png")).toBeDefined();
+    expect(requests.map((r) => [r.filePath, r.mime])).toEqual([
+      ["/pics/cells.png", "image/png"],
+      ["/pics/cells.png", "image/png"],
+    ]);
+    const second = await answer(1);
+    const thumbnail = tray()
+      .getByText("cells.png")
+      .closest("[data-testid^='thumb-']")!
+      .querySelector("canvas");
+    expect(drawn).toContainEqual({ canvas: thumbnail, what: second });
+  });
+
+  it("shows on the panel what its picture is doing, then the picture (B4)", async () => {
+    drawApp();
+    await addToPanel("cells.png");
+    expect(painted()).toContain("Loading…");
+
+    const first = await answer(0);
+    expect(painted()).toContain(first);
+
+    undo();
+    expect(first?.closed).toBe(true);
+    redo();
+    expect(painted()).toContain("Loading…");
+    const second = await answer(1);
+    // The frame that will draw the second picture still waits when Undo
+    // closes it. `drawImage` would throw.
+    expect(frames.length).toBeGreaterThan(0);
+    undo();
+    expect(second?.closed).toBe(true);
+    expect(painted()).not.toContain(second);
+  });
+
+  it("marks an unreadable image in the tray and on its panel, and loads the rest (B19)", async () => {
+    drawApp();
+    await addToPanel("broken.png");
+    await addToTray("good.png");
+    expect(tray().getByText("Loading 1 of 2…")).toBeDefined();
+
+    await answer(0, { ok: false, reason: "unreadable", message: "damaged" });
+    expect(tray().getByText("Can't read this image")).toBeDefined();
+    expect(tray().getByText("Loading 2 of 2…")).toBeDefined();
+    expect(painted()).toContain("Can't read this image");
+
+    const good = await answer(1);
+    expect(drawn.map((d) => d.what)).toContain(good);
+  });
+
+  it("closes every bitmap of a closed tab", async () => {
+    drawApp();
+    await addToPanel("a.png");
+    await addToTray("b.png");
+    await answer(0);
+    await answer(1);
+    expect(made.some((bitmap) => !bitmap.closed)).toBe(true);
+
+    act(() => menuListener?.("menu:close-tab"));
+    await settled();
+    expect(screen.queryByText("a.png")).toBeNull();
+    expect(made.filter((bitmap) => !bitmap.closed)).toEqual([]);
+  });
+
+  it("keeps its pictures through StrictMode's second mount", async () => {
+    const pool: ImagePoolItem[] = [
+      {
+        id: "a",
+        filename: "a.png",
+        filePath: "/pics/a.png",
+        mime: "image/png",
+        width: 20,
+        height: 10,
+        bitDepth: 8,
+      },
+    ];
+    const { result } = renderHook(() => useWorkingCopies(pool), {
+      wrapper: StrictMode,
+    });
+    const bitmap = await answer(0);
+    expect(result.current.bitmaps.get("a")).toBe(bitmap);
+    expect(bitmap?.closed).toBe(false);
+  });
+});
+
+describe("Calibrate and Crop without a picture", () => {
+  const windows = () => [
+    screen.queryByTestId("calibration-modal"),
+    screen.queryByTestId("crop-modal"),
+  ];
+
+  it.each(["Calibrate scale…", "Crop…"])(
+    "%s says the image is still loading, and opens nothing later",
+    async (button) => {
+      drawApp();
+      await addToPanel("cells.png");
+      press(button);
+      const toast = screen.getByText("cells.png is still loading.");
+      expect(toast.closest(".toast--info")).not.toBeNull();
+      expect(windows()).toEqual([null, null]);
+
+      await answer(0);
+      expect(windows()).toEqual([null, null]);
+      press(button);
+      expect(windows().filter((w) => w !== null)).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    ["Calibrate scale…", "unreadable"],
+    ["Calibrate scale…", "missing"],
+    ["Crop…", "unreadable"],
+    ["Crop…", "missing"],
+  ] as const)(
+    "%s says it can't read an image that is %s",
+    async (button, reason) => {
+      drawApp();
+      await addToPanel("cells.png");
+      await answer(0, { ok: false, reason, message: "why" });
+      press(button);
+      const toast = screen.getByText("Can't read cells.png.");
+      expect(toast.closest(".toast--error")).not.toBeNull();
+      expect(windows()).toEqual([null, null]);
+    },
+  );
+
+  it("the crop badge answers like the Crop button", async () => {
+    drawApp();
+    await addToPanel("cells.png");
+    await answer(0);
+    press("Crop…");
+    fireEvent.change(screen.getByTestId("crop-aspect"), {
+      target: { value: "4:3" },
+    });
+    fireEvent.click(screen.getByTestId("crop-apply"));
+    undo();
+    undo();
+    redo();
+    redo();
+
+    fireEvent.click(screen.getByTestId("crop-badge-0-0"));
+    expect(screen.getByText("cells.png is still loading.")).toBeDefined();
+    await answer(1);
+    expect(windows()).toEqual([null, null]);
+  });
+
+  it("the scale bar tool leaves nothing pending", async () => {
+    drawApp();
+    await addToPanel("cells.png");
+    fireEvent.click(screen.getByTestId("anno-tool-scalebar"));
+    fireEvent.pointerDown(screen.getByTestId("annotation-layer"), {
+      button: 0,
+      clientX: 50,
+      clientY: 50,
+    });
+    expect(screen.getByText("cells.png is still loading.")).toBeDefined();
+    await answer(0);
+    expect(windows()).toEqual([null, null]);
+
+    // Calibrating by the button must not place the bar asked for before.
+    press("Calibrate scale…");
+    const canvas = screen.getByTestId("calibration-canvas");
+    fireEvent.click(canvas, { clientX: 1, clientY: 1 });
+    fireEvent.click(canvas, { clientX: 15, clientY: 1 });
+    painted();
+    fireEvent.click(screen.getByTestId("calibration-save"));
+    expect(screen.queryByTestId("calibration-modal")).toBeNull();
+    expect(painted()).not.toContain("100 µm");
+  });
+
+  it.each(["Calibrate scale…", "Crop…"])(
+    "an open %s window closes for good when Undo takes its image",
+    async (button) => {
+      drawApp();
+      await addToPanel("cells.png");
+      await answer(0);
+      press(button);
+      expect(windows().filter((w) => w !== null)).toHaveLength(1);
+
+      undo();
+      expect(windows()).toEqual([null, null]);
+      redo();
+      await answer(1);
+      expect(windows()).toEqual([null, null]);
+    },
+  );
+});
+
+describe("Frame mode without a picture", () => {
+  it.each([
+    [
+      "a double-click",
+      () => fireEvent.doubleClick(screen.getByTestId("panel-0-0")),
+    ],
+    ["Enter", () => fireEvent.keyDown(document.body, { key: "Enter" })],
+  ])(
+    "%s only selects the panel until the picture is there",
+    async (_, enter) => {
+      drawApp();
+      await addToPanel("cells.png");
+      const now = () => [
+        screen.getByTestId("panel-0-0").getAttribute("data-mode"),
+        screen.queryByTestId("frame-chrome") !== null,
+      ];
+      enter();
+      expect(now()).toEqual(["selected", false]);
+      await answer(0);
+      expect(now()).toEqual(["selected", false]);
+      enter();
+      expect(now()).toEqual(["editing", true]);
+    },
+  );
+});

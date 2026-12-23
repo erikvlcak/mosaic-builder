@@ -1,5 +1,6 @@
 import type { Figure } from "../model/types";
 import type { ImagePoolItem } from "../model/pool";
+import type { ImageLoadStatus } from "../image/working-copy-store";
 import { drawFigure } from "./draw-figure";
 
 // Memory sets this limit: at twice this size the canvas alone took about
@@ -13,6 +14,7 @@ export const MAX_EDITOR_CANVAS_PX = 4096;
 export interface EditorRenderer {
   setFigure(figure: Figure): void;
   setImages(images: Map<string, ImageBitmap>): void;
+  setImageStatus(status: ReadonlyMap<string, ImageLoadStatus>): void;
   setPool(pool: Map<string, ImagePoolItem>): void;
   setEditorScale(scale: number): void;
   setTheme(theme: "light" | "dark"): void;
@@ -30,6 +32,7 @@ export function createEditorRenderer(
 ): EditorRenderer {
   let figure: Figure | null = null;
   let images: Map<string, ImageBitmap> = new Map();
+  let imageStatus: ReadonlyMap<string, ImageLoadStatus> = new Map();
   // Pool items carry each image's calibration and original dimensions;
   // without them, no scale bar is drawn.
   let pool: Map<string, ImagePoolItem> = new Map();
@@ -47,6 +50,22 @@ export function createEditorRenderer(
       rafHandle = null;
       paint();
     });
+  }
+
+  // While a batch loads, every picture that arrives brings new maps. Most are
+  // for images that sit in the tray, and those must not repaint a canvas of up
+  // to 4096 px.
+  function changesFigure<T>(
+    before: ReadonlyMap<string, T>,
+    after: ReadonlyMap<string, T>,
+  ): boolean {
+    return (
+      figure !== null &&
+      figure.panels.some(
+        (p) =>
+          p.kind === "image" && before.get(p.imageId) !== after.get(p.imageId),
+      )
+    );
   }
 
   function paint(): void {
@@ -98,6 +117,7 @@ export function createEditorRenderer(
     drawFigure(ctx, figure, images, pool, {
       editorHints: true,
       theme,
+      imageStatus,
     });
   }
 
@@ -107,8 +127,14 @@ export function createEditorRenderer(
       schedule();
     },
     setImages(next: Map<string, ImageBitmap>): void {
+      const visible = changesFigure(images, next);
       images = next;
-      schedule();
+      if (visible) schedule();
+    },
+    setImageStatus(next: ReadonlyMap<string, ImageLoadStatus>): void {
+      const visible = changesFigure(imageStatus, next);
+      imageStatus = next;
+      if (visible) schedule();
     },
     setPool(next: Map<string, ImagePoolItem>): void {
       pool = next;

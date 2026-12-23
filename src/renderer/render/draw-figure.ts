@@ -1,6 +1,7 @@
 import type { Figure, HardCodedPanel } from "../model/types";
 import type { PanelTransform } from "../model/panels";
 import type { ImagePoolItem } from "../model/pool";
+import type { ImageLoadStatus } from "../image/working-copy-store";
 import { computePanelRects, rotatedImageDims, type PanelRect } from "./coords";
 import { drawAnnotations } from "./draw-annotations";
 
@@ -65,6 +66,8 @@ const PLACEHOLDER_LABEL = "#666666";
 const PLACEHOLDER_CAPTION = "#9AA0A8";
 const DRAG_HINT_TEXT = "Drag an image here or click to browse";
 const DRAG_HINT_TEXT_SHORT = "Drag or click to add";
+const LOADING_TEXT = "Loading…";
+const UNREADABLE_TEXT = "Can't read this image";
 const CAPTION_MIN_W = 96;
 const CAPTION_MIN_H = 64;
 const CAPTION_FULL_MIN_W = 240;
@@ -90,6 +93,9 @@ export interface DrawFigureOpts {
    *  figure content (background, gutter, annotations) never reads this, so
    *  exports (which never pass it) stay byte-identical across themes. */
   theme?: "light" | "dark";
+  /** Why an image has no bitmap. Read only with `editorHints` on: an export
+   *  must never say that a picture is still loading. */
+  imageStatus?: ReadonlyMap<string, ImageLoadStatus>;
 }
 
 /**
@@ -132,14 +138,21 @@ export function drawFigure(
       if (bitmap !== undefined) {
         drawPanelImage(ctx, bitmap, rect, panel.transform);
       } else {
-        drawPlaceholder(ctx, rect, "(missing)", false, opts.theme);
+        const notice = pictureNotice(panel.imageId, opts);
+        drawPlaceholder(
+          ctx,
+          rect,
+          notice === null ? "(missing)" : "",
+          notice,
+          opts.theme,
+        );
       }
     } else {
       // Empty panel: invite a drag whenever we're in the editor. Shown even
       // with an empty pool so the very first run tells the user what to do
       // (exports never pass editorHints, so it stays out of output).
-      const showCaption = opts.editorHints === true;
-      drawPlaceholder(ctx, rect, panel.label, showCaption, opts.theme);
+      const caption = opts.editorHints === true ? captionFor(rect) : null;
+      drawPlaceholder(ctx, rect, panel.label, caption, opts.theme);
     }
   }
 
@@ -228,11 +241,24 @@ function captionFor(rect: PanelRect): string | null {
   return rect.w >= CAPTION_FULL_MIN_W ? DRAG_HINT_TEXT : DRAG_HINT_TEXT_SHORT;
 }
 
+/** `null` stands for "(missing)", the only thing an export may say. */
+function pictureNotice(imageId: string, opts: DrawFigureOpts): string | null {
+  if (opts.editorHints !== true) return null;
+  switch (opts.imageStatus?.get(imageId)) {
+    case "loading":
+      return LOADING_TEXT;
+    case "unreadable":
+      return UNREADABLE_TEXT;
+    default:
+      return null;
+  }
+}
+
 function drawPlaceholder(
   ctx: DrawCtx,
   rect: PanelRect,
   label: string,
-  showCaption: boolean,
+  caption: string | null,
   theme: "light" | "dark" = "light",
 ): void {
   const dark = theme === "dark";
@@ -243,7 +269,6 @@ function drawPlaceholder(
 
   const cx = rect.x + rect.w / 2;
   const cy = rect.y + rect.h / 2;
-  const caption = showCaption ? captionFor(rect) : null;
   // `deriveFigure` gives every placeholder an EMPTY label — the visible A/B/C
   // comes from the letter-annotation layer, anchored top-left, not from here.
   // So in practice the caption is the only text drawn, and splitting the pair

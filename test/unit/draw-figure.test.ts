@@ -177,6 +177,30 @@ describe("drawFigure", () => {
     expect(labels.length).toBe(4);
   });
 
+  it.each([
+    ["loading", true, "Loading…"],
+    ["unreadable", true, "Can't read this image"],
+    ["missing", true, "(missing)"],
+    ["loading", false, "(missing)"],
+    ["unreadable", false, "(missing)"],
+  ] as const)(
+    "with an image %s and editor hints %s, its panel says %s",
+    (status, editorHints, text) => {
+      const ctx = makeRecorder();
+      drawFigure(
+        ctx,
+        { ...FIG, panels: FIG.panels.slice(0, 1) },
+        new Map(),
+        new Map(),
+        { editorHints, imageStatus: new Map([["sample", status]]) },
+      );
+      const texts = ctx.calls
+        .filter((c) => c.op === "fillText" && c.args[0] !== "")
+        .map((c) => c.args[0]);
+      expect(texts).toEqual([text]);
+    },
+  );
+
   const FULL_CAPTION = "Drag an image here or click to browse";
   const SHORT_CAPTION = "Drag or click to add";
 

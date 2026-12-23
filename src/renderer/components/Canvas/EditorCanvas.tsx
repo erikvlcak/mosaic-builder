@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Figure } from "../../model/types";
 import type { ImagePoolItem } from "../../model/pool";
+import type { ImageLoadStatus } from "../../image/working-copy-store";
 import {
   createEditorRenderer,
   type EditorRenderer,
@@ -9,6 +10,8 @@ import {
 interface Props {
   figure: Figure;
   images: Map<string, ImageBitmap>;
+  /** Why an image has no bitmap, for the text on its panel. */
+  imageStatus: ReadonlyMap<string, ImageLoadStatus>;
   /** Pool items keyed by image id. Required for scale-bar calibration. */
   pool: Map<string, ImagePoolItem>;
   /** Full-resolution backing-store multiplier (= export sourceScale). */
@@ -20,6 +23,7 @@ interface Props {
 export function EditorCanvas({
   figure,
   images,
+  imageStatus,
   pool,
   editorScale,
   theme,
@@ -43,6 +47,9 @@ export function EditorCanvas({
   useEffect(() => {
     rendererRef.current?.setImages(images);
   }, [images]);
+  useEffect(() => {
+    rendererRef.current?.setImageStatus(imageStatus);
+  }, [imageStatus]);
   useEffect(() => {
     rendererRef.current?.setPool(pool);
   }, [pool]);
