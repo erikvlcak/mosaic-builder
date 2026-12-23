@@ -42,6 +42,23 @@ describe("Tray image removal (4.4)", () => {
     expect(screen.queryByTestId("thumb-remove-a")).toBeNull();
     expect(screen.getByTestId("thumb-remove-b")).toBeDefined();
   });
+
+  it("keeps the × on an image that can't be read", () => {
+    const onRemoveImage = vi.fn();
+    render(
+      <Tray
+        pool={[img("a")]}
+        bitmaps={new Map()}
+        placedIds={new Set()}
+        status={new Map([["a", "unreadable"]])}
+        onAddImagesClick={() => {}}
+        onRemoveImage={onRemoveImage}
+      />,
+    );
+    expect(screen.getByText("Can't read this image")).toBeDefined();
+    fireEvent.click(screen.getByTestId("thumb-remove-a"));
+    expect(onRemoveImage).toHaveBeenCalledWith("a");
+  });
 });
 
 describe("Tray click-to-place wiring", () => {

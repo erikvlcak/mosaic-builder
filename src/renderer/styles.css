@@ -661,6 +661,15 @@ body {
   margin-right: 6px;
   vertical-align: -2px;
 }
+.tray-progress {
+  font-size: 12px;
+  color: var(--c-text-muted);
+}
+.tray-progress:empty {
+  /* Cancels one flex gap of the column. display: none would hide the status
+     region from screen readers until its text is already there. */
+  margin-top: -10px;
+}
 .tray-section-row {
   display: flex;
   align-items: center;
@@ -975,10 +984,28 @@ body {
   width: 12px;
   height: 12px;
 }
+.thumb-picture {
+  position: relative;
+  flex: 0 0 auto;
+}
 .thumb-canvas {
+  display: block;
   background: var(--c-thumb-bg);
   border-radius: 3px;
-  flex: 0 0 auto;
+}
+.thumb-loading {
+  position: absolute;
+  inset: 0;
+  /* The glyph sits low in its line; this centres the ring it draws. */
+  padding-bottom: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 40px;
+  line-height: 1;
+  /* The picture box is dark in both themes; the text colours are not light in
+     both. */
+  color: var(--c-on-accent);
 }
 .export-meta {
   display: block;
@@ -1000,6 +1027,9 @@ body {
   font-size: 10px;
   color: var(--c-text-faint);
   letter-spacing: 0.02em;
+}
+.thumb-sub--error {
+  color: var(--c-danger);
 }
 
 /* Empty / hole cells (spec 02). */
