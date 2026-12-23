@@ -1,17 +1,28 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
 import { paintFlattenedFigure } from "../../src/renderer/render/export-renderer";
-import type { DrawCtx } from "../../src/renderer/render/draw-figure";
+import {
+  drawFigureOverlay,
+  type DrawCtx,
+} from "../../src/renderer/render/draw-figure";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 import type { Figure } from "../../src/renderer/model/types";
 
-function recorderFills(): DrawCtx & { fills: string[]; strokes: string[] } {
+type Recorder = DrawCtx & {
+  fills: string[];
+  strokes: string[];
+  texts: string[];
+};
+
+function recorderFills(): Recorder {
   const fills: string[] = [];
   const strokes: string[] = [];
+  const texts: string[] = [];
   const noop = () => {};
-  const ctx: Partial<DrawCtx> & { fills: string[]; strokes: string[] } = {
+  const ctx: Partial<Recorder> = {
     fills,
     strokes,
+    texts,
     fillStyle: "",
     strokeStyle: "",
     font: "",
@@ -26,7 +37,9 @@ function recorderFills(): DrawCtx & { fills: string[]; strokes: string[] } {
     strokeRect() {
       strokes.push(String(this.strokeStyle));
     },
-    fillText: noop,
+    fillText(text: string) {
+      texts.push(text);
+    },
     strokeText: noop,
     measureText: () => ({ width: 0 }),
     drawImage: noop,
@@ -45,7 +58,7 @@ function recorderFills(): DrawCtx & { fills: string[]; strokes: string[] } {
     fill: noop,
     setLineDash: noop,
   };
-  return ctx as DrawCtx & { fills: string[]; strokes: string[] };
+  return ctx as Recorder;
 }
 
 describe("export is theme-independent", () => {
@@ -90,5 +103,20 @@ describe("export is theme-independent", () => {
     document.documentElement.removeAttribute("data-theme");
     expect(dark.fills).toEqual(light.fills);
     expect(dark.strokes).toEqual(light.strokes);
+  });
+
+  it("adds empty panels to the overlay in light colours and without the caption, even in dark mode", () => {
+    document.documentElement.setAttribute("data-theme", "dark");
+    const ctx = recorderFills();
+    const figure = exportFigure();
+    // Large enough for the editor to invite a drag into it.
+    figure.canvas = { widthPx: 800, heightPx: 600, background: "#FFFFFF" };
+    drawFigureOverlay(ctx, figure, new Map());
+    document.documentElement.removeAttribute("data-theme");
+    // One light box per panel. The canvas and the gutter are not painted: they
+    // would cover the pictures under the overlay.
+    expect(ctx.fills).toEqual(["#EEEEEE", "#EEEEEE"]);
+    expect(ctx.strokes).toEqual(["#CCCCCC", "#CCCCCC"]);
+    expect(ctx.texts).toEqual(["A", "B"]);
   });
 });

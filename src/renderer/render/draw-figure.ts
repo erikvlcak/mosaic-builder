@@ -156,10 +156,38 @@ export function drawFigure(
     }
   }
 
-  // 4. Annotation pass. Build the panel-id → rect AND panel-id → panel
-  //    indexes from the panels we just laid out so annotations can anchor
-  //    to their panel without re-walking the grid math or re-scanning
-  //    figure.panels per scale bar.
+  // 4. Annotation pass.
+  drawAnnotationLayer(ctx, figure, rects, pool);
+}
+
+/**
+ * What an export adds on top of its pictures, which it reads from the
+ * originals: empty panels and annotations. Everything else stays transparent.
+ * It takes no hints or theme, so editor chrome can't get into a file.
+ */
+export function drawFigureOverlay(
+  ctx: DrawCtx,
+  figure: Figure,
+  pool: Map<string, ImagePoolItem>,
+): void {
+  const rects = computePanelRects(figure);
+  figure.panels.forEach((panel, i) => {
+    const rect = rects[i];
+    if (panel.kind === "image" || rect === undefined) return;
+    drawPlaceholder(ctx, rect, panel.label, null);
+  });
+  drawAnnotationLayer(ctx, figure, rects, pool);
+}
+
+function drawAnnotationLayer(
+  ctx: DrawCtx,
+  figure: Figure,
+  rects: readonly PanelRect[],
+  pool: Map<string, ImagePoolItem>,
+): void {
+  // Build the panel-id → rect AND panel-id → panel indexes from the panels
+  // already laid out so annotations can anchor to their panel without
+  // re-walking the grid math or re-scanning figure.panels per scale bar.
   const panelRectsById = new Map<string, PanelRect>();
   const panelsById = new Map<string, HardCodedPanel>();
   for (let i = 0; i < figure.panels.length; i++) {

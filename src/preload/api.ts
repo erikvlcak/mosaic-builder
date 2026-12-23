@@ -3,6 +3,7 @@
  * Imported as a type by the renderer (no runtime code crosses the boundary).
  */
 
+import type { PanelCrop, Rotation } from "../renderer/model/panels";
 import type { Calibration } from "../renderer/model/pool";
 import type { MosaicFile } from "../renderer/model/schema";
 
@@ -135,6 +136,43 @@ export type OpenImagesResult =
       /** One finished sentence per file that can't be used, to show as is. */
       refused: string[];
     };
+
+/** In px of the finished file. */
+export interface PixelRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** One placed image, as the export paints it from the original. */
+export interface ExportPicture {
+  filePath: string;
+  mime: OpenImagesMime;
+  /**
+   * The panel's part on the figure, in whole px: nothing is painted outside
+   * it. Empty for a panel wholly off the figure.
+   */
+  clip: PixelRect;
+  /**
+   * Where the whole cropped image lands once it is flipped, then rotated.
+   * Fractional, and larger than `clip` when zoomed in.
+   */
+  target: PixelRect;
+  crop: PanelCrop | null;
+  rotation: Rotation;
+  flipH: boolean;
+  flipV: boolean;
+}
+
+/** Everything of a figure except what the canvas code draws on top. */
+export interface ExportLayout {
+  width: number;
+  height: number;
+  /** 8-bit RGB of what shows wherever no picture does. Always opaque. */
+  base: [number, number, number];
+  pictures: ExportPicture[];
+}
 
 export interface SaveProjectInput {
   /**
