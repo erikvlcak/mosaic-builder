@@ -1,0 +1,304 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { deflateSync } from "node:zlib";
+import sharp, { type Sharp } from "sharp";
+import type { ImageMime } from "../../src/main/mime";
+import type { WorkingCopyDto } from "../../src/preload/api";
+import { makeWorkingCopy, probeImage } from "../../src/main/images/read-image";
+import { ImageRefusedError } from "../../src/main/images/refused";
+import { tiffBytes, type TiffBytesOptions } from "../helpers/tiff-bytes";
+
+const PNG = "image/png";
+const JPEG = "image/jpeg";
+const TIFF = "image/tiff";
+const DAMAGED = "the file is damaged or its format is not supported";
+
+let dir: string;
+
+beforeAll(async () => {
+  dir = await mkdtemp(path.join(tmpdir(), "mosaic-read-image-"));
+});
+
+afterAll(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+async function saved(name: string, content: Sharp | Uint8Array) {
+  const file = path.join(dir, name);
+  // sharp's types name a generic Buffer that this @types/node lacks.
+  const bytes =
+    content instanceof Uint8Array
+      ? content
+      : ((await content.toBuffer()) as Buffer);
+  await writeFile(file, bytes);
+  return file;
+}
+
+function flat(width: number, height: number, background = "#ff0000"): Sharp {
+  return sharp({ create: { width, height, channels: 3, background } });
+}
+
+/** Left half red, right half blue. */
+function redBlue(width: number, height: number): Sharp {
+  return flat(width, height).composite([
+    {
+      input: {
+        create: { width: width / 2, height, channels: 3, background: "blue" },
+      },
+      left: width / 2,
+      top: 0,
+    },
+  ]);
+}
+
+function gray16(width: number, height: number, value: number): Sharp {
+  return sharp(new Uint16Array(width * height).fill(value), {
+    raw: { width, height, channels: 1 },
+  }).toColourspace("grey16");
+}
+
+/** sharp's TIFFs are JPEG inside by default, which holds 8 bits only. */
+const LOSSLESS = { compression: "lzw" } as const;
+
+function tiff(opts: Partial<TiffBytesOptions> = {}): Buffer {
+  const { width = 4, height = 4, bitsPerSample = 8 } = opts;
+  return tiffBytes({
+    width,
+    height,
+    bitsPerSample,
+    pixels: new Uint8Array(Math.ceil((width * bitsPerSample) / 8) * height),
+    ...opts,
+  });
+}
+
+function pixel(copy: WorkingCopyDto, x: number, y: number): number[] {
+  const at = (y * copy.width + x) * 4;
+  return [...copy.rgba.subarray(at, at + 4)];
+}
+
+/** JPEG moves a colour by a few steps, so name it instead of comparing it. */
+function colour(copy: WorkingCopyDto, x: number, y: number): string {
+  const [r = 0, g = 0, b = 0, a = 0] = pixel(copy, x, y);
+  if (a !== 255 || g > 10) return `${r},${g},${b},${a}`;
+  if (r > 245 && b < 10) return "red";
+  if (b > 245 && r < 10) return "blue";
+  return `${r},${g},${b},${a}`;
+}
+
+async function refusal(promise: Promise<unknown>) {
+  const err: unknown = await promise.then(
+    () => "not refused",
+    (e: unknown) => e,
+  );
+  return err instanceof ImageRefusedError
+    ? { code: err.code, reason: err.reason }
+    : err;
+}
+
+describe("probeImage", () => {
+  it.each<[string, ImageMime, 8 | 16, () => Sharp]>([
+    ["8-bit.png", PNG, 8, () => flat(30, 20).png()],
+    ["16-bit.png", PNG, 16, () => gray16(30, 20, 500).png()],
+    ["8-bit.jpg", JPEG, 8, () => flat(30, 20).jpeg()],
+    ["8-bit.tif", TIFF, 8, () => flat(30, 20).tiff()],
+    ["16-bit.tif", TIFF, 16, () => gray16(30, 20, 500).tiff(LOSSLESS)],
+  ])("reads the header of %s", async (name, mime, bitDepth, image) => {
+    const header = await probeImage(await saved(name, image()), mime);
+    expect(header).toMatchObject({ width: 30, height: 20, bitDepth, pages: 1 });
+  });
+
+  it("counts the pages and gives the size of the first", async () => {
+    const pages = sharp(Buffer.alloc(30 * 60), {
+      raw: { width: 30, height: 60, channels: 1, pageHeight: 20 },
+    }).tiff();
+    const header = await probeImage(await saved("stack.tif", pages), TIFF);
+    expect(header).toMatchObject({ width: 30, height: 20, pages: 3 });
+  });
+
+  it("gives a TIFF's calibration, and none without resolution tags", async () => {
+    const resolution = { num: 39076884, den: 10000, unit: 3 };
+    const tagged = await saved("tagged.tif", tiff({ resolution }));
+    expect((await probeImage(tagged, TIFF)).calibration).toEqual({
+      unit: "um",
+      pixelsPerUnit: 0.39076884,
+      source: "tiff-meta",
+    });
+
+    const untagged = await saved("untagged.tif", tiff());
+    expect(await probeImage(untagged, TIFF)).not.toHaveProperty("calibration");
+  });
+});
+
+describe("makeWorkingCopy", () => {
+  it.each([
+    ["wide", 3000, 1500, 2048, 1024],
+    ["tall", 1000, 4000, 512, 2048],
+    ["small", 300, 200, 300, 200],
+  ])("sizes a %s image", async (name, width, height, copyW, copyH) => {
+    const file = await saved(`${name}.png`, flat(width, height).png());
+    const copy = await makeWorkingCopy(file, PNG);
+    expect([copy.width, copy.height]).toEqual([copyW, copyH]);
+    expect(copy.rgba.length).toBe(copyW * copyH * 4);
+    expect(pixel(copy, copyW - 1, copyH - 1)).toEqual([255, 0, 0, 255]);
+  });
+
+  it("scales 16-bit values to 8 bits", async () => {
+    const file = await saved(
+      "gray.tif",
+      gray16(3000, 30, 12345).tiff(LOSSLESS),
+    );
+    const copy = await makeWorkingCopy(file, TIFF);
+    expect(copy.width).toBe(2048);
+    expect(pixel(copy, 1000, 10)).toEqual([48, 48, 48, 255]);
+  });
+
+  it.each(["lzw", "deflate", "packbits", "jpeg", "webp"] as const)(
+    "opens a TIFF with %s compression",
+    async (compression) => {
+      const image = flat(64, 64).tiff({ compression, quality: 100 });
+      const file = await saved(`${compression}.tif`, image);
+      expect(colour(await makeWorkingCopy(file, TIFF), 32, 32)).toBe("red");
+    },
+  );
+
+  it("gives the new picture when the file was replaced on disk", async () => {
+    const file = await saved("replaced.png", flat(30, 20, "red").png());
+    expect(colour(await makeWorkingCopy(file, PNG), 5, 5)).toBe("red");
+    await saved("replaced.png", flat(30, 20, "blue").png());
+    expect(colour(await makeWorkingCopy(file, PNG), 5, 5)).toBe("blue");
+  });
+
+  it("opens a JPEG with stray bytes between its markers", async () => {
+    const jpeg = (await flat(64, 64).jpeg().toBuffer()) as Buffer;
+    const stray = Buffer.concat([
+      jpeg.subarray(0, 2),
+      Buffer.alloc(3),
+      jpeg.subarray(2),
+    ]);
+    const file = await saved("stray.jpg", stray);
+    expect(colour(await makeWorkingCopy(file, JPEG), 32, 32)).toBe("red");
+  });
+});
+
+describe("rotation tags", () => {
+  // Orientation 6 asks for a quarter turn clockwise: left becomes top.
+  const rotated = () => redBlue(100, 50).withMetadata({ orientation: 6 });
+
+  it.each<[string, ImageMime, () => Sharp]>([
+    ["rotated.jpg", JPEG, () => rotated().jpeg({ quality: 100 })],
+    ["rotated.png", PNG, () => rotated().png()],
+  ])("turns %s upright, header and copy", async (name, mime, image) => {
+    const file = await saved(name, image());
+    expect(await probeImage(file, mime)).toMatchObject({
+      width: 50,
+      height: 100,
+    });
+    const copy = await makeWorkingCopy(file, mime);
+    expect([copy.width, copy.height]).toEqual([50, 100]);
+    expect([colour(copy, 25, 10), colour(copy, 25, 90)]).toEqual([
+      "red",
+      "blue",
+    ]);
+  });
+
+  it("ignores a TIFF's, in header and copy", async () => {
+    const file = await saved("rotated.tif", rotated().tiff(LOSSLESS));
+    expect((await sharp(file).metadata()).orientation).toBe(6);
+    expect(await probeImage(file, TIFF)).toMatchObject({
+      width: 100,
+      height: 50,
+    });
+    const copy = await makeWorkingCopy(file, TIFF);
+    expect([copy.width, copy.height]).toEqual([100, 50]);
+    expect([colour(copy, 10, 25), colour(copy, 90, 25)]).toEqual([
+      "red",
+      "blue",
+    ]);
+  });
+});
+
+describe("refusals", () => {
+  it.each<[string, ImageMime]>([
+    ["gone.png", PNG],
+    ["gone.jpg", JPEG],
+    ["gone.tif", TIFF],
+  ])("calls %s missing", async (name, mime) => {
+    const file = path.join(dir, name);
+    const missing = { code: "missing", reason: "the file is missing" };
+    expect(await refusal(probeImage(file, mime))).toEqual(missing);
+    expect(await refusal(makeWorkingCopy(file, mime))).toEqual(missing);
+  });
+
+  it.each<[string, Partial<TiffBytesOptions>]>([
+    [
+      "32-bit images are not supported",
+      { bitsPerSample: 32, sampleFormat: 2, compression: 50000 },
+    ],
+    ["12-bit images are not supported", { bitsPerSample: 12 }],
+    [
+      "signed 16-bit images are not supported",
+      { bitsPerSample: 16, sampleFormat: 2, compression: 50000 },
+    ],
+    ["signed 8-bit images are not supported", { sampleFormat: 2 }],
+    ["Zstandard compression is not supported", { compression: 50000 }],
+    ["LZMA compression is not supported", { compression: 34925 }],
+    ["JPEG 2000 compression is not supported", { compression: 34712 }],
+    ["JPEG 2000 compression is not supported", { compression: 33005 }],
+    ["its compression is not supported", { compression: 50002 }],
+    // 16-bit floating point, which sharp would decode to black.
+    [DAMAGED, { bitsPerSample: 16, sampleFormat: 3 }],
+  ])("refuses a TIFF: %s (%o)", async (reason, opts) => {
+    const file = await saved("refused.tif", tiff(opts));
+    const expected = { code: "refused", reason };
+    expect(await refusal(probeImage(file, TIFF))).toEqual(expected);
+    expect(await refusal(makeWorkingCopy(file, TIFF))).toEqual(expected);
+  });
+
+  it.each<[string, ImageMime]>([
+    ["text.png", PNG],
+    ["text.tif", TIFF],
+  ])("refuses %s, which is not an image", async (name, mime) => {
+    const file = await saved(name, Buffer.from("not an image at all"));
+    const damaged = { code: "refused", reason: DAMAGED };
+    expect(await refusal(probeImage(file, mime))).toEqual(damaged);
+    expect(await refusal(makeWorkingCopy(file, mime))).toEqual(damaged);
+  });
+
+  it("refuses only the copy of a TIFF cut off in its pixels", async () => {
+    const pixels = new Uint8Array(30_000).fill(100);
+    const file = await saved(
+      "truncated.tif",
+      tiff({ width: 300, height: 300, pixels }),
+    );
+    expect(await probeImage(file, TIFF)).toMatchObject({
+      width: 300,
+      height: 300,
+    });
+    expect(await refusal(makeWorkingCopy(file, TIFF))).toEqual({
+      code: "refused",
+      reason: DAMAGED,
+    });
+  });
+});
+
+it("opens an image over sharp's own limit of 268 million pixels", async () => {
+  // All black at one bit per pixel: 34 MB that deflate to 34 kB.
+  const file = await saved(
+    "huge.tif",
+    tiff({
+      width: 20_000,
+      height: 14_000,
+      bitsPerSample: 1,
+      compression: 8,
+      pixels: deflateSync(new Uint8Array(2_500 * 14_000)),
+    }),
+  );
+  expect(await probeImage(file, TIFF)).toMatchObject({
+    width: 20_000,
+    height: 14_000,
+  });
+  const copy = await makeWorkingCopy(file, TIFF);
+  expect([copy.width, copy.height]).toEqual([2048, 1434]);
+});

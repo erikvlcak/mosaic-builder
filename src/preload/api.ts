@@ -3,6 +3,7 @@
  * Imported as a type by the renderer (no runtime code crosses the boundary).
  */
 
+import type { Calibration } from "../renderer/model/pool";
 import type { MosaicFile } from "../renderer/model/schema";
 
 export const API_CHANNELS = {
@@ -88,6 +89,25 @@ export type ExportResult =
 export type ExportPngResult = ExportResult;
 
 export type OpenImagesMime = "image/png" | "image/jpeg" | "image/tiff";
+
+/** What main knows about an image before any of its pixels are read. */
+export interface ImageHeader {
+  /** The original's size, after a JPEG's or PNG's rotation tag. */
+  width: number;
+  height: number;
+  bitDepth: 8 | 16;
+  /** Only the first page is ever used (large images design D5). */
+  pages: number;
+  calibration?: Calibration;
+}
+
+/** The small picture the editor draws from (large images design D2). */
+export interface WorkingCopyDto {
+  width: number;
+  height: number;
+  /** 8-bit, four channels, `width * height * 4` bytes. */
+  rgba: Uint8Array;
+}
 
 export interface OpenedFileDto {
   filePath: string;
