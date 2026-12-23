@@ -53,7 +53,8 @@ recommended rules — keep all four `tsbuildinfo` paths green or lint fails.
 
 ```
 src/main/      Node-side: window, menu, IPC handlers, fs writes, dialogs,
-               project-io. Entry: src/main/index.ts.
+               project-io. Entry: src/main/index.ts. A second entry,
+               image-helper.ts, runs in a helper process: `sharp` lives there.
 src/preload/   Bridges main↔renderer. preload.ts exposes `window.api`
                (typed `MosaicApi`) via contextBridge.
 src/renderer/  React 18 UI. No Node access; all OS work goes through `window.api`.
@@ -130,17 +131,31 @@ Key modules (all under `src/renderer/`):
   reducer-action mapper (`dispatch-drop.ts`). Drops dispatch one of
   `placeIntoPanel`, `swapPanels`, `replaceIntoPanel`.
 
-- **`image/`** — image decode pipeline. PNG/JPEG go through
-  `createImageBitmap`. **TIFF is decoded in a Web Worker via UTIF**
-  (`tiff-worker.ts`, hosted by `tiff-worker-host.ts`) — keep heavy work
-  off the UI thread. Calibration is read from TIFF tags `t282/t283/t296`
-  when present; otherwise the user supplies it via the Calibrate modal.
+- **`image/`** — the editor's pictures. The renderer never sees an
+  original: it draws from **working copies** (8-bit RGBA, at most 2048 px).
+  `working-copy-store.ts` follows `state.pool` and loads them one at a time;
+  `hooks/useWorkingCopies.ts` hands them to `DocumentView`. Import, undo,
+  relink and project load only change the pool, **never set a bitmap**.
+  `ImagePoolItem.width`/`height` are always the original's. Loading,
+  unreadable and missing are the store's state, not `FigureState`'s.
 
 - **`export/{png,jpeg,tiff,pdf}.ts`** — all four route through one
   OffscreenCanvas pipeline. PNG/TIFF/PDF are byte-faithful to the figure
   canvas; JPEG is opt-in lossy. PDF pages are sized to physical dimensions
   at `PDF_DPI = 160` (`pdf-lib`; see
   `docs/superpowers/specs/2026-05-08-qa-feedback/04-fix-pdf-export.md`).
+
+### Reading images (`src/main/images/`)
+
+- **`sharp` is imported only here and in `image-helper.ts`**, never by
+  `src/main/index.ts`: a crash in native decoding must not take the unsaved
+  tabs with it. `helper-host.ts` (main's side) sends the helper one request
+  at a time and starts a new one after a crash.
+- `read-image.ts` reads headers and makes the working copies. A file it can't
+  use is refused with an `ImageRefusedError`, whose reason the user reads.
+- `tiff-tags.ts` reads a TIFF's tags itself, before `sharp` sees the file:
+  `sharp` rounds the resolution, which calibration comes from, and decodes
+  some formats wrongly without an error.
 
 ### Interaction model (the One Rule)
 
