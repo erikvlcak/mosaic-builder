@@ -1,49 +1,29 @@
-import type { Dispatch } from "react";
-import { decodeImageBytes } from "../image/decode-bytes";
-import type { FigureAction } from "../model/figure-actions";
-import { resetToState } from "../model/figure-actions";
+import type { LoadProjectResult } from "../../preload/api";
+import type { FigureState } from "../model/figure-state";
 import { fromMosaicFile } from "../model/serialize";
-import type { LoadProjectResult, ResolvedImageDto } from "../../preload/api";
-
-export interface LoadOutcome {
-  /** Image ids whose bytes failed to decode after disk read. */
-  decodeFailures: { imageId: string; message: string }[];
-  /** Per-image bitmaps to merge into the App's bitmap-cache state. */
-  bitmaps: Map<string, ImageBitmap>;
-}
 
 /**
- * Apply a successful LoadProjectResult to the renderer:
- *   1. Decode every ResolvedImageDto.bytes into an ImageBitmap.
- *   2. Dispatch RESET_TO_STATE with the deserialized FigureState.
- *
- * Caller is responsible for replacing the bitmap cache map AND surfacing
- * `decodeFailures` and the loader's `missing` array (caller already has
- * the latter from the IPC result).
+ * The state an opened project resets to, with what main found on disk already
+ * in it: a second dispatch would add an undo step and an unsaved mark.
  */
-export async function applyLoadedProject(
+export function projectStateFrom(
   result: Extract<LoadProjectResult, { ok: true }>,
-  dispatch: Dispatch<FigureAction>,
-): Promise<LoadOutcome> {
-  const bitmaps = new Map<string, ImageBitmap>();
-  const decodeFailures: LoadOutcome["decodeFailures"] = [];
-
-  for (const img of result.images) {
-    try {
-      const decoded = await decodeImageBytes(img.bytes, img.mime);
-      bitmaps.set(img.imageId, decoded.bitmap);
-    } catch (e) {
-      decodeFailures.push({
-        imageId: img.imageId,
-        message: e instanceof Error ? e.message : String(e),
-      });
+): { state: FigureState; changedSize: string[] } {
+  const { state } = fromMosaicFile(result.file);
+  const found = new Map(result.images.map((image) => [image.imageId, image]));
+  const changedSize: string[] = [];
+  const pool = state.pool.map((item) => {
+    const image = found.get(item.id);
+    if (image === undefined) return item;
+    const { filePath, mime, header } = image;
+    if (header === undefined) return { ...item, filePath, mime };
+    // The header's calibration is left out, as in a relink: the saved one may
+    // be the user's own.
+    const { width, height, bitDepth } = header;
+    if (width !== item.width || height !== item.height) {
+      changedSize.push(item.filename);
     }
-  }
-
-  const r = fromMosaicFile(result.file);
-  dispatch(resetToState(r.state));
-
-  return { bitmaps, decodeFailures };
+    return { ...item, filePath, mime, width, height, bitDepth };
+  });
+  return { state: { ...state, pool }, changedSize };
 }
-
-export type { ResolvedImageDto };

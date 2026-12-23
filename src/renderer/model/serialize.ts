@@ -1,7 +1,7 @@
 /**
  * Pure serializer/deserializer between runtime FigureState (+ canvas)
- * and the on-disk MosaicFileV1 shape. No fs, no hashing, no IPC — those
- * happen one layer up in the main-process project-io.
+ * and the on-disk MosaicFileV1 shape. No fs, no IPC — those happen one
+ * layer up in the main-process project-io.
  *
  * Path strategy:
  *   - On save: compute `relPath` = posix-style path relative to the .mosaic
@@ -35,7 +35,7 @@ export interface ToMosaicInput {
   appVersion: string;
   /** Defaults to `() => new Date().toISOString()`. Test seam. */
   now?: () => string;
-  /** Optional sha256-by-imageId map. Hashing happens in the main process. */
+  /** Optional sha256-by-imageId map. */
   shaByImageId?: Record<string, string>;
 }
 

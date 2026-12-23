@@ -76,6 +76,7 @@ import {
   resetToUniformGridAction,
   relinkPoolImage,
   removeFromPool,
+  resetToState,
   addAnnotation,
   unplacePanel,
 } from "./model/figure-actions";
@@ -83,12 +84,12 @@ import type { ScaleBarAnnotation } from "./model/annotations";
 import type { Corner } from "./model/global-style";
 import { useHistoryReducer } from "./state/use-history-reducer";
 import { isDirty } from "./state/dirty";
-import { applyLoadedProject } from "./state/load-project";
+import { projectStateFrom } from "./state/load-project";
 import { emptySelection, singleSelectedId } from "./state/anno-selection";
 import type { ImagePoolItem } from "./model/pool";
 import { deriveFigure } from "./model/figure-derivations";
 import { computePanelRects, type PanelRect } from "./render/coords";
-import { importNotices, poolItemsFrom } from "./image/picked-files";
+import { importNotices, oneMessage, poolItemsFrom } from "./image/picked-files";
 import { dispatchDrop } from "./dnd/dispatch-drop";
 import { canMergeSelection } from "./model/merge";
 import { useMergeSelection } from "./hooks/useMergeSelection";
@@ -199,7 +200,7 @@ export function DocumentView({
   // deep handlers via InteractionProvider.
   const spaceHeld = useSpaceHeldState(isActive);
   // A tab opened from a file is that file from its first render, before the
-  // async load lands: otherwise it would report itself untouched and
+  // load lands: otherwise it would report itself untouched and
   // "Untitled", and a second Open could load into it or open the file twice.
   const [projectPath, setProjectPath] = useState<string | null>(
     initialLoad?.filePath ?? null,
@@ -286,7 +287,9 @@ export function DocumentView({
     setCleanState(stateRef.current);
   }, []);
   useEffect(() => {
-    if (!markCleanNextRef.current) return;
+    // A project opened into a new tab loads while the tab mounts, and
+    // StrictMode then runs this once more before the loaded state renders.
+    if (!markCleanNextRef.current || state === createdStateRef.current) return;
     markCleanNextRef.current = false;
     setCleanState(state);
   }, [state]);
@@ -949,9 +952,9 @@ export function DocumentView({
   // New and Open never replace a document (design D13): the shell opens a
   // tab, or hands an untouched tab the project it picked.
   const applyLoaded = useCallback(
-    async (r: LoadedProject): Promise<void> => {
-      const outcome = await applyLoadedProject(r, dispatch);
-      for (const bitmap of outcome.bitmaps.values()) bitmap.close();
+    (r: LoadedProject): void => {
+      const project = projectStateFrom(r);
+      dispatch(resetToState(project.state));
       setPanelInteraction(null);
       zoom.setView({ zoom: 1, mode: "fit" });
       setProjectPath(r.filePath);
@@ -959,12 +962,15 @@ export function DocumentView({
       // The loaded project is the new clean baseline (RESET_TO_STATE lands next
       // render, so defer the clean-mark).
       markCleanNextRef.current = true;
-      if (outcome.decodeFailures.length > 0) {
+      if (project.changedSize.length > 0) {
         pushToast({
-          kind: "error",
-          message: `Some images failed to decode: ${outcome.decodeFailures
-            .map((f) => f.imageId)
-            .join(", ")}`,
+          kind: "info",
+          message: oneMessage(
+            project.changedSize.map(
+              (name) =>
+                `${name} changed on disk since you added it. Its size in pixels is different, so check the crop and scale bar.`,
+            ),
+          ),
         });
       }
       pushToast({
@@ -1015,7 +1021,7 @@ export function DocumentView({
   useEffect(() => {
     if (initialLoad === null || appliedLoadRef.current === initialLoad) return;
     appliedLoadRef.current = initialLoad;
-    void latest.current.applyLoaded(initialLoad);
+    latest.current.applyLoaded(initialLoad);
   }, [initialLoad]);
 
   // display:none drops the pane's scroll offset; put it back on return.

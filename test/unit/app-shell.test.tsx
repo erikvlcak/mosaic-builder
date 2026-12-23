@@ -2,13 +2,22 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { App } from "../../src/renderer/App";
+import { initialFigureState } from "../../src/renderer/model/figure-state";
+import { toMosaicFile } from "../../src/renderer/model/serialize";
 import type { LoadProjectResult, MosaicApi } from "../../src/preload/api";
 
-// The load itself stays in flight, so a test sees the tab as it is before
-// the project lands.
-vi.mock("../../src/renderer/state/load-project", () => ({
-  applyLoadedProject: () => new Promise(() => {}),
-}));
+const PROJECT: LoadProjectResult = {
+  ok: true,
+  filePath: "/figs/a.mosaic",
+  file: toMosaicFile({
+    state: initialFigureState(),
+    canvas: { widthPx: 100, heightPx: 100, background: "#FFFFFF" },
+    mosaicPath: "/figs/a.mosaic",
+    appVersion: "0.0.0",
+  }),
+  images: [],
+  missing: [],
+};
 
 let menuListener: ((ev: string) => void) | undefined;
 
@@ -85,15 +94,8 @@ describe("App shell", () => {
   });
 
   it("a tab opened from a file is named after it at once, and opening that file again switches to it (B12)", async () => {
-    const loaded: LoadProjectResult = {
-      ok: true,
-      filePath: "/figs/a.mosaic",
-      file: {} as Extract<LoadProjectResult, { ok: true }>["file"],
-      images: [],
-      missing: [],
-    };
     (globalThis as unknown as { api: Partial<MosaicApi> }).api.loadProject =
-      vi.fn(() => Promise.resolve(loaded));
+      vi.fn(() => Promise.resolve(PROJECT));
     render(<App />);
     act(() => menuListener?.("menu:new"));
     // An edited tab 2 ("•"), so Open adds a third tab rather than loading
@@ -150,15 +152,8 @@ describe("App shell", () => {
     expect(titles()).toEqual(["a.mosaic"]);
 
     // The tab still owns the file, so opening it again switches, not duplicates.
-    const loaded: LoadProjectResult = {
-      ok: true,
-      filePath: "/figs/a.mosaic",
-      file: {} as Extract<LoadProjectResult, { ok: true }>["file"],
-      images: [],
-      missing: [],
-    };
     (globalThis as unknown as { api: Partial<MosaicApi> }).api.loadProject =
-      vi.fn(() => Promise.resolve(loaded));
+      vi.fn(() => Promise.resolve(PROJECT));
     await act(async () => {
       menuListener?.("menu:open");
       await Promise.resolve();

@@ -268,7 +268,9 @@ function registerIpc(): void {
     if (picked.canceled || picked.filePath === undefined) {
       return { ok: false, reason: "canceled" } as const;
     }
-    const r = await loadProjectFromPath(picked.filePath);
+    const r = await loadProjectFromPath(picked.filePath, (filePath, mime) =>
+      imageHelper.probe(filePath, mime),
+    );
     if (!r.ok) {
       return {
         ok: false,

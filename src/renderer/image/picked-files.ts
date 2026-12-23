@@ -46,7 +46,8 @@ export function importNotices(r: {
   return notices;
 }
 
-function oneMessage(sentences: readonly string[]): string {
+/** One sentence per line, short enough for a toast. */
+export function oneMessage(sentences: readonly string[]): string {
   const lines = sentences.slice(0, MAX_SENTENCES);
   const more = sentences.length - lines.length;
   if (more > 0) lines.push(`+${more} more`);

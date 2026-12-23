@@ -37,7 +37,7 @@ export interface DocumentHandle {
   handleMenuEvent: (ev: MenuEvent) => void;
   /** Resolves false when the save was cancelled or failed. */
   save: () => Promise<boolean>;
-  applyLoaded: (r: LoadedProject) => Promise<void>;
+  applyLoaded: (r: LoadedProject) => void;
 }
 
 export interface UseTabsDeps {
@@ -264,7 +264,7 @@ export function useTabs({
       return;
     }
     if (target.kind === "into-active") {
-      await handles.current.get(activeId)?.applyLoaded(r);
+      handles.current.get(activeId)?.applyLoaded(r);
       return;
     }
     addTab(r);

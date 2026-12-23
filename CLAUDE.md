@@ -53,7 +53,7 @@ recommended rules — keep all four `tsbuildinfo` paths green or lint fails.
 
 ```
 src/main/      Node-side: window, menu, IPC handlers, fs writes, dialogs,
-               project-io, sha256. Entry: src/main/index.ts.
+               project-io. Entry: src/main/index.ts.
 src/preload/   Bridges main↔renderer. preload.ts exposes `window.api`
                (typed `MosaicApi`) via contextBridge.
 src/renderer/  React 18 UI. No Node access; all OS work goes through `window.api`.
@@ -196,8 +196,8 @@ into `FigureState`.
   and on-disk `MosaicFileV1`. Computes posix `relPath` for pool images
   when the .mosaic file shares a root with the image; otherwise stores
   absolute `filePath`.
-- `main/project-io.ts` owns disk I/O + sha256 hashing. Loader returns
-  `images` (resolved with bytes) and `missing` (paths to relink); the
+- `main/project-io.ts` owns disk I/O. Loader returns `images` (where each
+  file is now, with its header) and `missing` (paths to relink); the
   renderer's `RelinkModal` resolves stragglers.
 
 ## Testing conventions

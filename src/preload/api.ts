@@ -166,10 +166,11 @@ export interface MissingImageDto {
 
 export interface ResolvedImageDto {
   imageId: string;
+  /** Where the file is now, which a moved project's saved path isn't. */
   filePath: string;
   mime: OpenImagesMime;
-  bytes: Uint8Array;
-  shaMismatch: boolean;
+  /** Absent when the file is there but its header can't be read. */
+  header?: ImageHeader;
 }
 
 export type LoadProjectResult =

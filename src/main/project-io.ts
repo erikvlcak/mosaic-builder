@@ -2,33 +2,26 @@ import { writeFile, readFile, stat, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { validateMosaicFile, type MosaicFile } from "../renderer/model/schema";
 import { withRelPathsFor } from "../renderer/model/serialize";
-import type { SaveProjectInput, SaveProjectResult } from "../preload/api";
+import type {
+  ImageHeader,
+  MissingImageDto,
+  ResolvedImageDto,
+  SaveProjectInput,
+  SaveProjectResult,
+} from "../preload/api";
 import { mimeFromExt, type ImageMime } from "./mime";
-import { sha256OfBytes } from "./sha256";
-
-export interface ResolvedImage {
-  imageId: string;
-  filePath: string;
-  mime: ImageMime;
-  bytes: Uint8Array;
-  /** True if a stored sha256 exists and disagrees with the loaded bytes. */
-  shaMismatch: boolean;
-}
-
-export interface MissingImage {
-  imageId: string;
-  filename: string;
-  attemptedPaths: string[];
-}
 
 export type LoadProjectResult =
   | { ok: false; error: string }
   | {
       ok: true;
       file: MosaicFile;
-      images: ResolvedImage[];
-      missing: MissingImage[];
+      images: ResolvedImageDto[];
+      missing: MissingImageDto[];
     };
+
+/** Rejects with the reason, as `ImageHelper.probe` does. */
+type ProbeImage = (filePath: string, mime: ImageMime) => Promise<ImageHeader>;
 
 const ALLOWED_EXT = [".mosaic"];
 
@@ -89,6 +82,7 @@ export async function saveProject(
 
 export async function loadProjectFromPath(
   target: string,
+  probe: ProbeImage,
 ): Promise<LoadProjectResult> {
   let raw: string;
   try {
@@ -110,63 +104,54 @@ export async function loadProjectFromPath(
   const file = v.value;
 
   const baseDir = path.dirname(target);
-  const images: ResolvedImage[] = [];
-  const missing: MissingImage[] = [];
-
-  type DiskPoolItem = MosaicFile["state"]["pool"][number];
-
-  for (const item of file.state.pool as unknown as DiskPoolItem[]) {
-    const tries: string[] = [];
-    if (typeof item.relPath === "string") {
-      tries.push(path.resolve(baseDir, item.relPath));
-    }
-    if (typeof item.filePath === "string" && path.isAbsolute(item.filePath)) {
-      // Avoid duplicate try if relPath already resolved to the same absolute path.
-      const abs = path.resolve(item.filePath);
-      if (!tries.includes(abs)) tries.push(abs);
-    }
-
-    let resolvedBytes: Uint8Array | null = null;
-    let resolvedPath: string | null = null;
-    for (const p of tries) {
-      try {
-        const s = await stat(p);
-        if (!s.isFile()) continue;
-        const buf = await readFile(p);
-        resolvedBytes = new Uint8Array(
-          buf.buffer,
-          buf.byteOffset,
-          buf.byteLength,
-        );
-        resolvedPath = p;
-        break;
-      } catch {
-        // try next
-      }
-    }
-
-    if (resolvedBytes === null || resolvedPath === null) {
-      missing.push({
-        imageId: item.id,
-        filename: item.filename,
-        attemptedPaths: tries,
-      });
-      continue;
-    }
-
-    const mime = mimeFromExt(resolvedPath) ?? item.mime;
-    const shaMismatch =
-      typeof item.sha256 === "string" &&
-      sha256OfBytes(resolvedBytes) !== item.sha256;
-
-    images.push({
-      imageId: item.id,
-      filePath: resolvedPath,
-      mime,
-      bytes: resolvedBytes,
-      shaMismatch,
-    });
+  // All at once, as for an import: one by one, a working copy of another tab
+  // could get into the helper's queue before each header.
+  const found = await Promise.all(
+    file.state.pool.map((item) => findImage(item, baseDir, probe)),
+  );
+  const images: ResolvedImageDto[] = [];
+  const missing: MissingImageDto[] = [];
+  for (const image of found) {
+    if ("filePath" in image) images.push(image);
+    else missing.push(image);
   }
-
   return { ok: true, file, images, missing };
+}
+
+/** Never rejects: one bad image must not cost the project. */
+async function findImage(
+  item: MosaicFile["state"]["pool"][number],
+  baseDir: string,
+  probe: ProbeImage,
+): Promise<ResolvedImageDto | MissingImageDto> {
+  const tries: string[] = [];
+  // Before the absolute path, which may still hold another file: after a move
+  // the image that counts is the one that moved along.
+  if (typeof item.relPath === "string") {
+    tries.push(path.resolve(baseDir, item.relPath));
+  }
+  if (typeof item.filePath === "string" && path.isAbsolute(item.filePath)) {
+    // Avoid duplicate try if relPath already resolved to the same absolute path.
+    const abs = path.resolve(item.filePath);
+    if (!tries.includes(abs)) tries.push(abs);
+  }
+  for (const filePath of tries) {
+    if (!(await isFile(filePath))) continue;
+    const mime = mimeFromExt(filePath) ?? item.mime;
+    const image: ResolvedImageDto = { imageId: item.id, filePath, mime };
+    try {
+      return { ...image, header: await probe(filePath, mime) };
+    } catch {
+      return image;
+    }
+  }
+  return { imageId: item.id, filename: item.filename, attemptedPaths: tries };
+}
+
+async function isFile(filePath: string): Promise<boolean> {
+  try {
+    return (await stat(filePath)).isFile();
+  } catch {
+    return false;
+  }
 }

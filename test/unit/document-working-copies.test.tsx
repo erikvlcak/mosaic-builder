@@ -16,9 +16,11 @@ import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { toMosaicFile } from "../../src/renderer/model/serialize";
 import type {
   LoadProjectResult,
+  MissingImageDto,
   MosaicApi,
   OpenedImageDto,
   OpenImagesResult,
+  ResolvedImageDto,
   WorkingCopyResult,
 } from "../../src/preload/api";
 
@@ -143,6 +145,29 @@ function picked(name: string): OpenedImageDto {
 /** What the open dialog answers from now on. */
 function willPick(files: OpenedImageDto[], refused: string[] = []): void {
   openImages = () => Promise.resolve({ canceled: false, files, refused });
+}
+
+/** Opens a project saved as `/old/fig.mosaic`, through the menu. */
+async function openProject(
+  pool: ImagePoolItem[],
+  images: ResolvedImageDto[],
+  missing: MissingImageDto[] = [],
+): Promise<void> {
+  const filePath = "/old/fig.mosaic";
+  project = {
+    ok: true,
+    filePath,
+    file: toMosaicFile({
+      state: { ...initialFigureState(), pool },
+      canvas: { widthPx: 100, heightPx: 100, background: "#FFFFFF" },
+      mosaicPath: filePath,
+      appVersion: "0.0.0",
+    }),
+    images,
+    missing,
+  };
+  act(() => menuListener?.("menu:open"));
+  await settled();
 }
 
 async function addToTray(...names: string[]): Promise<void> {
@@ -326,6 +351,72 @@ describe("adding a batch", () => {
   });
 });
 
+describe("opening a project", () => {
+  function savedImage(name: string): ImagePoolItem {
+    const { pages: _pages, ...item } = picked(name);
+    return { ...item, id: name, filename: name, filePath: `/old/${name}` };
+  }
+
+  /** The same image, found in another folder. */
+  function foundImage(name: string, width = 200): ResolvedImageDto {
+    const { filePath, mime, ...header } = { ...picked(name), width };
+    return { imageId: name, filePath, mime, header };
+  }
+
+  const toasts = () =>
+    Array.from(document.querySelectorAll(".toast")).map((toast) => [
+      toast.className,
+      toast.textContent,
+    ]);
+
+  it.each(["the untouched tab", "a new tab"])(
+    "into %s shows what was found, with nothing to undo or save",
+    async (where) => {
+      drawApp();
+      const activeTab = () =>
+        screen.getByRole("tab", { selected: true }).textContent;
+      const canUndo = () =>
+        !screen.getByTestId<HTMLButtonElement>("undo-btn").disabled;
+      if (where === "a new tab") {
+        fireEvent.change(screen.getAllByRole("spinbutton")[0]!, {
+          target: { value: "3" },
+        });
+        expect([activeTab(), canUndo()]).toEqual(["Untitled•", true]);
+      }
+
+      await openProject([savedImage("cells.png")], [foundImage("cells.png")]);
+      expect([activeTab(), canUndo()]).toEqual(["fig.mosaic", false]);
+      expect(requests.map((r) => r.filePath)).toEqual(["/pics/cells.png"]);
+      drawn = [];
+      const bitmap = await answer(0);
+      expect(drawn.map((d) => d.what)).toContain(bitmap);
+
+      // The mark that makes a load clean must not outlive it.
+      press("Remove cells.png");
+      expect([activeTab(), canUndo()]).toEqual(["fig.mosaic•", true]);
+    },
+  );
+
+  it("names the images whose size changed in one toast (B17)", async () => {
+    const changed = ["a.png", "b.png", "c.png", "d.png"];
+    const { header: _header, ...unread } = foundImage("bad.png", 300);
+    drawApp();
+    await openProject([...changed, "same.png", "bad.png"].map(savedImage), [
+      ...changed.map((name) => foundImage(name, 300)),
+      foundImage("same.png"),
+      unread,
+    ]);
+    const sentences = ["a.png", "b.png", "c.png"].map(
+      (name) =>
+        `${name} changed on disk since you added it. Its size in pixels is different, so check the crop and scale bar.`,
+    );
+    expect(toasts()).toEqual([
+      ["toast toast--info", `i${sentences.join("\n")}\n+1 more×`],
+      ["toast toast--success", "✓Loaded fig.mosaic×"],
+    ]);
+  });
+});
+
 describe("relinking", () => {
   it.each([
     ["the same path", "/pics/cells.png"],
@@ -339,23 +430,12 @@ describe("relinking", () => {
         filename: "cells.png",
         filePath: savedPath,
       };
-      project = {
-        ok: true,
-        filePath: "/old/fig.mosaic",
-        file: toMosaicFile({
-          state: { ...initialFigureState(), pool: [saved] },
-          canvas: { widthPx: 100, heightPx: 100, background: "#FFFFFF" },
-          mosaicPath: "/old/fig.mosaic",
-          appVersion: "0.0.0",
-        }),
-        images: [],
-        missing: [
-          { imageId: "a", filename: "cells.png", attemptedPaths: [savedPath] },
-        ],
-      };
       drawApp();
-      act(() => menuListener?.("menu:open"));
-      await settled();
+      await openProject(
+        [saved],
+        [],
+        [{ imageId: "a", filename: "cells.png", attemptedPaths: [savedPath] }],
+      );
       await answer(0, { ok: false, reason: "missing", message: "gone" });
 
       willPick([picked("cells.png")]);
