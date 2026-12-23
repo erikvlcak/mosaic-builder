@@ -13,6 +13,7 @@ export const API_CHANNELS = {
   exportTiff: "mosaic:export-tiff",
   exportPdf: "mosaic:export-pdf",
   openImages: "mosaic:open-images",
+  loadWorkingCopy: "mosaic:load-working-copy",
   projectSave: "mosaic:project-save",
   projectLoad: "mosaic:project-load",
   confirmDiscard: "mosaic:confirm-discard",
@@ -109,6 +110,16 @@ export interface WorkingCopyDto {
   rgba: Uint8Array;
 }
 
+export type WorkingCopyResult =
+  | { ok: true; copy: WorkingCopyDto }
+  | {
+      ok: false;
+      /** `missing`: the file is gone. `unreadable`: everything else. */
+      reason: "missing" | "unreadable";
+      /** The refusal's phrase, for a log or a tooltip. */
+      message: string;
+    };
+
 export interface OpenedFileDto {
   filePath: string;
   bytes: Uint8Array;
@@ -176,6 +187,11 @@ export interface MosaicApi {
   exportTiff(bytes: Uint8Array, defaultName: string): Promise<ExportResult>;
   exportPdf(bytes: Uint8Array, defaultName: string): Promise<ExportResult>;
   openImages(): Promise<OpenImagesResult>;
+  /** Reads one image from disk; calls are answered in order. Never rejects. */
+  loadWorkingCopy(
+    filePath: string,
+    mime: OpenImagesMime,
+  ): Promise<WorkingCopyResult>;
   saveProject(input: SaveProjectInput): Promise<SaveProjectResult>;
   loadProject(): Promise<LoadProjectResult>;
   onMenuEvent(handler: (event: MenuEvent) => void): () => void;

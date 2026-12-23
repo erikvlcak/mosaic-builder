@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, utilityProcess } from "electron";
 import path from "node:path";
 import { resolveWindowConfig } from "./window";
 import { installMenu } from "./menu";
@@ -19,6 +19,12 @@ import {
   type PickPathResult,
 } from "./dialogs";
 import { writeBytesToPath, writePngFile } from "./fs-write";
+import {
+  createImageHelper,
+  loadWorkingCopy,
+  type HelperProcess,
+} from "./images/helper-host";
+import type { ImageMime } from "./mime";
 import { pickAndReadImages } from "./open-images";
 import { saveProject, loadProjectFromPath } from "./project-io";
 import type { SaveProjectInput } from "../preload/api";
@@ -30,6 +36,18 @@ const DEV_URL =
     : undefined;
 
 let mainWindow: BrowserWindow | null = null;
+
+/** `__dirname`, because the built helper lies next to this file's bundle. */
+function forkImageHelper(): HelperProcess {
+  const child = utilityProcess.fork(path.join(__dirname, "image-helper.js"));
+  return {
+    postMessage: (m) => child.postMessage(m),
+    onMessage: (cb) => child.on("message", cb),
+    onExit: (cb) => child.on("exit", cb),
+  };
+}
+
+const imageHelper = createImageHelper(forkImageHelper);
 
 // The open tabs each window last pushed (api.syncTabs), keyed by window id.
 // The window `close` handler holds the close while any of them is dirty.
@@ -201,6 +219,12 @@ function registerIpc(): void {
           : dialog.showOpenDialog(options),
     });
   });
+
+  ipcMain.handle(
+    API_CHANNELS.loadWorkingCopy,
+    (_event, filePath: string, mime: ImageMime) =>
+      loadWorkingCopy(imageHelper, filePath, mime),
+  );
 
   ipcMain.handle(API_CHANNELS.projectSave, (event, input: SaveProjectInput) => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);

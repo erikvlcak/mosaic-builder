@@ -1,0 +1,241 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import sharp from "sharp";
+import { handleHelperRequest } from "../../src/main/images/helper-handler";
+import {
+  createImageHelper,
+  loadWorkingCopy,
+  type HelperProcess,
+} from "../../src/main/images/helper-host";
+import type {
+  HelperRequest,
+  HelperResponse,
+} from "../../src/main/images/helper-protocol";
+import { ImageRefusedError } from "../../src/main/images/refused";
+import type { ImageHeader, WorkingCopyDto } from "../../src/preload/api";
+import { tiffBytes } from "../helpers/tiff-bytes";
+
+const PNG = "image/png";
+const TIFF = "image/tiff";
+const STOPPED = "the image reader stopped unexpectedly";
+
+/** A helper process the test answers for, and can kill. */
+class FakeProcess implements HelperProcess {
+  readonly got: HelperRequest[] = [];
+  answer: (m: HelperResponse) => void = () => {};
+  exit: () => void = () => {};
+
+  postMessage(m: HelperRequest): void {
+    this.got.push(m);
+  }
+  onMessage(cb: (m: HelperResponse) => void): void {
+    this.answer = cb;
+  }
+  onExit(cb: () => void): void {
+    this.exit = cb;
+  }
+
+  /** The paths it was asked for, in order. */
+  paths(): string[] {
+    return this.got.map((m) => m.filePath);
+  }
+  finish(index: number, result: ImageHeader | WorkingCopyDto): void {
+    this.answer({ id: this.got[index]!.id, ok: true, result });
+  }
+}
+
+function withFakes() {
+  const started: FakeProcess[] = [];
+  const helper = createImageHelper(() => {
+    const next = new FakeProcess();
+    started.push(next);
+    return next;
+  });
+  return { helper, started };
+}
+
+function header(width: number): ImageHeader {
+  return { width, height: 1, bitDepth: 8, pages: 1 };
+}
+
+const COPY: WorkingCopyDto = { width: 1, height: 1, rgba: new Uint8Array(4) };
+
+/** Lets everything that is ready to run do so. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+async function refusal(promise: Promise<unknown>) {
+  const err: unknown = await promise.then(
+    () => "not refused",
+    (e: unknown) => e,
+  );
+  return err instanceof ImageRefusedError
+    ? { code: err.code, reason: err.reason }
+    : err;
+}
+
+describe("createImageHelper", () => {
+  it("asks for one image at a time, in order, and gives each its own result", async () => {
+    const { helper, started } = withFakes();
+    expect(started).toHaveLength(0);
+
+    const a = helper.probe("a.png", PNG);
+    const b = helper.loadCopy("b.tif", TIFF);
+    const c = helper.probe("c.png", PNG);
+    await settle();
+    const [only] = started;
+    expect(only!.paths()).toEqual(["a.png"]);
+
+    only!.finish(0, header(10));
+    await settle();
+    expect(only!.paths()).toEqual(["a.png", "b.tif"]);
+
+    only!.finish(1, COPY);
+    await settle();
+    expect(only!.paths()).toEqual(["a.png", "b.tif", "c.png"]);
+
+    only!.finish(2, header(30));
+    expect(await Promise.all([a, b, c])).toEqual([
+      header(10),
+      COPY,
+      header(30),
+    ]);
+    expect(only!.got.map((m) => m.kind)).toEqual(["probe", "copy", "probe"]);
+    expect(started).toHaveLength(1);
+  });
+
+  it("fails only the request a dead helper was working on", async () => {
+    const { helper, started } = withFakes();
+    const a = refusal(helper.probe("a.png", PNG));
+    const b = helper.probe("b.png", PNG);
+    const c = helper.probe("c.png", PNG);
+    await settle();
+    started[0]!.exit();
+    expect(await a).toEqual({ code: "refused", reason: STOPPED });
+
+    await settle();
+    expect(started).toHaveLength(2);
+    // The dead helper's answer was still on its way.
+    started[0]!.finish(0, header(10));
+    started[1]!.finish(0, header(20));
+    await settle();
+    started[1]!.finish(1, header(30));
+    expect(await Promise.all([b, c])).toEqual([header(20), header(30)]);
+    expect(started[1]!.paths()).toEqual(["b.png", "c.png"]);
+  });
+
+  it("starts a new helper after one that died with nothing to do", async () => {
+    const { helper, started } = withFakes();
+    const a = helper.probe("a.png", PNG);
+    await settle();
+    started[0]!.finish(0, header(10));
+    await a;
+    started[0]!.exit();
+
+    const b = helper.probe("b.png", PNG);
+    await settle();
+    expect(started).toHaveLength(2);
+    started[1]!.finish(0, header(20));
+    expect(await b).toEqual(header(20));
+  });
+
+  it("fails a request whose helper can't start, and tries again for the next", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const working = new FakeProcess();
+    const fork = vi
+      .fn<() => HelperProcess>()
+      .mockImplementationOnce(() => {
+        throw new Error("no such file");
+      })
+      .mockReturnValue(working);
+    const helper = createImageHelper(fork);
+    const a = refusal(helper.probe("a.png", PNG));
+    const b = helper.probe("b.png", PNG);
+    expect(await a).toEqual({ code: "refused", reason: STOPPED });
+    await settle();
+    working.finish(0, header(20));
+    expect(await b).toEqual(header(20));
+    logged.mockRestore();
+  });
+});
+
+describe("with the real reader behind it", () => {
+  let dir: string;
+
+  beforeAll(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "mosaic-image-helper-"));
+  });
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  /** Copies every message, as `postMessage` does between processes. */
+  const helper = createImageHelper(() => {
+    let answer: (m: HelperResponse) => void = () => {};
+    return {
+      postMessage: (m) =>
+        void handleHelperRequest(structuredClone(m)).then((response) =>
+          answer(structuredClone(response)),
+        ),
+      onMessage: (cb) => {
+        answer = cb;
+      },
+      onExit: () => {},
+    };
+  });
+
+  async function depth32(): Promise<string> {
+    const file = path.join(dir, "depth32.tif");
+    const pixels = new Uint8Array(4 * 4 * 4);
+    await writeFile(
+      file,
+      tiffBytes({ width: 4, height: 4, bitsPerSample: 32, pixels }),
+    );
+    return file;
+  }
+
+  it("answers with the header and the copy", async () => {
+    const file = path.join(dir, "wide.png");
+    await sharp({
+      create: { width: 3000, height: 30, channels: 3, background: "red" },
+    }).toFile(file);
+    expect(await helper.probe(file, PNG)).toEqual({
+      width: 3000,
+      height: 30,
+      bitDepth: 8,
+      pages: 1,
+    });
+    const copy = await helper.loadCopy(file, PNG);
+    expect([copy.width, copy.height]).toEqual([2048, 20]);
+    expect([...copy.rgba.subarray(0, 4)]).toEqual([255, 0, 0, 255]);
+  });
+
+  it("brings a refusal back with its code and reason", async () => {
+    const unsupported = {
+      code: "refused",
+      reason: "32-bit images are not supported",
+    };
+    expect(await refusal(helper.probe(await depth32(), TIFF))).toEqual(
+      unsupported,
+    );
+    expect(
+      await refusal(helper.loadCopy(path.join(dir, "gone.png"), PNG)),
+    ).toEqual({ code: "missing", reason: "the file is missing" });
+  });
+
+  it("tells the renderer a missing file from an unreadable one", async () => {
+    const gone = path.join(dir, "gone.png");
+    expect(await loadWorkingCopy(helper, gone, PNG)).toEqual({
+      ok: false,
+      reason: "missing",
+      message: "the file is missing",
+    });
+    expect(await loadWorkingCopy(helper, await depth32(), TIFF)).toEqual({
+      ok: false,
+      reason: "unreadable",
+      message: "32-bit images are not supported",
+    });
+  });
+});

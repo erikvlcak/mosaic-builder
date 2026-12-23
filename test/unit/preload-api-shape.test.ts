@@ -9,6 +9,7 @@ describe("preload API contract", () => {
     expect(API_CHANNELS.exportTiff).toBe("mosaic:export-tiff");
     expect(API_CHANNELS.exportPdf).toBe("mosaic:export-pdf");
     expect(API_CHANNELS.openImages).toBe("mosaic:open-images");
+    expect(API_CHANNELS.loadWorkingCopy).toBe("mosaic:load-working-copy");
     expect(API_CHANNELS.projectSave).toBe("mosaic:project-save");
     expect(API_CHANNELS.projectLoad).toBe("mosaic:project-load");
   });
@@ -31,6 +32,8 @@ describe("preload API contract", () => {
       exportPdf: () =>
         Promise.resolve({ ok: true, filePath: "/tmp/x.pdf", bytesWritten: 0 }),
       openImages: () => Promise.resolve({ canceled: true }),
+      loadWorkingCopy: () =>
+        Promise.resolve({ ok: false, reason: "missing", message: "" }),
       saveProject: () =>
         Promise.resolve({ ok: true, filePath: "/tmp/x.mosaic" }),
       loadProject: () => Promise.resolve({ ok: false, reason: "canceled" }),
@@ -47,6 +50,7 @@ describe("preload API contract", () => {
     expect(typeof fake.exportTiff).toBe("function");
     expect(typeof fake.exportPdf).toBe("function");
     expect(typeof fake.openImages).toBe("function");
+    expect(typeof fake.loadWorkingCopy).toBe("function");
     expect(typeof fake.saveProject).toBe("function");
     expect(typeof fake.loadProject).toBe("function");
   });

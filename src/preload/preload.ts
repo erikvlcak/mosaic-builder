@@ -8,10 +8,12 @@ import {
   type LoadProjectResult,
   type MenuEvent,
   type MosaicApi,
+  type OpenImagesMime,
   type OpenImagesResult,
   type SaveProjectInput,
   type SaveProjectResult,
   type TabSummary,
+  type WorkingCopyResult,
 } from "./api";
 
 const api: MosaicApi = {
@@ -42,6 +44,12 @@ const api: MosaicApi = {
     ) as Promise<ExportResult>,
   openImages: () =>
     ipcRenderer.invoke(API_CHANNELS.openImages) as Promise<OpenImagesResult>,
+  loadWorkingCopy: (filePath: string, mime: OpenImagesMime) =>
+    ipcRenderer.invoke(
+      API_CHANNELS.loadWorkingCopy,
+      filePath,
+      mime,
+    ) as Promise<WorkingCopyResult>,
   saveProject: (input: SaveProjectInput) =>
     ipcRenderer.invoke(
       API_CHANNELS.projectSave,
