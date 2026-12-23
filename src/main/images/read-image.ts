@@ -86,7 +86,7 @@ export function makeWorkingCopy(
  * Both readers come through here, so they refuse the same files: a project can
  * name an image that was never probed, or that was replaced since.
  */
-async function openImage(
+export async function openImage(
   filePath: string,
   mime: ImageMime,
 ): Promise<OpenedImage> {
@@ -139,7 +139,7 @@ function refused(reason: string): ImageRefusedError {
   return new ImageRefusedError("refused", reason);
 }
 
-async function refusing<T>(
+export async function refusing<T>(
   filePath: string,
   work: () => Promise<T>,
 ): Promise<T> {
