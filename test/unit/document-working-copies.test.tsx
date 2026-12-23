@@ -11,8 +11,16 @@ import {
 } from "@testing-library/react";
 import { App } from "../../src/renderer/App";
 import { useWorkingCopies } from "../../src/renderer/hooks/useWorkingCopies";
+import { initialFigureState } from "../../src/renderer/model/figure-state";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
-import type { MosaicApi, WorkingCopyResult } from "../../src/preload/api";
+import { toMosaicFile } from "../../src/renderer/model/serialize";
+import type {
+  LoadProjectResult,
+  MosaicApi,
+  OpenedImageDto,
+  OpenImagesResult,
+  WorkingCopyResult,
+} from "../../src/preload/api";
 
 class FakeBitmap {
   closed = false;
@@ -25,7 +33,7 @@ class FakeBitmap {
   }
 }
 
-/** Every bitmap made in the test, the old decoder's included. */
+/** Every bitmap made in the test. */
 let made: FakeBitmap[];
 let requests: {
   filePath: string;
@@ -34,7 +42,8 @@ let requests: {
 }[];
 let drawn: { canvas: HTMLCanvasElement; what: unknown }[];
 let frames: FrameRequestCallback[];
-let picked: string[];
+let openImages: () => Promise<OpenImagesResult>;
+let project: LoadProjectResult;
 let menuListener: ((ev: string) => void) | undefined;
 
 // Draws nothing, but like a real context it refuses a closed bitmap.
@@ -57,7 +66,6 @@ beforeEach(() => {
   requests = [];
   drawn = [];
   frames = [];
-  picked = [];
   const api: Partial<MosaicApi> = {
     onMenuEvent: (cb) => {
       menuListener = cb as (ev: string) => void;
@@ -67,15 +75,8 @@ beforeEach(() => {
     onSelectTab: () => () => {},
     syncTabs: vi.fn(),
     confirmDiscard: () => Promise.resolve("discard"),
-    openImages: () =>
-      Promise.resolve({
-        canceled: false,
-        files: picked.map((name) => ({
-          filePath: `/pics/${name}`,
-          mime: "image/png",
-          bytes: new Uint8Array([1]),
-        })),
-      }),
+    openImages: () => openImages(),
+    loadProject: () => Promise.resolve(project),
     loadWorkingCopy: (filePath, mime) =>
       new Promise((answer) => requests.push({ filePath, mime, answer })),
   };
@@ -128,15 +129,31 @@ async function answer(index: number, result: WorkingCopyResult = COPY) {
   return made[before];
 }
 
+function picked(name: string): OpenedImageDto {
+  return {
+    filePath: `/pics/${name}`,
+    mime: "image/png",
+    width: 200,
+    height: 100,
+    bitDepth: 8,
+    pages: 1,
+  };
+}
+
+/** What the open dialog answers from now on. */
+function willPick(files: OpenedImageDto[], refused: string[] = []): void {
+  openImages = () => Promise.resolve({ canceled: false, files, refused });
+}
+
 async function addToTray(...names: string[]): Promise<void> {
-  picked = names;
+  willPick(names.map(picked));
   fireEvent.click(screen.getByTestId("add-images"));
   await settled();
 }
 
 /** Adds an image straight into the first panel, which selects it. */
 async function addToPanel(name: string): Promise<void> {
-  picked = [name];
+  willPick([picked(name)]);
   fireEvent.click(screen.getByTestId("browse-zone-0-0"));
   await settled();
 }
@@ -260,6 +277,101 @@ describe("pictures follow the pool", () => {
     expect(result.current.bitmaps.get("a")).toBe(bitmap);
     expect(bitmap?.closed).toBe(false);
   });
+});
+
+describe("adding a batch", () => {
+  it("adds the good files as one undo step and names the others (B3, B5, B-keep2)", async () => {
+    drawApp();
+    willPick(
+      [picked("a.png"), { ...picked("stack.png"), pages: 20 }],
+      ["First refusal.", "Second refusal."],
+    );
+    fireEvent.click(screen.getByTestId("add-images"));
+    await settled();
+
+    expect(
+      tray()
+        .getAllByText(/\.png$/)
+        .map((el) => el.textContent),
+    ).toEqual(["a.png", "stack.png"]);
+    const toasts = Array.from(document.querySelectorAll(".toast"));
+    expect(toasts.map((t) => [t.className, t.textContent])).toEqual([
+      ["toast toast--error", "!First refusal.\nSecond refusal.×"],
+      [
+        "toast toast--info",
+        "istack.png has 20 pages. Only the first one is used.×",
+      ],
+    ]);
+
+    undo();
+    expect(tray().queryByText(/\.png$/)).toBeNull();
+  });
+
+  it.each<[string, () => Promise<OpenImagesResult>]>([
+    [
+      "every file is refused",
+      () => Promise.resolve({ canceled: false, files: [], refused: ["Why."] }),
+    ],
+    ["the call fails", () => Promise.reject(new Error("Why."))],
+  ])("changes nothing and says why when %s", async (_, answer) => {
+    drawApp();
+    openImages = answer;
+    fireEvent.click(screen.getByTestId("browse-zone-0-0"));
+    await settled();
+    expect(screen.getByText("Why.").closest(".toast--error")).not.toBeNull();
+    expect(screen.getByTestId<HTMLButtonElement>("undo-btn").disabled).toBe(
+      true,
+    );
+    expect(screen.queryByTestId("selected-panel-handles")).toBeNull();
+  });
+});
+
+describe("relinking", () => {
+  it.each([
+    ["the same path", "/pics/cells.png"],
+    ["another path", "/old/cells.png"],
+  ])(
+    "to %s loads the picture once, from the file picked (B-keep6)",
+    async (_, savedPath) => {
+      const saved: ImagePoolItem = {
+        ...picked("cells.png"),
+        id: "a",
+        filename: "cells.png",
+        filePath: savedPath,
+      };
+      project = {
+        ok: true,
+        filePath: "/old/fig.mosaic",
+        file: toMosaicFile({
+          state: { ...initialFigureState(), pool: [saved] },
+          canvas: { widthPx: 100, heightPx: 100, background: "#FFFFFF" },
+          mosaicPath: "/old/fig.mosaic",
+          appVersion: "0.0.0",
+        }),
+        images: [],
+        missing: [
+          { imageId: "a", filename: "cells.png", attemptedPaths: [savedPath] },
+        ],
+      };
+      drawApp();
+      act(() => menuListener?.("menu:open"));
+      await settled();
+      await answer(0, { ok: false, reason: "missing", message: "gone" });
+
+      willPick([picked("cells.png")]);
+      fireEvent.click(screen.getByTestId("relink-locate-a"));
+      await settled();
+      fireEvent.click(screen.getByTestId("relink-done"));
+      drawn = [];
+      const bitmap = await answer(1);
+
+      expect(requests.map((r) => r.filePath)).toEqual([
+        savedPath,
+        "/pics/cells.png",
+      ]);
+      expect(drawn.map((d) => d.what)).toContain(bitmap);
+    },
+  );
 });
 
 describe("Calibrate and Crop without a picture", () => {

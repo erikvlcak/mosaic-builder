@@ -25,7 +25,7 @@ import {
   type HelperProcess,
 } from "./images/helper-host";
 import type { ImageMime } from "./mime";
-import { pickAndReadImages } from "./open-images";
+import { pickAndProbeImages } from "./open-images";
 import { saveProject, loadProjectFromPath } from "./project-io";
 import type { SaveProjectInput } from "../preload/api";
 
@@ -211,12 +211,13 @@ function registerIpc(): void {
 
   ipcMain.handle(API_CHANNELS.openImages, async (event) => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
-    return pickAndReadImages({
+    return pickAndProbeImages({
       parentWindow: senderWindow,
       showOpenDialog: (parent, options) =>
         parent !== null
           ? dialog.showOpenDialog(parent, options)
           : dialog.showOpenDialog(options),
+      probe: (filePath, mime) => imageHelper.probe(filePath, mime),
     });
   });
 

@@ -120,15 +120,21 @@ export type WorkingCopyResult =
       message: string;
     };
 
-export interface OpenedFileDto {
+/** A picked file. Its pixels come later, through `loadWorkingCopy`. */
+export type OpenedImageDto = ImageHeader & {
   filePath: string;
-  bytes: Uint8Array;
   mime: OpenImagesMime;
-}
+};
 
 export type OpenImagesResult =
   | { canceled: true }
-  | { canceled: false; files: OpenedFileDto[] };
+  | {
+      canceled: false;
+      /** The usable files, in the order they were picked. */
+      files: OpenedImageDto[];
+      /** One finished sentence per file that can't be used, to show as is. */
+      refused: string[];
+    };
 
 export interface SaveProjectInput {
   /**

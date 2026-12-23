@@ -88,7 +88,7 @@ import { emptySelection, singleSelectedId } from "./state/anno-selection";
 import type { ImagePoolItem } from "./model/pool";
 import { deriveFigure } from "./model/figure-derivations";
 import { computePanelRects, type PanelRect } from "./render/coords";
-import { decodePickedFiles } from "./image/decode-picked-files";
+import { importNotices, poolItemsFrom } from "./image/picked-files";
 import { dispatchDrop } from "./dnd/dispatch-drop";
 import { canMergeSelection } from "./model/merge";
 import { useMergeSelection } from "./hooks/useMergeSelection";
@@ -169,6 +169,7 @@ export function DocumentView({
     bitmaps,
     status: imageStatus,
     progress,
+    reload: reloadPictures,
   } = useWorkingCopies(state.pool);
   // Drag-and-drop preview state (UI-only — not in FigureState, not undoable).
   // Lifted to App so the GridCells outline and the DropGhostLayer share truth.
@@ -350,32 +351,11 @@ export function DocumentView({
       }
       if (result.canceled) return false;
 
-      const {
-        items,
-        bitmaps: decoded,
-        failures,
-      } = await decodePickedFiles(result.files);
-
-      // The pictures come from the working copies, which follow the pool.
-      for (const bitmap of decoded.values()) bitmap.close();
+      const items = poolItemsFrom(result.files);
       if (items.length > 0) {
         dispatch(importImages(items, startPanelId));
       }
-
-      if (failures.length > 0) {
-        // ONE toast for the batch — 20 corrupt files must not push 20 toasts
-        // past the viewport.
-        const total = result.files.length;
-        const list = failures.slice(0, 3).join(", ");
-        const more = failures.length > 3 ? ` +${failures.length - 3} more` : "";
-        pushToast({
-          kind: "error",
-          message:
-            failures.length === 1
-              ? `Failed to decode ${failures[0]!}`
-              : `${failures.length} of ${total} images failed to decode: ${list}${more}`,
-        });
-      }
+      for (const notice of importNotices(result)) pushToast(notice);
       return items.length > 0;
     },
     [dispatch, pushToast],
@@ -1475,12 +1455,22 @@ export function DocumentView({
               missing={missingImages}
               onClose={() => setMissingImages([])}
               onRelinked={(resolutions, stillMissing) => {
+                // A new path loads by itself once the pool has it, and asking
+                // here would still load the old one. Under the same path only
+                // the file came back, which the pool can't show.
+                const { pool } = stateRef.current;
+                const samePath = resolutions.filter((r) =>
+                  pool.some(
+                    (p) =>
+                      p.id === r.imageId && p.filePath === r.patch.filePath,
+                  ),
+                );
                 // Persist the new path/dims/mime into FigureState so the next save
                 // records the relinked location instead of the stale broken path.
                 for (const r of resolutions) {
-                  r.bitmap.close();
                   dispatch(relinkPoolImage(r.imageId, r.patch));
                 }
+                reloadPictures(samePath.map((r) => r.imageId));
                 setMissingImages(stillMissing);
               }}
             />
