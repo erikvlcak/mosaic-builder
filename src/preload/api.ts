@@ -165,6 +165,12 @@ export interface ExportPicture {
   flipV: boolean;
 }
 
+/** What the canvas code draws on top, for one part of the figure. */
+export interface ExportOverlay extends PixelRect {
+  /** 8-bit, straight alpha, `width * height * 4` bytes. */
+  rgba: Uint8Array;
+}
+
 /** Everything of a figure except what the canvas code draws on top. */
 export interface ExportLayout {
   width: number;
