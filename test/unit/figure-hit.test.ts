@@ -3,6 +3,7 @@ import {
   annotationRect,
   clickAreas,
   gridHitAt,
+  gutterStrips,
   imageContextAt,
   letterRects,
   menuHitsAt,
@@ -289,6 +290,77 @@ describe("gridHitAt", () => {
       expect(at(state, 300, 100)).toEqual({ kind: "panel", panelId: "b" });
       expect(imageContextAt(300, 100, hitFigure(state))?.imageId).toBe("img");
     });
+  });
+});
+
+/**
+ * 3 × 3 with 12 px gutters, all around as well. The columns lie at 12–200,
+ * 212–400 and 412–788, the rows at 12–288, 300–438 and 450–588.
+ */
+describe("gutterStrips", () => {
+  const strips = (...panels: Panel[]) =>
+    gutterStrips(
+      {
+        ...initialFigureState(),
+        rows: 3,
+        cols: 3,
+        layout: {
+          kind: "uniform",
+          colWeights: [0.25, 0.25, 0.5],
+          rowWeights: [0.5, 0.25, 0.25],
+        },
+        panels,
+      },
+      W,
+      H,
+    );
+  const COLS_0_1 = {
+    axis: "col",
+    index: 0,
+    pairStart: 12,
+    pairSize: 388,
+    pairWeight: 0.5,
+  };
+  const COLS_1_2 = {
+    axis: "col",
+    index: 1,
+    pairStart: 212,
+    pairSize: 576,
+    pairWeight: 0.75,
+  };
+  const ROWS_0_1 = {
+    axis: "row",
+    index: 0,
+    pairStart: 12,
+    pairSize: 426,
+    pairWeight: 0.75,
+  };
+  const ROWS_1_2 = {
+    axis: "row",
+    index: 1,
+    pairStart: 300,
+    pairSize: 288,
+    pairWeight: 0.5,
+  };
+
+  it("splits a column boundary around a panel merged across it", () => {
+    expect(strips(panel("wide", 1, 0, { colSpan: 2 }))).toEqual([
+      { ...COLS_0_1, rect: { x: 200, y: 12, w: 12, h: 276 } },
+      { ...COLS_0_1, rect: { x: 200, y: 450, w: 12, h: 138 } },
+      { ...COLS_1_2, rect: { x: 400, y: 12, w: 12, h: 576 } },
+      { ...ROWS_0_1, rect: { x: 12, y: 288, w: 776, h: 12 } },
+      { ...ROWS_1_2, rect: { x: 12, y: 438, w: 776, h: 12 } },
+    ]);
+  });
+
+  it("splits a row boundary around a panel merged across it", () => {
+    expect(strips(panel("tall", 0, 1, { rowSpan: 2 }))).toEqual([
+      { ...COLS_0_1, rect: { x: 200, y: 12, w: 12, h: 576 } },
+      { ...COLS_1_2, rect: { x: 400, y: 12, w: 12, h: 576 } },
+      { ...ROWS_0_1, rect: { x: 12, y: 288, w: 188, h: 12 } },
+      { ...ROWS_0_1, rect: { x: 412, y: 288, w: 376, h: 12 } },
+      { ...ROWS_1_2, rect: { x: 12, y: 438, w: 776, h: 12 } },
+    ]);
   });
 });
 

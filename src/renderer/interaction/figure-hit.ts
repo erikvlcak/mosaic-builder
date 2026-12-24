@@ -319,65 +319,54 @@ export function gutterStrips(
   heightPx: number,
 ): GutterStrip[] {
   if (state.layout.kind !== "uniform") return [];
-  const { rows, cols, panels } = state;
+  const { panels } = state;
   const { colWeights, rowWeights } = state.layout;
   const cells = computeCellRects(state, widthPx, heightPx);
-  const strips: GutterStrip[] = [];
+  const cols = cells[0]!.map(({ x, w }) => ({ start: x, end: x + w }));
+  const rows = cells.map(([cell]) => ({
+    start: cell!.y,
+    end: cell!.y + cell!.h,
+  }));
 
-  for (let index = 0; index < cols - 1; index++) {
-    const before = cells[0]![index]!;
-    const after = cells[0]![index + 1]!;
-    const center = (before.x + before.w + after.x) / 2;
-    const isOpen = (row: number): boolean =>
-      !panels.some(
-        (p) => panelCovers(p, row, index) && panelCovers(p, row, index + 1),
-      );
-    for (const { first, last } of openRuns(rows, isOpen)) {
-      const start = cells[first]![0]!;
-      const end = cells[last]![0]!;
-      strips.push({
-        axis: "col",
-        index,
-        rect: {
-          x: center - GUTTER_STRIP_PX / 2,
-          y: start.y,
-          w: GUTTER_STRIP_PX,
-          h: end.y + end.h - start.y,
-        },
-        pairStart: before.x,
-        pairSize: after.x + after.w - before.x,
-        pairWeight: colWeights[index]! + colWeights[index + 1]!,
+  const stripsBetween = (
+    axis: GutterStrip["axis"],
+    tracks: typeof cols,
+    weights: readonly number[],
+    crossTracks: typeof cols,
+  ): GutterStrip[] => {
+    const covers = (p: Panel, track: number, cross: number): boolean =>
+      axis === "col"
+        ? panelCovers(p, cross, track)
+        : panelCovers(p, track, cross);
+    return tracks.slice(0, -1).flatMap((before, index) => {
+      const after = tracks[index + 1]!;
+      const across = (before.end + after.start) / 2 - GUTTER_STRIP_PX / 2;
+      const isOpen = (cross: number): boolean =>
+        !panels.some(
+          (p) => covers(p, index, cross) && covers(p, index + 1, cross),
+        );
+      return openRuns(crossTracks.length, isOpen).map(({ first, last }) => {
+        const along = crossTracks[first]!.start;
+        const length = crossTracks[last]!.end - along;
+        return {
+          axis,
+          index,
+          rect:
+            axis === "col"
+              ? { x: across, y: along, w: GUTTER_STRIP_PX, h: length }
+              : { x: along, y: across, w: length, h: GUTTER_STRIP_PX },
+          pairStart: before.start,
+          pairSize: after.end - before.start,
+          pairWeight: weights[index]! + weights[index + 1]!,
+        };
       });
-    }
-  }
+    });
+  };
 
-  for (let index = 0; index < rows - 1; index++) {
-    const before = cells[index]![0]!;
-    const after = cells[index + 1]![0]!;
-    const center = (before.y + before.h + after.y) / 2;
-    const isOpen = (col: number): boolean =>
-      !panels.some(
-        (p) => panelCovers(p, index, col) && panelCovers(p, index + 1, col),
-      );
-    for (const { first, last } of openRuns(cols, isOpen)) {
-      const start = cells[0]![first]!;
-      const end = cells[0]![last]!;
-      strips.push({
-        axis: "row",
-        index,
-        rect: {
-          x: start.x,
-          y: center - GUTTER_STRIP_PX / 2,
-          w: end.x + end.w - start.x,
-          h: GUTTER_STRIP_PX,
-        },
-        pairStart: before.y,
-        pairSize: after.y + after.h - before.y,
-        pairWeight: rowWeights[index]! + rowWeights[index + 1]!,
-      });
-    }
-  }
-  return strips;
+  return [
+    ...stripsBetween("col", cols, colWeights, rows),
+    ...stripsBetween("row", rows, rowWeights, cols),
+  ];
 }
 
 export function onGutterStrip(
