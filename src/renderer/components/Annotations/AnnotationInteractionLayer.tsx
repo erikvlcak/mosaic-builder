@@ -58,6 +58,7 @@ import {
 import {
   MIN_HIT_PX,
   annotationRect,
+  clickAreas,
   isUserAnno,
   letterRects,
   panelAt,
@@ -1192,13 +1193,11 @@ export const AnnotationInteractionLayer = forwardRef<
           ? "cell"
           : "default";
 
-  // Build hit-rects for select mode.
-  const userAnnos = figure.annotations.filter(isUserAnno);
-  // Letters (derived) get their own hit-rects so users can click a letter
-  // to select it (spec 08). Letters cannot be dragged or resized, so the
-  // gesture is select-only.
-  const letterHits = letterRects(hit);
+  // The canvas keeps its proportions, so one scale does for both directions.
+  const areas = clickAreas(hit, cssToFigX);
 
+  // Letters (derived) can be clicked to select them (spec 08), but not dragged
+  // or resized, so the gesture is select-only.
   function onLetterHitPointerDown(
     e: React.PointerEvent<HTMLDivElement>,
     letterId: string,
@@ -1418,38 +1417,9 @@ export const AnnotationInteractionLayer = forwardRef<
         );
       })()}
 
-      {/* Per-annotation hit-rects. Rendered in every tool so that clicks on an
-          existing annotation always select (and never create a new one nearby).
-          The hit-rect's onPointerDown stops propagation, so the layer's
-          creation-tool pointerdown never fires for these clicks. */}
-      {userAnnos.map((a) => {
-        const b = annotationRect(a, hit);
-        if (b === null) return null;
-        return (
-          <div
-            key={`hit-${a.id}`}
-            data-testid={`anno-hit-${a.id}`}
-            data-interactive="true"
-            onPointerDown={(e) => onHitPointerDown(e, a)}
-            onPointerMove={onHitPointerMove}
-            onPointerUp={onHitPointerUp}
-            onPointerCancel={onHitPointerUp}
-            style={{
-              position: "absolute",
-              left: b.x * figToCssX,
-              top: b.y * figToCssY,
-              width: Math.max(MIN_HIT_PX, b.w * figToCssX),
-              height: Math.max(MIN_HIT_PX, b.h * figToCssY),
-              pointerEvents: "auto",
-              cursor: "move",
-              background: "transparent",
-            }}
-          />
-        );
-      })}
-
-      {/* Letter hit-rects (spec 08). Click selects; no drag/move. */}
-      {letterHits.map((b) => (
+      {/* Letter hit-rects (spec 08). Click selects; no drag/move.
+          Before the annotations, which are painted on top of them. */}
+      {areas.letters.map((b) => (
         <div
           key={`hit-${b.id}`}
           data-testid={`anno-hit-${b.id}`}
@@ -1459,10 +1429,36 @@ export const AnnotationInteractionLayer = forwardRef<
             position: "absolute",
             left: b.x * figToCssX,
             top: b.y * figToCssY,
-            width: Math.max(MIN_HIT_PX, b.w * figToCssX),
-            height: Math.max(MIN_HIT_PX, b.h * figToCssY),
+            width: b.w * figToCssX,
+            height: b.h * figToCssY,
             pointerEvents: "auto",
             cursor: "pointer",
+            background: "transparent",
+          }}
+        />
+      ))}
+
+      {/* Per-annotation hit-rects. Rendered in every tool so that clicks on an
+          existing annotation always select (and never create a new one nearby).
+          The hit-rect's onPointerDown stops propagation, so the layer's
+          creation-tool pointerdown never fires for these clicks. */}
+      {areas.annotations.map(({ annotation: a, rect: b }) => (
+        <div
+          key={`hit-${a.id}`}
+          data-testid={`anno-hit-${a.id}`}
+          data-interactive="true"
+          onPointerDown={(e) => onHitPointerDown(e, a)}
+          onPointerMove={onHitPointerMove}
+          onPointerUp={onHitPointerUp}
+          onPointerCancel={onHitPointerUp}
+          style={{
+            position: "absolute",
+            left: b.x * figToCssX,
+            top: b.y * figToCssY,
+            width: b.w * figToCssX,
+            height: b.h * figToCssY,
+            pointerEvents: "auto",
+            cursor: "move",
             background: "transparent",
           }}
         />
@@ -1472,7 +1468,7 @@ export const AnnotationInteractionLayer = forwardRef<
           selected. Letters appear in `selectedAnnotationIds` alongside user
           annotations; we paint chrome here separately because letter rects
           aren't computed via `annotationRect`. */}
-      {letterHits
+      {letterRects(hit)
         .filter((b) => selectedAnnotationIds.has(b.id))
         .map((b) => (
           <div

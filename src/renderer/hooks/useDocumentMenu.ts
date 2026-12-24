@@ -106,10 +106,10 @@ export function useDocumentMenu(args: Args): {
       // The system's Cut, Copy and Paste menu opens there (D21).
       if (isTextEntry(e.target)) return;
       e.preventDefault();
-      const { state, hit, framedPanelId } = s.current;
+      const { state, hit, framedPanelId, figurePxPerCssPx } = s.current;
       const { fx, fy } = figurePoint(s.current, e.clientX, e.clientY);
       const target = resolveAndSelect({
-        ...menuHitsAt(state, hit, fx, fy),
+        ...menuHitsAt(state, hit, fx, fy, figurePxPerCssPx),
         ...handleHit(e.target, state),
       });
       const isBeside =

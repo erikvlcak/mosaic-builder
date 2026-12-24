@@ -61,7 +61,8 @@ export interface GutterStrip {
   pairWeight: number;
 }
 
-// Minimum hit-rect dimension so very small annotations remain selectable.
+// The least size of an annotation's rect in figure px, and of the area it is
+// clicked in in CSS px, so that a small one can be clicked at any zoom.
 export const MIN_HIT_PX = 8;
 
 // In figure px, however thin the gutter is, so that it can be grabbed.
@@ -175,7 +176,7 @@ function scaleBarHitRect(
 }
 
 /**
- * The rect an annotation is clicked, outlined and aligned by. A text's size is
+ * The rect an annotation is outlined and aligned by. A text's size is
  * an estimate; a symbol's rect ignores its rotation. Null for a scale bar that
  * isn't drawn.
  */
@@ -230,6 +231,39 @@ export function letterRects({
       },
     ];
   });
+}
+
+/** Where the annotations and letters are clicked, each in paint order. */
+export interface ClickAreas {
+  letters: LetterRect[];
+  annotations: { annotation: UserAnno; rect: PanelRect }[];
+}
+
+/**
+ * The one source for a left-click and a right-click, so that both find the
+ * same object at every zoom. The letters are painted below the annotations.
+ */
+export function clickAreas(
+  hit: HitFigure,
+  figurePxPerCssPx: number,
+): ClickAreas {
+  const min = MIN_HIT_PX * figurePxPerCssPx;
+  // To the right and down, as the selection outline grows.
+  const grown = <R extends PanelRect>(r: R): R => ({
+    ...r,
+    w: Math.max(min, r.w),
+    h: Math.max(min, r.h),
+  });
+  return {
+    letters: letterRects(hit).map(grown),
+    annotations: hit.figure.annotations
+      .filter(isUserAnno)
+      .sort((a, b) => a.z - b.z)
+      .flatMap((annotation) => {
+        const rect = annotationRect(annotation, hit);
+        return rect === null ? [] : [{ annotation, rect: grown(rect) }];
+      }),
+  };
 }
 
 /**
@@ -363,29 +397,13 @@ export function panelMenuKind(panel: Panel): PanelMenuKind {
   return panel.imageId !== undefined ? "image" : "empty-panel";
 }
 
-/** The annotation painted on top at a point. */
-function annotationAt(
-  hit: HitFigure,
-  fx: number,
-  fy: number,
-): MenuHits["annotation"] {
-  let top: UserAnno | null = null;
-  for (const a of hit.figure.annotations) {
-    if (!isUserAnno(a)) continue;
-    const rect = annotationRect(a, hit);
-    if (rect === null || !contains(rect, fx, fy)) continue;
-    // Of equal ones the later is painted on top, as in `drawAnnotations`.
-    if (top === null || a.z >= top.z) top = a;
-  }
-  return top === null ? null : { id: top.id, kind: top.kind };
-}
-
 /** Everything a right-click at a point could be about. */
 export function menuHitsAt(
   state: FigureState,
   hit: HitFigure,
   fx: number,
   fy: number,
+  figurePxPerCssPx: number,
 ): MenuHits {
   const { widthPx, heightPx } = hit.figure.canvas;
   const inGrid = gridHitAt(state, widthPx, heightPx, fx, fy);
@@ -393,11 +411,16 @@ export function menuHitsAt(
     inGrid?.kind === "panel"
       ? state.panels.find((p) => p.id === inGrid.panelId)
       : undefined;
-  const letter = letterRects(hit)
+  const { letters, annotations } = clickAreas(hit, figurePxPerCssPx);
+  const letter = letters.reverse().find((r) => contains(r, fx, fy));
+  const annotation = annotations
     .reverse()
-    .find((r) => contains(r, fx, fy));
+    .find(({ rect }) => contains(rect, fx, fy))?.annotation;
   return {
-    annotation: annotationAt(hit, fx, fy),
+    annotation:
+      annotation === undefined
+        ? null
+        : { id: annotation.id, kind: annotation.kind },
     letterPanelId: letter?.panelId ?? null,
     gutterStrip: onGutterStrip(state, widthPx, heightPx, fx, fy),
     panel:

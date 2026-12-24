@@ -31,6 +31,14 @@ import type {
 } from "../../src/renderer/model/annotations";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import type { PanelRect } from "../../src/renderer/render/coords";
+import {
+  initialFigureState,
+  type FigureState,
+} from "../../src/renderer/model/figure-state";
+import { deriveFigure } from "../../src/renderer/model/figure-derivations";
+import { uniformLayoutFor } from "../../src/renderer/model/grid-layout";
+import { menuHitsAt } from "../../src/renderer/interaction/figure-hit";
+import { computePanelRects } from "../../src/renderer/render/coords";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { initialDefaultSymbolStyle } from "../../src/renderer/model/default-symbol-style";
 import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
@@ -756,6 +764,136 @@ describe("AnnotationInteractionLayer: letter selection (spec 08)", () => {
       new Set(["someAnno", "letter:p1"]),
     );
   });
+});
+
+describe("AnnotationInteractionLayer: the areas of a left-click", () => {
+  const IMAGE: ImagePoolItem = {
+    id: "img",
+    filename: "x.png",
+    filePath: "/x.png",
+    mime: "image/png",
+    width: 400,
+    height: 300,
+    bitDepth: 8,
+    calibration: { unit: "um", pixelsPerUnit: 1, source: "manual" },
+  };
+  const LABEL: TextAnnotation = {
+    id: "label",
+    kind: "text",
+    z: 5,
+    x: 30,
+    y: 30,
+    text: "abc",
+    font: "Arial",
+    sizePt: 12,
+    bold: false,
+    italic: false,
+    color: "#000000",
+  };
+  const BAR: ScaleBarAnnotation = {
+    id: "bar",
+    kind: "scalebar",
+    z: 10,
+    panelId: "p1",
+    lengthValue: 5,
+    lengthUnit: "um",
+  };
+  // Each of the first three objects overlaps the next one once they are small
+  // on the screen, and the label is painted on top though it comes first.
+  const STATE: FigureState = {
+    ...initialFigureState(),
+    rows: 1,
+    cols: 1,
+    layout: uniformLayoutFor(1, 1),
+    pool: [IMAGE],
+    panels: [
+      {
+        id: "p1",
+        row: 0,
+        col: 0,
+        rowSpan: 1,
+        colSpan: 1,
+        imageId: "img",
+        transform: DEFAULT_TRANSFORM,
+      },
+    ],
+    annotations: [
+      LABEL,
+      symAnno("low", { x: 50, y: 50, sizePx: 16 }),
+      symAnno("high", { x: 70, y: 60, sizePx: 16 }),
+      BAR,
+    ],
+  };
+
+  it.each([0.1, 0.2, 0.5, 1, 3])(
+    "are those of a right-click at zoom %s",
+    (zoom) => {
+      const figure = deriveFigure(STATE, {
+        canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
+      });
+      const panelRectsById = new Map([["p1", computePanelRects(figure)[0]!]]);
+      const imagesById = new Map([["img", IMAGE]]);
+      render(
+        <AnnotationInteractionLayer
+          activeTool="select"
+          defaultSymbolStyle={DEFAULT_PICKER}
+          defaultTextStyle={DEFAULT_TEXT_PICKER}
+          defaultScalebarStyle={DEFAULT_SCALEBAR_PICKER}
+          onDefaultScalebarStyleChange={() => {}}
+          figure={figure}
+          panelRectsById={panelRectsById}
+          imagesById={imagesById}
+          cssW={800 * zoom}
+          cssH={600 * zoom}
+          figurePxW={800}
+          figurePxH={600}
+          selectedAnnotationIds={new Set()}
+          onSelectionChange={() => {}}
+          dispatch={vi.fn()}
+        />,
+      );
+      const areas = screen.getAllByTestId(/^anno-hit-/).map((el) => ({
+        id: el.dataset.testid!.replace("anno-hit-", ""),
+        left: parseFloat(el.style.left),
+        top: parseFloat(el.style.top),
+        width: parseFloat(el.style.width),
+        height: parseFloat(el.style.height),
+      }));
+      expect(areas).toHaveLength(5);
+      // Later elements lie on top of earlier ones.
+      areas.reverse();
+
+      const found = new Set<string>();
+      const step = Math.max(1, 4 * zoom);
+      // Off the whole px, where an edge could go either way.
+      for (let x = 0.37; x < 800 * zoom; x += step) {
+        for (let y = 0.37; y < 600 * zoom; y += step) {
+          const left = areas.find(
+            (a) =>
+              x >= a.left &&
+              x <= a.left + a.width &&
+              y >= a.top &&
+              y <= a.top + a.height,
+          )?.id;
+          const { annotation, letterPanelId } = menuHitsAt(
+            STATE,
+            { figure, panelRectsById, imagesById },
+            x / zoom,
+            y / zoom,
+            1 / zoom,
+          );
+          const right =
+            annotation?.id ??
+            (letterPanelId === null ? undefined : `letter:${letterPanelId}`);
+          if (left !== right) {
+            expect({ x, y, id: left }).toEqual({ x, y, id: right });
+          }
+          if (left !== undefined) found.add(left);
+        }
+      }
+      expect(found.size).toBeGreaterThan(2);
+    },
+  );
 });
 
 describe("AnnotationInteractionLayer: alignment guidelines (spec 14)", () => {

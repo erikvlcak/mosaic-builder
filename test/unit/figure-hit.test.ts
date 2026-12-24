@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   annotationRect,
+  clickAreas,
   gridHitAt,
   imageContextAt,
   letterRects,
@@ -328,6 +329,68 @@ describe("onGutterStrip", () => {
   });
 });
 
+describe("clickAreas", () => {
+  const STATE: FigureState = {
+    ...initialFigureState(),
+    gutterPx: 0,
+    annotations: [
+      {
+        id: "text",
+        kind: "text",
+        z: 5,
+        x: 50,
+        y: 60,
+        text: "abc",
+        font: "Arial",
+        sizePt: 20,
+        bold: false,
+        italic: false,
+        color: "#000000",
+      },
+      {
+        id: "symbol",
+        kind: "symbol",
+        z: 1,
+        symbolId: "shape-square",
+        x: 100,
+        y: 100,
+        sizePx: 20,
+        rotationDeg: 0,
+        color: "#000000",
+        strokeWidthPx: 2,
+        fillMode: "outlined",
+        strokeStyle: "solid",
+      },
+    ],
+  };
+  const hit = hitFigure(STATE);
+
+  it("lists the annotations in the order they are painted", () => {
+    const { annotations } = clickAreas(hit, 1);
+    expect(annotations.map((a) => a.annotation.id)).toEqual(["symbol", "text"]);
+  });
+
+  it("is what is drawn from 100% on", () => {
+    for (const figurePxPerCssPx of [1, 0.25]) {
+      const { annotations, letters } = clickAreas(hit, figurePxPerCssPx);
+      expect(annotations.map((a) => a.rect)).toEqual(
+        annotations.map((a) => annotationRect(a.annotation, hit)),
+      );
+      expect(letters).toEqual(letterRects(hit));
+    }
+  });
+
+  it("grows to 8 px of the screen and keeps the top left corner", () => {
+    const { annotations, letters } = clickAreas(hit, 4);
+    expect(annotations.map((a) => a.rect)).toEqual([
+      { x: 90, y: 90, w: 32, h: 32 },
+      { x: 50, y: 60, w: 36, h: 32 },
+    ]);
+    const [drawn] = letterRects(hit);
+    expect(letters[0]).toEqual({ ...drawn, w: 32, h: 32 });
+  });
+});
+
 describe("menuHitsAt", () => {
   const symbol = (id: string, z: number, x: number): SymbolAnnotation => ({
     id,
@@ -367,8 +430,8 @@ describe("menuHitsAt", () => {
       symbol("later", 1, 230),
     ],
   };
-  const at = (fx: number, fy: number) =>
-    menuHitsAt(STATE, hitFigure(STATE), fx, fy);
+  const at = (fx: number, fy: number, figurePxPerCssPx = 1) =>
+    menuHitsAt(STATE, hitFigure(STATE), fx, fy, figurePxPerCssPx);
 
   it.each<[string, number, number, Partial<MenuHits>]>([
     ["an image", 100, 250, { panel: { id: "image", kind: "image" } }],
@@ -408,9 +471,9 @@ describe("menuHitsAt", () => {
       ...STATE,
       annotations: STATE.annotations.map((a) => ({ ...a, z: 1 })),
     };
-    expect(menuHitsAt(equal, hitFigure(equal), 190, 200).annotation?.id).toBe(
-      "low",
-    );
+    expect(
+      menuHitsAt(equal, hitFigure(equal), 190, 200, 1).annotation?.id,
+    ).toBe("low");
   });
 
   it("reports a letter together with the panel below it", () => {
@@ -418,5 +481,16 @@ describe("menuHitsAt", () => {
     const hits = at(letter!.x + 2, letter!.y + 2);
     expect(hits.letterPanelId).toBe("image");
     expect(hits.panel?.id).toBe("image");
+  });
+
+  // The symbols are 40 px large and lie at 180–220 and 210–250; one is grown
+  // to 80 px at 10 figure px per CSS px.
+  it("finds a small object in 8 px of the screen, to its right and below", () => {
+    expect(at(251, 200).annotation).toBeNull();
+    expect(at(251, 200, 10).annotation?.id).toBe("top");
+    expect(at(289, 259, 10).annotation?.id).toBe("later");
+    expect(at(291, 200, 10).annotation).toBeNull();
+    expect(at(179, 200, 10).annotation).toBeNull();
+    expect(at(251, 200, 0.1).annotation).toBeNull();
   });
 });

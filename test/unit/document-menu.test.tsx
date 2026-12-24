@@ -8,6 +8,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { App } from "../../src/renderer/App";
 import { useDocumentMenu } from "../../src/renderer/hooks/useDocumentMenu";
 import type { MenuTarget } from "../../src/renderer/interaction/intents";
@@ -517,6 +518,23 @@ describe("useDocumentMenu", () => {
     expect(besideWith({ annotationIds: letter })).toBeDefined();
     expect(besideWith({ panelId: A.id })).toBeUndefined();
     expect(besideWith({ annotationIds: both })).toBeUndefined();
+  });
+
+  // At 20% the label is 7 × 3 px large, from (20, 20) on.
+  it("finds a small label where a left-click selects it", () => {
+    const { result } = open(STATE, { figurePxPerCssPx: 5 });
+    const targetAt = (clientX: number, clientY: number) => {
+      const el = document.createElement("div");
+      el.addEventListener("contextmenu", (e) =>
+        act(() =>
+          result.current.onContextMenu(e as unknown as ReactMouseEvent),
+        ),
+      );
+      fireEvent.contextMenu(el, { clientX, clientY });
+      return result.current.menu?.target;
+    };
+    expect(targetAt(21, 27)).toEqual({ kind: "text", annotationId: "t1" });
+    expect(targetAt(21, 29)).toEqual(panelTarget("image", A.id));
   });
 
   it("Shift+F10 stays inside the pane when the object is scrolled away", () => {

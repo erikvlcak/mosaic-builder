@@ -266,8 +266,8 @@ describe("in the app", () => {
     openMenu(ON_B);
     fireEvent.click(inMenu("Symbol"));
     expect(annotations()).toHaveLength(2);
-    // A symbol is 60 px large, around its point.
-    expect(annotations()[1]!.style).toMatchObject({
+    // A symbol is painted below a label, and is 60 px large around its point.
+    expect(annotations()[0]!.style).toMatchObject({
       left: "570px",
       top: "70px",
     });
