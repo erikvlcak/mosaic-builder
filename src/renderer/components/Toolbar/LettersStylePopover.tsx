@@ -15,9 +15,10 @@ import {
   TRANSPARENT_HEX,
   isTransparentHex,
 } from "../Properties/inputs/ColorField";
+import { BoldItalicButtons } from "../Properties/inputs/BoldItalicButtons";
 import { CornerField } from "../Properties/inputs/CornerField";
 import { SelectField } from "../Properties/inputs/SelectField";
-import { FONT_OPTIONS } from "../Properties/inputs/font-options";
+import { FONT_SELECT_OPTIONS } from "../Properties/inputs/font-options";
 
 interface Props {
   state: FigureState;
@@ -34,11 +35,6 @@ const PATTERN_OPTIONS: ReadonlyArray<{ value: LetterPattern; label: string }> =
     { value: "uppercase-bracket", label: "[A], [B]…" },
     { value: "rowcol-mixed", label: "1a, 1b… 2a, 2b…" },
   ];
-
-const FONT_SELECT_OPTIONS = FONT_OPTIONS.map((f) => ({
-  value: f,
-  label: f.split(",")[0] ?? f,
-}));
 
 /**
  * Body of STYLE ▸ Letters: every figure-wide `LetterStyle` field (design
@@ -103,30 +99,12 @@ export function LettersStylePopover({
       />
       <div className="field">
         <span className="field-label">Style</span>
-        <div className="seg" role="group" aria-label="Letter style">
-          <button
-            type="button"
-            className="btn"
-            aria-label="Bold"
-            aria-pressed={letters.bold}
-            title="Bold"
-            onClick={() => patch({ bold: !letters.bold }, true)}
-            style={{ fontWeight: 700, minWidth: 32 }}
-          >
-            B
-          </button>
-          <button
-            type="button"
-            className="btn"
-            aria-label="Italic"
-            aria-pressed={letters.italic}
-            title="Italic"
-            onClick={() => patch({ italic: !letters.italic }, true)}
-            style={{ fontStyle: "italic", minWidth: 32 }}
-          >
-            I
-          </button>
-        </div>
+        <BoldItalicButtons
+          label="Letter style"
+          bold={letters.bold}
+          italic={letters.italic}
+          onChange={(p) => patch(p, true)}
+        />
       </div>
       <ColorField
         label="Color"

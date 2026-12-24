@@ -6,8 +6,10 @@
  * The on-disk file mirrors `FigureState` (under a `state` field) plus a
  * `canvas` block for figure dimensions/background and book-keeping fields
  * (schemaVersion, app, appVersion, timestamps). Pool entries on disk gain
- * an optional `relPath` (relative to the .mosaic file) and `sha256` for
- * integrity warnings; both are added by `serialize.ts`, not the reducer.
+ * an optional `relPath` (relative to the .mosaic file), added by
+ * `serialize.ts`, not the reducer. A `sha256` is accepted and ignored: to
+ * compare it the app would have to read whole originals (large images,
+ * design D9).
  */
 
 import type { FigureState, LetterOverride } from "./figure-state";
@@ -61,8 +63,8 @@ export interface MosaicFileV1 {
   };
   /**
    * Mirrors `FigureState` 1:1, EXCEPT pool entries may carry `relPath`
-   * and `sha256` which the runtime store ignores (they're only used by
-   * the loader), and `annotations` may include legacy `arrow` shapes.
+   * and `sha256`, which the runtime store ignores, and `annotations` may
+   * include legacy `arrow` shapes.
    * `fromMosaicFile` migrates arrows to `symbol` shape before constructing
    * runtime state.
    */

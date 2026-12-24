@@ -2,9 +2,9 @@ import type { FillMode, StrokeStyle } from "./annotations";
 
 /**
  * Picker state: the style/shape pair that `AnnotationInteractionLayer` reads
- * when the user clicks the canvas in `symbol` tool mode. Lives in App-level
- * React state — not in `FigureState` — because it's session-only UI state
- * (not undoable, not serialized).
+ * when the user clicks the canvas in `symbol` tool mode. Lives in
+ * `DocumentView`'s React state — not in `FigureState` — because it's
+ * session-only UI state (not undoable, not serialized).
  *
  * The default values here are duplicated from `src/renderer/symbols/library.ts`
  * (DEFAULT_SYMBOL_ID etc.) because this module sits in `model/` so it can be

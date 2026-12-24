@@ -5,6 +5,7 @@ import {
 } from "../../src/renderer/render/draw-figure";
 import { drawAnnotations } from "../../src/renderer/render/draw-annotations";
 import type { Figure } from "../../src/renderer/model/types";
+import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import type { PanelTransform } from "../../src/renderer/model/panels";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
@@ -175,6 +176,30 @@ describe("drawFigure", () => {
     const labels = ctx.calls.filter((c) => c.op === "fillText");
     expect(labels.length).toBe(4);
   });
+
+  it.each([
+    ["loading", true, "Loading…"],
+    ["unreadable", true, "Can't read this image"],
+    ["missing", true, "(missing)"],
+    ["loading", false, "(missing)"],
+    ["unreadable", false, "(missing)"],
+  ] as const)(
+    "with an image %s and editor hints %s, its panel says %s",
+    (status, editorHints, text) => {
+      const ctx = makeRecorder();
+      drawFigure(
+        ctx,
+        { ...FIG, panels: FIG.panels.slice(0, 1) },
+        new Map(),
+        new Map(),
+        { editorHints, imageStatus: new Map([["sample", status]]) },
+      );
+      const texts = ctx.calls
+        .filter((c) => c.op === "fillText" && c.args[0] !== "")
+        .map((c) => c.args[0]);
+      expect(texts).toEqual([text]);
+    },
+  );
 
   const FULL_CAPTION = "Drag an image here or click to browse";
   const SHORT_CAPTION = "Drag or click to add";
@@ -561,7 +586,6 @@ describe("drawAnnotations", () => {
     panelRectsById: PANEL_RECTS_BY_ID,
     panelsById: new Map(),
     imagesById: new Map(),
-    bitmaps: new Map<string, ImageBitmap>(),
   };
 
   function figWith(
@@ -1019,6 +1043,69 @@ describe("drawAnnotations", () => {
       const expectedY =
         8 + style.scalebar.thicknessPx + 2 + style.scalebar.sizePt;
       expect(labels[0]?.args[2]).toBeCloseTo(expectedY, 6);
+    });
+
+    // An 8000×6000 original at 2.88 px/µm in an 800×600 panel: Contain scales
+    // it by 0.1, so 100 µm is 100 × 2.88 × 0.1 = 28.8 figure px.
+    function barLengthOnOriginal(
+      images: Map<string, ImageBitmap>,
+      transform: PanelTransform = DEFAULT_TRANSFORM,
+    ): number | undefined {
+      const style = {
+        ...DEFAULT_GLOBAL_STYLE,
+        scalebar: {
+          ...DEFAULT_GLOBAL_STYLE.scalebar,
+          barColor: "#ABCDEF",
+          showLabel: false,
+        },
+      };
+      const fig: Figure = {
+        ...scaleBarFig({ style, transform, lengthValue: 100 }),
+        canvas: { widthPx: 800, heightPx: 600, background: "#000" },
+      };
+      const pool = new Map<string, ImagePoolItem>([
+        [
+          "img-cal",
+          {
+            id: "img-cal",
+            filename: "x.tif",
+            filePath: "/tmp/x.tif",
+            mime: "image/tiff",
+            width: 8000,
+            height: 6000,
+            bitDepth: 8,
+            calibration: { unit: "um", pixelsPerUnit: 2.88, source: "manual" },
+          },
+        ],
+      ]);
+      const ctx = makeRecorder();
+      drawFigure(ctx, fig, images, pool);
+      const bar = ctx.calls.find(
+        (c) => c.op === "fillRect" && c.fillStyle === "#ABCDEF",
+      );
+      return (bar?.args as number[] | undefined)?.[2];
+    }
+
+    it("cropping to 50% doubles the bar at fit contain", () => {
+      const images = new Map([
+        ["img-cal", { width: 8000, height: 6000 } as unknown as ImageBitmap],
+      ]);
+      const crop = { x: 0.25, y: 0.25, w: 0.5, h: 0.5 };
+      expect(barLengthOnOriginal(images)).toBeCloseTo(28.8, 6);
+      expect(
+        barLengthOnOriginal(images, { ...DEFAULT_TRANSFORM, crop }),
+      ).toBeCloseTo(57.6, 6);
+    });
+
+    it("measures the original when the loaded picture is a smaller copy", () => {
+      const images = new Map([
+        ["img-cal", { width: 2048, height: 1536 } as unknown as ImageBitmap],
+      ]);
+      expect(barLengthOnOriginal(images)).toBeCloseTo(28.8, 6);
+    });
+
+    it("draws the bar before the picture has loaded", () => {
+      expect(barLengthOnOriginal(new Map())).toBeCloseTo(28.8, 6);
     });
   });
 

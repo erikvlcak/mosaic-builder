@@ -3,7 +3,7 @@ import type { Corner } from "./global-style";
 /**
  * Picker state for the Scalebar tool: defaults that pre-fill the click-to-
  * place popover, and the corner override applied to the new annotation.
- * Lives in App-level React state — not in `FigureState` — because it's
+ * Lives in `DocumentView`'s React state — not in `FigureState` — because it's
  * session-only UI state (not undoable, not serialized).
  *
  * Mirrors [[default-symbol-style]] and [[default-text-style]]. Note that

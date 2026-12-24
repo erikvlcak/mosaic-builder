@@ -53,7 +53,9 @@ recommended rules — keep all four `tsbuildinfo` paths green or lint fails.
 
 ```
 src/main/      Node-side: window, menu, IPC handlers, fs writes, dialogs,
-               project-io, sha256. Entry: src/main/index.ts.
+               project-io. Entry: src/main/index.ts. Two more entries,
+               image-helper.ts and export-helper.ts, run in helper
+               processes: `sharp` lives there.
 src/preload/   Bridges main↔renderer. preload.ts exposes `window.api`
                (typed `MosaicApi`) via contextBridge.
 src/renderer/  React 18 UI. No Node access; all OS work goes through `window.api`.
@@ -61,13 +63,22 @@ src/renderer/  React 18 UI. No Node access; all OS work goes through `window.api
 ```
 
 **`src/preload/api.ts` is the single source of truth for the IPC contract.**
-Both main and renderer import it as types only — channel strings live in the
-exported `API_CHANNELS` / `MENU_EVENTS` constants. Add a feature touching
-IPC? Update `api.ts` first, then both sides.
+The renderer imports it as types only. Every channel string is a constant
+there: `API_CHANNELS`, `MENU_EVENTS` and `APP_EVENTS`, plus
+`SELECT_TAB_CHANNEL` and `EXPORT_PROGRESS_CHANNEL`, whose messages carry data.
+Add a feature touching IPC? Update `api.ts` first, then both sides.
 
 ### Renderer architecture
 
-The renderer is built around a **single immutable `FigureState` reducer**
+`App.tsx` is only a shell: top bar, tab strip, theme, toasts and the one
+subscription to menu and app events. Each open figure is a
+**`DocumentView.tsx`** with its own reducer, undo history, zoom, selection and
+tool. **All of them stay mounted**; background tabs are `display: none` (see
+"Background tabs" below). `tabs/useTabs.ts` owns the tab list and every tab
+command, and reaches a document through the `DocumentHandle` it registers.
+`tabs/tab-model.ts` has the pure rules (names, neighbours, shortcuts).
+
+A document is built around a **single immutable `FigureState` reducer**
 plus **derived figure → canvas rendering**.
 
 ```
@@ -109,19 +120,22 @@ Key modules (all under `src/renderer/`):
   **`DrawCtx` interface** (a structural subset of CanvasRenderingContext2D),
   so it works against the editor's HTMLCanvas, the export OffscreenCanvas,
   AND a recorder fake in tests. Don't add to `DrawCtx` casually; the
-  surface area is intentional.
+  surface area is intentional. `drawFigureOverlay` draws only what an export
+  puts on top of its panels: the annotations.
 
-- **`render/editor-renderer.ts` vs `render/export-renderer.ts`** — the
-  editor renderer paints into the on-screen canvas at DPR scale; the
-  export renderer paints into an `OffscreenCanvas` with optional
-  `exportScale` to enlarge output. Both call the same `drawFigure`.
+- **`render/editor-renderer.ts`** paints the working copies into the
+  on-screen canvas at DPR scale. **`render/export-layout.ts`** tells main
+  where each panel goes in an exported file, in the editor's paint order,
+  because old free layouts can overlap. Its numbers must mirror
+  `drawPanelImage` and `drawPlaceholder`, or the file no longer matches the
+  editor.
 
 - **`state/use-history-reducer.ts`** — wraps `figureReducer` with undo/redo.
   **Transient actions (`SET_PANEL_TRANSFORM`, `UPDATE_ANNOTATION`,
   `SET_GLOBAL_STYLE`) mutate state without pushing history.** Call
   `history.commit()` on `pointerup`/blur to seal a drag/edit into one undo
   step. `RESET_TO_STATE` (project load) clears history wholesale.
-  Capped at `MAX_HISTORY = 10` entries (`state/history.ts`).
+  Capped at `MAX_HISTORY = 50` entries (`state/history.ts`).
 
 - **`hooks/useFieldCommit.ts`** — debounced commit helper for property-form
   inputs; pairs with the transient-action pattern above.
@@ -130,17 +144,46 @@ Key modules (all under `src/renderer/`):
   reducer-action mapper (`dispatch-drop.ts`). Drops dispatch one of
   `placeIntoPanel`, `swapPanels`, `replaceIntoPanel`.
 
-- **`image/`** — image decode pipeline. PNG/JPEG go through
-  `createImageBitmap`. **TIFF is decoded in a Web Worker via UTIF**
-  (`tiff-worker.ts`, hosted by `tiff-worker-host.ts`) — keep heavy work
-  off the UI thread. Calibration is read from TIFF tags `t282/t283/t296`
-  when present; otherwise the user supplies it via the Calibrate modal.
+- **`image/`** — the editor's pictures. The renderer never sees an
+  original: it draws from **working copies** (8-bit RGBA, at most 2048 px).
+  `working-copy-store.ts` follows `state.pool` and loads them one at a time;
+  `hooks/useWorkingCopies.ts` hands them to `DocumentView`. Import, undo,
+  relink and project load only change the pool, **never set a bitmap**.
+  `ImagePoolItem.width`/`height` are always the original's. Loading,
+  unreadable and missing are the store's state, not `FigureState`'s.
 
-- **`export/{png,jpeg,tiff,pdf}.ts`** — all four route through one
-  OffscreenCanvas pipeline. PNG/TIFF/PDF are byte-faithful to the figure
-  canvas; JPEG is opt-in lossy. PDF pages are sized to physical dimensions
-  at `PDF_DPI = 160` (`pdf-lib`; see
-  `docs/superpowers/specs/2026-05-08-qa-feedback/04-fix-pdf-export.md`).
+- **`hooks/useFigureExport.ts`** — runs all four exports, for the toolbar
+  menu and the native one. It sends main the layout, then the annotations in
+  tiles (`export/overlay-tiles.ts`). Sizes and limits: `model/export-size.ts`,
+  which main uses too.
+
+### Reading images (`src/main/images/`)
+
+- **`sharp` runs only in the two helper processes** (`image-helper.ts` and
+  `export-helper.ts`), so nothing that `src/main/index.ts` imports may import
+  it: a crash in native decoding must not take the unsaved tabs with it.
+  `helper-host.ts` (main's side) sends the image helper one request at a time
+  and starts a new one after a crash.
+- `read-image.ts` reads headers and makes the working copies. A file it can't
+  use is refused with an `ImageRefusedError`, whose reason the user reads.
+- `tiff-tags.ts` reads a TIFF's tags itself, before `sharp` sees the file:
+  `sharp` rounds the resolution, which calibration comes from, and decodes
+  some formats wrongly without an error.
+
+### Exporting (`src/main/export/`)
+
+- `exports.ts` (main's side) holds the one export of all tabs: it checks the
+  originals, asks for a path, and gives the file its name only when it is
+  complete. Each export has a process of its own, and **Cancel is ending that
+  process**. Its files are removed once it is gone.
+- In that process, `run-export.ts` paints the panels one at a time, pictures
+  from their originals (`paint-picture.ts`), into an uncompressed TIFF on disk
+  (`figure-file.ts`).
+  That file is the TIFF export; `encode.ts` makes the other formats from it.
+  Nothing may hold the whole figure in memory.
+- **`sharp` changes 16-bit values** in `composite`, `flatten` and `resize`
+  (a flat 12345 comes out up to 0.3% off). So our own code assembles the
+  panels, fills the background and resizes 16-bit images (`resize-16-bit.ts`).
 
 ### Interaction model (the One Rule)
 
@@ -178,6 +221,15 @@ components own no gestures: `FrameChrome` (scrim + chip + zoom readout),
 no Electron zoom roles, no in-page keydown binding). Placement tools are
 one-shot stamps (auto-return to Select; `Shift`+place keeps them armed).
 
+### Background tabs
+
+A hidden document must not react to input meant for the visible one. **Every
+`window` or `document` listener below a document has to go quiet while its tab
+is in the background.** Components read `useDocumentActive()`
+(`tabs/DocumentActiveContext.tsx`); hooks that `DocumentView` calls itself take
+an `enabled` flag. Anything portalled out of a document needs the same check,
+because `display: none` doesn't hide it.
+
 ### UI vs domain state
 
 `PanelInteraction` (`model/panel-interaction.ts`) is **UI-only** — it
@@ -189,15 +241,15 @@ into `FigureState`.
 
 ### Persistence (`.mosaic` files)
 
-- `model/schema.ts` defines `MosaicFileV1` and a hand-rolled validator
-  returning `Result<T>`. **Do not add `zod`** — schema is small and tightly
-  coupled to error messages.
+- `model/schema.ts` defines every version of `MosaicFile` and a hand-rolled
+  validator returning `Result<T>`. **Do not add `zod`** — schema is small and
+  tightly coupled to error messages.
 - `model/serialize.ts` translates between runtime `FigureState` (+ canvas)
-  and on-disk `MosaicFileV1`. Computes posix `relPath` for pool images
+  and on-disk `MosaicFile`. Computes posix `relPath` for pool images
   when the .mosaic file shares a root with the image; otherwise stores
   absolute `filePath`.
-- `main/project-io.ts` owns disk I/O + sha256 hashing. Loader returns
-  `images` (resolved with bytes) and `missing` (paths to relink); the
+- `main/project-io.ts` owns disk I/O. Loader returns `images` (where each
+  file is now, with its header) and `missing` (paths to relink); the
   renderer's `RelinkModal` resolves stragglers.
 
 ## Testing conventions
@@ -227,6 +279,9 @@ into `FigureState`.
   the var starts with `_`. The reducer's `default` branch uses a
   `const _exhaustive: never = a` guard — preserve this when adding
   `FigureAction` variants.
-- **Editor canvas is fixed-size; export-time scaling preserves source pixels.**
-  See `docs/superpowers/specs/2026-05-04-full-resolution-canvas-design.md` for
-  the rationale.
+- **Editor canvas is fixed-size; an export is scaled up to keep every source
+  pixel**, unless that passes 268 million pixels or 65,500 px on a side: then
+  it is scaled down, and the app says so. Only a TIFF's "Full resolution"
+  passes that limit, up to 4 GB (`model/export-size.ts`). See
+  `docs/superpowers/specs/2026-05-04-full-resolution-canvas-design.md` for the
+  rationale.

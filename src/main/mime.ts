@@ -4,7 +4,6 @@ export type ImageMime = "image/png" | "image/jpeg" | "image/tiff";
 
 /**
  * Returns the image mime type for a known extension, or null.
- * Supports PNG, JPEG, and TIFF (8/16-bit, decoded in the renderer worker).
  */
 export function mimeFromExt(filePath: string): ImageMime | null {
   const ext = path.extname(filePath).toLowerCase();

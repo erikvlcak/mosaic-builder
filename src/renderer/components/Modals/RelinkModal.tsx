@@ -1,11 +1,7 @@
 import { useState } from "react";
-import { decodeImageBytes } from "../../image/decode-bytes";
+import { basename } from "../../basename";
+import { oneMessage, pageNotices } from "../../image/picked-files";
 import type { RelinkPatch } from "../../model/figure-actions";
-
-function basename(p: string): string {
-  const ix = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
-  return ix >= 0 ? p.slice(ix + 1) : p;
-}
 
 export interface MissingEntry {
   imageId: string;
@@ -14,14 +10,12 @@ export interface MissingEntry {
 }
 
 /**
- * A successfully relinked image: the decoded bitmap for the live cache plus
- * the pool patch (new path, dims, mime, bit depth) that must be committed to
- * FigureState so the next save records the new location instead of the stale
- * broken path.
+ * A successfully relinked image: the pool patch (new path, dims, mime, bit
+ * depth) that must be committed to FigureState so the next save records the
+ * new location instead of the stale broken path.
  */
 export interface RelinkResolution {
   imageId: string;
-  bitmap: ImageBitmap;
   patch: RelinkPatch;
 }
 
@@ -45,33 +39,35 @@ export function RelinkModal({
   );
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notices, setNotices] = useState<readonly string[]>([]);
 
   async function onLocate(entry: MissingEntry): Promise<void> {
     setBusy(entry.imageId);
     setError(null);
-    const r = await window.api.openImages();
-    if (r.canceled) {
-      setBusy(null);
-      return;
-    }
-    if (r.files.length === 0) {
-      setBusy(null);
-      setError("No file selected.");
-      return;
-    }
-    const f = r.files[0]!;
     try {
-      const decoded = await decodeImageBytes(f.bytes, f.mime);
+      const r = await window.api.openImages();
+      if (r.canceled) return;
+      // Even when a usable file was picked too: taking that one instead could
+      // put another picture in the figure without a word.
+      const refusal = r.refused[0];
+      if (refusal !== undefined) {
+        setError(refusal);
+        return;
+      }
+      const f = r.files[0];
+      if (f === undefined) {
+        setError("No file selected.");
+        return;
+      }
       const resolution: RelinkResolution = {
         imageId: entry.imageId,
-        bitmap: decoded.bitmap,
         patch: {
           filePath: f.filePath,
           filename: basename(f.filePath),
           mime: f.mime,
-          width: decoded.bitmap.width,
-          height: decoded.bitmap.height,
-          bitDepth: decoded.bitDepth,
+          width: f.width,
+          height: f.height,
+          bitDepth: f.bitDepth,
         },
       };
       setResolved((prev) => {
@@ -80,10 +76,9 @@ export function RelinkModal({
         return next;
       });
       setPending((prev) => prev.filter((p) => p.imageId !== entry.imageId));
+      setNotices((prev) => [...prev, ...pageNotices([f])]);
     } catch (e) {
-      setError(
-        `Could not decode ${f.filePath}: ${e instanceof Error ? e.message : String(e)}`,
-      );
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }
@@ -217,6 +212,19 @@ export function RelinkModal({
               })}
             </tbody>
           </table>
+        )}
+        {notices.length > 0 && (
+          <p
+            role="status"
+            style={{
+              margin: "10px 0 0",
+              color: "var(--c-text-muted)",
+              fontSize: 12,
+              whiteSpace: "pre-line",
+            }}
+          >
+            {oneMessage(notices)}
+          </p>
         )}
         {error !== null && (
           <p

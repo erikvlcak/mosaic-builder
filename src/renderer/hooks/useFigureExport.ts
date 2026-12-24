@@ -1,19 +1,31 @@
-import { useCallback, useMemo, useState } from "react";
-import type { Figure } from "../model/types";
-import type { ImagePoolItem } from "../model/pool";
-import type { ExportResult } from "../../preload/api";
-import { exportFigureAsPng } from "../export/png";
-import { exportFigureAsJpeg } from "../export/jpeg";
-import { exportFigureAsTiff } from "../export/tiff";
-import { exportFigureAsPdf } from "../export/pdf";
-import { computeExportScale } from "../render/export-scale";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  ChangedOriginal,
+  ExportFormat,
+  ExportOriginal,
+  FileStamp,
+} from "../../preload/api";
+import { basename } from "../basename";
+import {
+  exportOptions,
+  pixelLabel,
+  type ExportOptions,
+  type ExportSettings,
+} from "../export/export-options";
+import { sendOverlay } from "../export/overlay-tiles";
+import { changedOnDisk, CHECK_NEW_SIZE } from "../image/changed-on-disk";
+import { oneMessage } from "../image/picked-files";
+import type { ImageLoadStatus } from "../image/working-copy-store";
 import { placedPoolImages } from "../model/canvas-dims";
-
-export const TIFF_DPI = 300;
+import type { ImagePoolItem } from "../model/pool";
+import type { Figure } from "../model/types";
+import { exportLayout } from "../render/export-layout";
+import { computeExportScale } from "../render/export-scale";
 
 export type ExportStatus =
   | { kind: "idle" }
-  | { kind: "exporting"; format: string };
+  /** `share` is 0–1, and null until there is a file to write to. */
+  | { kind: "exporting"; format: string; share: number | null };
 
 export type PushToast = (t: {
   kind: "success" | "error" | "info";
@@ -22,131 +34,251 @@ export type PushToast = (t: {
 
 interface Params {
   figure: Figure;
-  images: Map<string, ImageBitmap>;
-  pool?: Map<string, ImagePoolItem>;
+  pool: Map<string, ImagePoolItem>;
   poolList: readonly ImagePoolItem[];
   rows: number;
   cols: number;
   gutterPx: number;
-  jpegQuality: number;
+  settings: ExportSettings;
+  imageStatus: ReadonlyMap<string, ImageLoadStatus>;
+  stamps: ReadonlyMap<string, FileStamp>;
   pushToast: PushToast;
+  /** Placed images whose file is gone. */
+  onMissing: (images: readonly ImagePoolItem[]) => void;
+  /** Placed images whose file is not the one the editor shows. */
+  onChanged: (changed: readonly ChangedOriginal[]) => void;
 }
 
 export interface FigureExport {
-  exportScale: number;
+  options: ExportOptions;
   status: ExportStatus;
-  runPng: () => Promise<void>;
-  runJpeg: () => Promise<void>;
-  runTiff: () => Promise<void>;
-  runPdf: () => Promise<void>;
+  run: (format: ExportFormat) => Promise<void>;
+  cancel: () => void;
 }
 
-function basename(p: string): string {
-  const parts = p.split(/[\\/]/);
-  return parts[parts.length - 1] ?? p;
+const FORMATS: Record<ExportFormat, { label: string; defaultName: string }> = {
+  png: { label: "PNG", defaultName: "mosaic-figure.png" },
+  jpeg: { label: "JPEG", defaultName: "mosaic-figure.jpg" },
+  tiff: { label: "TIFF", defaultName: "mosaic-figure.tif" },
+  pdf: { label: "PDF", defaultName: "mosaic-figure.pdf" },
+};
+
+const BUSY = "Another export is still running.";
+
+interface Run {
+  exportId: string;
+  canceled: boolean;
 }
 
 /**
- * Single home for the four export runs, so the toolbar menu AND the native
- * menu-bar Export items call the same code (previously the menu items were
- * stubs telling the user to use the toolbar). Success/cancel/error all route
- * through the toast system: success shows the saved file's basename, cancel
- * is silent, and any other failure surfaces the format + reason.
+ * Single home for the exports, so the toolbar menu AND the native menu-bar
+ * Export items call the same code. Main paints the originals and writes the
+ * file; this side says where they go and draws what is on top. Every outcome
+ * is a toast, except a cancelled export, which is silent.
  */
 export function useFigureExport({
   figure,
-  images,
   pool,
   poolList,
   rows,
   cols,
   gutterPx,
-  jpegQuality,
+  settings,
+  imageStatus,
+  stamps,
   pushToast,
+  onMissing,
+  onChanged,
 }: Params): FigureExport {
   const [status, setStatus] = useState<ExportStatus>({ kind: "idle" });
+  const runRef = useRef<Run | null>(null);
+  const { widthPx, heightPx } = figure.canvas;
 
-  const exportScale = useMemo(
+  // Placed images only — an unplaced tray image adds no pixels to the export
+  // and must not inflate its resolution.
+  const placed = useMemo(
     () =>
-      computeExportScale(
-        // Placed images only — an unplaced tray image adds no pixels to the
-        // export and must not inflate its resolution.
-        placedPoolImages(
-          poolList,
-          new Set(
-            figure.panels.flatMap((p) =>
-              p.kind === "image" ? [p.imageId] : [],
-            ),
-          ),
+      placedPoolImages(
+        poolList,
+        new Set(
+          figure.panels.flatMap((p) => (p.kind === "image" ? [p.imageId] : [])),
         ),
-        rows,
-        cols,
-        gutterPx,
-        figure.canvas.widthPx,
-        figure.canvas.heightPx,
       ),
-    [
-      poolList,
-      figure.panels,
-      rows,
-      cols,
-      gutterPx,
-      figure.canvas.widthPx,
-      figure.canvas.heightPx,
-    ],
+    [poolList, figure.panels],
   );
 
-  const applyResult = useCallback(
-    (format: string, r: ExportResult): void => {
-      setStatus({ kind: "idle" });
-      if (r.ok) {
-        pushToast({
-          kind: "success",
-          message: `Saved ${basename(r.filePath)}`,
-        });
-      } else if (r.reason === "canceled") {
-        // User dismissed the save dialog — nothing to report.
-      } else {
-        pushToast({
-          kind: "error",
-          message: `${format} export failed: ${r.message ?? r.reason}`,
-        });
+  const options = useMemo(
+    () =>
+      exportOptions(
+        { widthPx, heightPx },
+        placed,
+        computeExportScale(placed, rows, cols, gutterPx, widthPx, heightPx),
+        settings,
+      ),
+    [placed, rows, cols, gutterPx, widthPx, heightPx, settings],
+  );
+
+  const cancel = useCallback((): void => {
+    const run = runRef.current;
+    if (run === null) return;
+    run.canceled = true;
+    window.api.cancelExport(run.exportId);
+  }, []);
+  // Closing the tab cancels its export (large images, design D21).
+  useEffect(() => cancel, [cancel]);
+
+  const fail = (format: ExportFormat, message: string): void => {
+    pushToast({
+      kind: "error",
+      message: `${FORMATS[format].label} export failed: ${message}`,
+    });
+  };
+
+  const stopForMissing = (images: readonly ImagePoolItem[]): void => {
+    pushToast({
+      kind: "error",
+      message: oneMessage(
+        images.map((item) => `Export stopped: ${item.filename} is missing.`),
+      ),
+    });
+    onMissing(images);
+  };
+
+  const stopForChanged = (changed: readonly ChangedOriginal[]): void => {
+    pushToast({
+      kind: "error",
+      message: oneMessage(
+        changed.flatMap((c) => {
+          const item = pool.get(c.imageId);
+          return item === undefined ? [] : [changedSentence(item, c)];
+        }),
+      ),
+    });
+    onChanged(changed);
+  };
+
+  /** The placed images' files, or null after saying why they can't be used. */
+  const readyOriginals = (): ExportOriginal[] | null => {
+    const having = (s: ImageLoadStatus) =>
+      placed.filter((item) => imageStatus.get(item.id) === s);
+    const missing = having("missing");
+    if (missing.length > 0) {
+      stopForMissing(missing);
+      return null;
+    }
+    const [unreadable] = having("unreadable");
+    if (unreadable !== undefined) {
+      pushToast({
+        kind: "error",
+        message: `Export stopped: ${unreadable.filename} can't be read.`,
+      });
+      return null;
+    }
+    const originals: ExportOriginal[] = [];
+    for (const { id, filename, filePath, mime, width, height } of placed) {
+      const stamp = stamps.get(id);
+      if (stamp === undefined) {
+        pushToast({ kind: "info", message: `${filename} is still loading.` });
+        return null;
       }
-    },
-    [pushToast],
-  );
+      originals.push({ imageId: id, filePath, mime, width, height, stamp });
+    }
+    return originals;
+  };
 
-  const runPng = useCallback(async (): Promise<void> => {
-    setStatus({ kind: "exporting", format: "PNG" });
-    applyResult(
-      "PNG",
-      await exportFigureAsPng(figure, images, pool, exportScale),
+  const exportFigure = async (
+    run: Run,
+    format: ExportFormat,
+    originals: ExportOriginal[],
+  ): Promise<void> => {
+    const { label, defaultName } = FORMATS[format];
+    const size = format === "tiff" ? options.tiff : options.limited;
+    const { exportId } = run;
+    const started = await window.api.startExport({
+      exportId,
+      format,
+      depth: format === "tiff" || format === "png" ? options.depth : 8,
+      quality: Math.round(settings.jpegQuality * 100),
+      layout: exportLayout(figure, pool, size),
+      originals,
+      defaultName,
+    });
+    if (!started.ok) {
+      if (started.reason === "busy") {
+        pushToast({ kind: "info", message: BUSY });
+      } else if (started.reason === "failed") {
+        fail(format, started.message);
+      } else if (started.reason === "originals") {
+        const { missing, changed } = started;
+        if (changed.length > 0) stopForChanged(changed);
+        if (missing.length > 0) {
+          stopForMissing(placed.filter((item) => missing.includes(item.id)));
+        }
+      }
+      return;
+    }
+
+    setStatus({ kind: "exporting", format: label, share: 0 });
+    await sendOverlay(
+      figure,
+      pool,
+      size,
+      (overlay) => window.api.addExportOverlay(exportId, overlay),
+      () => run.canceled,
     );
-  }, [figure, images, pool, exportScale, applyResult]);
+    const result = await window.api.finishExport(exportId);
+    if (result.ok) {
+      const scaledDown =
+        size.scale < options.full.scale
+          ? `, scaled down to ${pixelLabel(size)}.`
+          : "";
+      pushToast({
+        kind: "success",
+        message: `Saved ${basename(result.filePath)}${scaledDown}`,
+      });
+    } else if (result.reason === "failed") {
+      fail(format, result.message);
+    }
+  };
 
-  const runJpeg = useCallback(async (): Promise<void> => {
-    setStatus({ kind: "exporting", format: "JPEG" });
-    applyResult(
-      "JPEG",
-      await exportFigureAsJpeg(figure, images, jpegQuality, pool, exportScale),
-    );
-  }, [figure, images, jpegQuality, pool, exportScale, applyResult]);
+  const run = async (format: ExportFormat): Promise<void> => {
+    if (runRef.current !== null) {
+      pushToast({ kind: "info", message: BUSY });
+      return;
+    }
+    const originals = readyOriginals();
+    if (originals === null) return;
+    const { label } = FORMATS[format];
+    const current: Run = { exportId: crypto.randomUUID(), canceled: false };
+    runRef.current = current;
+    setStatus({ kind: "exporting", format: label, share: null });
+    const unsubscribe = window.api.onExportProgress(({ exportId, share }) => {
+      if (exportId !== current.exportId) return;
+      setStatus({ kind: "exporting", format: label, share });
+    });
+    try {
+      await exportFigure(current, format, originals);
+    } catch (err) {
+      window.api.cancelExport(current.exportId);
+      fail(format, err instanceof Error ? err.message : String(err));
+    } finally {
+      unsubscribe();
+      runRef.current = null;
+      setStatus({ kind: "idle" });
+    }
+  };
 
-  const runTiff = useCallback(async (): Promise<void> => {
-    setStatus({ kind: "exporting", format: "TIFF" });
-    applyResult(
-      "TIFF",
-      await exportFigureAsTiff(figure, images, TIFF_DPI, pool, exportScale),
-    );
-  }, [figure, images, pool, exportScale, applyResult]);
+  return { options, status, run, cancel };
+}
 
-  const runPdf = useCallback(async (): Promise<void> => {
-    setStatus({ kind: "exporting", format: "PDF" });
-    applyResult(
-      "PDF",
-      await exportFigureAsPdf(figure, images, pool, exportScale),
-    );
-  }, [figure, images, pool, exportScale, applyResult]);
-
-  return { exportScale, status, runPng, runJpeg, runTiff, runPdf };
+function changedSentence(
+  { filename, width, height }: ImagePoolItem,
+  { header }: ChangedOriginal,
+): string {
+  const changed = changedOnDisk(filename);
+  if (header === null) return `${changed} and can't be read any more.`;
+  const reloaded = `${changed}. It has been reloaded. Check the figure, then export again.`;
+  return header.width === width && header.height === height
+    ? reloaded
+    : `${reloaded} ${CHECK_NEW_SIZE}`;
 }

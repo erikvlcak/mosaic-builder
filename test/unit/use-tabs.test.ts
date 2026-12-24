@@ -45,7 +45,7 @@ function setup(
   const handle = (save = true): DocumentHandle => ({
     handleMenuEvent: vi.fn(),
     save: vi.fn(() => Promise.resolve(save)),
-    applyLoaded: vi.fn(() => Promise.resolve()),
+    applyLoaded: vi.fn(),
   });
   return { api, hook, handle };
 }

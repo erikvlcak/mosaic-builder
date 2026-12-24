@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import type { ImageLoadStatus } from "../../image/working-copy-store";
 import type { ImagePoolItem } from "../../model/pool";
 import {
   DRAG_MIME,
@@ -9,6 +10,8 @@ import {
 interface Props {
   item: ImagePoolItem;
   bitmap: ImageBitmap | undefined;
+  /** Why there is no bitmap; absent once there is one. */
+  status?: ImageLoadStatus | undefined;
   placed: boolean;
   /** Reports tray drag start/end so the drop-ghost layer can preview. */
   onDragSourceChange?: (src: DragPayload | null) => void;
@@ -31,6 +34,7 @@ function formatSize(item: ImagePoolItem): string {
 export function Thumbnail({
   item,
   bitmap,
+  status,
   placed,
   onDragSourceChange,
   onRemove,
@@ -42,9 +46,12 @@ export function Thumbnail({
 
   useEffect(() => {
     const c = canvasRef.current;
-    if (c === null || bitmap === undefined) return;
+    if (c === null) return;
+    // Setting the size also clears the canvas, so a bitmap that went away
+    // doesn't leave its picture behind.
     c.width = SIZE;
     c.height = SIZE;
+    if (bitmap === undefined) return;
     const ctx = c.getContext("2d");
     if (ctx === null) return;
     // Canvas can't read CSS custom properties; resolve the token at draw time.
@@ -113,16 +120,29 @@ export function Thumbnail({
           }
         : {})}
     >
-      <canvas
-        ref={canvasRef}
-        width={SIZE}
-        height={SIZE}
-        className="thumb-canvas"
-        style={{ width: SIZE, height: SIZE }}
-      />
+      <div className="thumb-picture">
+        <canvas
+          ref={canvasRef}
+          width={SIZE}
+          height={SIZE}
+          className="thumb-canvas"
+          style={{ width: SIZE, height: SIZE }}
+        />
+        {status === "loading" && (
+          <span className="thumb-loading" role="img" aria-label="Loading">
+            ◌
+          </span>
+        )}
+      </div>
       <div className="thumb-meta">
         <div className="thumb-name">{item.filename}</div>
-        <div className="thumb-sub">{formatSize(item)}</div>
+        {status === "unreadable" ? (
+          <div className="thumb-sub thumb-sub--error">
+            Can&apos;t read this image
+          </div>
+        ) : (
+          <div className="thumb-sub">{formatSize(item)}</div>
+        )}
       </div>
       {placed && (
         <span

@@ -1,3 +1,7 @@
+import type {
+  ImageLoadStatus,
+  LoadProgress,
+} from "../../image/working-copy-store";
 import type { ImagePoolItem } from "../../model/pool";
 import { Thumbnail } from "./Thumbnail";
 import type { DragPayload } from "../../dnd/drag-payload";
@@ -6,6 +10,10 @@ interface Props {
   pool: ImagePoolItem[];
   bitmaps: Map<string, ImageBitmap>;
   placedIds: Set<string>;
+  /** Images without a picture, and why. */
+  status?: ReadonlyMap<string, ImageLoadStatus>;
+  /** How far the running batch is; null or absent when nothing loads. */
+  progress?: LoadProgress | null;
   onAddImagesClick: () => void;
   /** Reports tray drag start/end so the drop-ghost layer can preview. */
   onDragSourceChange?: (src: DragPayload | null) => void;
@@ -23,6 +31,8 @@ export function Tray({
   pool,
   bitmaps,
   placedIds,
+  status,
+  progress,
   onAddImagesClick,
   onDragSourceChange,
   onRemoveImage,
@@ -76,6 +86,12 @@ export function Tray({
         Add images…
       </button>
 
+      {/* Always mounted: screen readers announce a change inside a status
+          region, not a region that arrives with its text. */}
+      <div role="status" className="tray-progress">
+        {progress ? `Loading ${progress.current} of ${progress.total}…` : ""}
+      </div>
+
       <Section
         label="In tray"
         count={unplaced.length}
@@ -92,6 +108,7 @@ export function Tray({
             key={it.id}
             item={it}
             bitmap={bitmaps.get(it.id)}
+            status={status?.get(it.id)}
             placed={false}
             onRemove={onRemoveImage}
             selectedForPlace={selectedThumbId === it.id}
@@ -117,6 +134,7 @@ export function Tray({
             key={it.id}
             item={it}
             bitmap={bitmaps.get(it.id)}
+            status={status?.get(it.id)}
             placed
             {...(onDragSourceChange !== undefined
               ? { onDragSourceChange }

@@ -33,18 +33,17 @@ import type { LetterStyle } from "../model/global-style";
 import type { ImagePoolItem } from "../model/pool";
 import type { PanelRect } from "./coords";
 import type { DrawCtx } from "./draw-figure";
-import { scaleBarFigurePx, scaleBarRect } from "./scalebar";
+import { scaleBarFigurePx, scaleBarRect, visibleImageDims } from "./scalebar";
 import { SYMBOL_LIBRARY_BY_ID } from "../symbols/library";
 
 export interface AnnotationDrawDeps {
   /** Index of panel rect by panel id (matches figure.panels order). */
   panelRectsById: Map<string, PanelRect>;
-  /** Index of panel by panel id, for O(1) lookup of transform + image dims. */
+  /** Index of panel by panel id, for O(1) lookup of transform + image id. */
   panelsById: Map<string, HardCodedPanel>;
-  /** Pool items keyed by image id, for scale-bar calibration lookup (Task 6). */
+  /** Pool items keyed by image id, for a scale bar's calibration and the
+   *  original's dimensions. */
   imagesById: Map<string, ImagePoolItem>;
-  /** Pre-loaded ImageBitmaps; used for image dims, not pixel data (Task 6). */
-  bitmaps: Map<string, ImageBitmap>;
 }
 
 export function drawAnnotations(
@@ -97,7 +96,7 @@ function fontString(opts: {
 
 /**
  * Halo stroke width in figure-px. The editor and export contexts are already
- * transformed (`ctx.scale(dpr)` / `ctx.scale(exportScale)`) before the draw
+ * transformed (`ctx.scale(dpr)` / the export's own scale) before the draw
  * pass, so a constant figure-px width scales to device-px for free — the
  * outline stays ~1.5 px relative to the glyph at any output size.
  */
@@ -340,27 +339,23 @@ function drawScaleBar(
   const panelRect = deps.panelRectsById.get(s.resolvedPanelId);
   if (panelRect === undefined) return;
 
-  // Locate the underlying panel for transform + image dims (O(1) via index).
+  // Locate the underlying panel for transform + image id (O(1) via index).
   const panel = deps.panelsById.get(s.resolvedPanelId);
   if (panel === undefined || panel.kind !== "image") return;
 
-  const bitmap = deps.bitmaps.get(panel.imageId);
-  if (bitmap === undefined) return;
-
-  // image MAY be undefined if pool wasn't passed; in that case
-  // calibration will be undefined and a physical-length bar resolves to 0.
   const image = deps.imagesById.get(panel.imageId);
-  const calibration = image?.calibration;
+  if (image === undefined) return;
 
+  const visible = visibleImageDims(image, panel.transform.crop);
   const barLength = scaleBarFigurePx(
     s.lengthValue,
     s.lengthUnit,
-    calibration,
+    image.calibration,
     panel.transform,
     panelRect.w,
     panelRect.h,
-    bitmap.width,
-    bitmap.height,
+    visible.w,
+    visible.h,
   );
   if (barLength <= 0) return;
 

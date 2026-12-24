@@ -1,11 +1,18 @@
-import { readFile } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import path from "node:path";
 import type {
   BrowserWindow,
   OpenDialogOptions,
   OpenDialogReturnValue,
 } from "electron";
-import { mimeFromExt, type ImageMime } from "./mime";
+import type { OpenedImageDto, OpenImagesResult } from "../preload/api";
+import {
+  gigabytesRoundedUp,
+  MAX_FILE_BYTES,
+} from "../renderer/model/file-size";
+import type { ProbeImage } from "./images/helper-host";
+import { messageOf } from "./message-of";
+import { mimeFromExt } from "./mime";
 
 /**
  * Decoupled from `electron.dialog` so tests can stub it. Production wires
@@ -16,27 +23,18 @@ export type ShowOpenDialog = (
   options: OpenDialogOptions,
 ) => Promise<OpenDialogReturnValue>;
 
-export interface OpenedFile {
-  filePath: string;
-  bytes: Uint8Array;
-  mime: ImageMime;
-}
-
-export type OpenImagesResult =
-  | { canceled: true }
-  | { canceled: false; files: OpenedFile[] };
-
-export interface PickAndReadInput {
+export interface PickAndProbeInput {
   parentWindow: BrowserWindow | null;
   showOpenDialog: ShowOpenDialog;
+  probe: ProbeImage;
 }
 
 const FILTERS = [
   { name: "Images", extensions: ["png", "jpg", "jpeg", "tif", "tiff"] },
 ];
 
-export async function pickAndReadImages(
-  input: PickAndReadInput,
+export async function pickAndProbeImages(
+  input: PickAndProbeInput,
 ): Promise<OpenImagesResult> {
   const r = await input.showOpenDialog(input.parentWindow, {
     title: "Add images to figure",
@@ -45,16 +43,48 @@ export async function pickAndReadImages(
   });
   if (r.canceled || r.filePaths.length === 0) return { canceled: true };
 
-  const files: OpenedFile[] = [];
-  for (const filePath of r.filePaths) {
-    const mime = mimeFromExt(filePath);
-    if (mime === null) continue;
-    const buf = await readFile(filePath);
-    files.push({
-      filePath: path.resolve(filePath),
-      bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
-      mime,
-    });
+  // All at once, so that the headers wait together in the helper's queue. One
+  // by one, a working copy of an earlier import could get in before each.
+  const outcomes = await Promise.all(
+    r.filePaths.map((filePath) => openOrRefuse(filePath, input.probe)),
+  );
+  const files: OpenedImageDto[] = [];
+  const refused: string[] = [];
+  for (const outcome of outcomes) {
+    if (typeof outcome === "string") refused.push(outcome);
+    else if (outcome !== null) files.push(outcome);
   }
-  return { canceled: false, files };
+  return { canceled: false, files, refused };
+}
+
+/**
+ * The image, or the sentence that says why it can't be used, or null for a
+ * file of another kind. Never rejects: one bad file must not cost the batch.
+ */
+async function openOrRefuse(
+  filePath: string,
+  probe: ProbeImage,
+): Promise<OpenedImageDto | string | null> {
+  const mime = mimeFromExt(filePath);
+  if (mime === null) return null;
+  const name = path.basename(filePath);
+  const bytes = await fileSize(filePath);
+  if (bytes > MAX_FILE_BYTES) {
+    return `${name} is ${gigabytesRoundedUp(bytes)} GB. Mosaic Builder can open files up to 4 GB.`;
+  }
+  try {
+    const header = await probe(filePath, mime);
+    return { ...header, filePath: path.resolve(filePath), mime };
+  } catch (err) {
+    return `${name} could not be opened: ${messageOf(err)}.`;
+  }
+}
+
+/** 0 when the disk won't say: the probe then fails too, and has the reason. */
+async function fileSize(filePath: string): Promise<number> {
+  try {
+    return (await stat(filePath)).size;
+  } catch {
+    return 0;
+  }
 }

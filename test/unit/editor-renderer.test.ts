@@ -11,10 +11,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import {
-  createEditorRenderer,
-  MAX_EDITOR_CANVAS_PX,
-} from "../../src/renderer/render/editor-renderer";
+import { createEditorRenderer } from "../../src/renderer/render/editor-renderer";
 import type { Figure } from "../../src/renderer/model/types";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
@@ -295,18 +292,19 @@ describe("editor-renderer: editorScale", () => {
     expect(canvas.width).toBe(200);
   });
 
-  it("clamps the backing store to the max canvas dimension for huge scales", async () => {
-    // A high-res image drives editorScale up; 100 * 500 * 2 = 100000 would
-    // blow past the browser's ~16384px canvas limit and paint nothing (the
-    // "canvas crashes on upload" bug). The backing store must stay ≤ the max.
+  it("never makes the canvas larger than 4096 px on a side", async () => {
+    // 800 * 8 * 2 = 12800 by 600 * 8 * 2 = 9600 is asked for; the longer side
+    // stops at 4096 and the other keeps the 4:3 shape.
     const r = createEditorRenderer(canvas);
-    r.setEditorScale(500);
-    r.setFigure(FIG);
+    r.setEditorScale(8);
+    r.setFigure({
+      ...FIG,
+      canvas: { widthPx: 800, heightPx: 600, background: "#000" },
+    });
     await Promise.resolve();
     await Promise.resolve();
-    expect(canvas.width).toBeLessThanOrEqual(MAX_EDITOR_CANVAS_PX);
-    expect(canvas.height).toBeLessThanOrEqual(MAX_EDITOR_CANVAS_PX);
-    expect(canvas.width).toBeGreaterThan(0);
+    expect(canvas.width).toBe(4096);
+    expect(canvas.height).toBe(3072);
   });
 
   it("keeps the ctx transform consistent with the clamped backing store", async () => {
@@ -396,5 +394,78 @@ describe("editor-renderer: setTheme", () => {
       { theme?: "light" | "dark" } | undefined,
     ];
     expect(opts?.theme).toBe("light");
+  });
+});
+
+describe("editor-renderer: working copies", () => {
+  let frames: FrameRequestCallback[];
+  let drawFigureSpy: ReturnType<typeof vi.spyOn>;
+  const bitmap = () => ({ width: 8, height: 8 }) as unknown as ImageBitmap;
+
+  beforeEach(() => {
+    frames = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) =>
+      frames.push(cb),
+    );
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    drawFigureSpy = vi
+      .spyOn(drawFigureModule, "drawFigure")
+      .mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    drawFigureSpy.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  // FIG shows one image, "img-cal"; "in-tray" is on no panel.
+  function mounted() {
+    const canvas = document.createElement("canvas");
+    canvas.getContext = (() => ({
+      setTransform: () => {},
+    })) as unknown as HTMLCanvasElement["getContext"];
+    const r = createEditorRenderer(canvas);
+    const paint = () => frames.splice(0).forEach((frame) => frame(0));
+    r.setFigure(FIG);
+    paint();
+    drawFigureSpy.mockClear();
+    return { r, paint };
+  }
+
+  it("repaints when a picture on the figure arrives or its status changes", () => {
+    const { r, paint } = mounted();
+
+    r.setImageStatus(new Map([["img-cal", "loading"]]));
+    paint();
+    expect(drawFigureSpy).toHaveBeenCalledTimes(1);
+    expect(drawFigureSpy.mock.lastCall?.[4]).toMatchObject({
+      editorHints: true,
+      imageStatus: new Map([["img-cal", "loading"]]),
+    });
+
+    const arrived = bitmap();
+    r.setImages(new Map([["img-cal", arrived]]));
+    paint();
+    expect(drawFigureSpy).toHaveBeenCalledTimes(2);
+    expect(drawFigureSpy.mock.lastCall?.[2]).toEqual(
+      new Map([["img-cal", arrived]]),
+    );
+  });
+
+  it("does not repaint for an image that is only in the tray", () => {
+    const { r, paint } = mounted();
+    r.setImageStatus(new Map([["in-tray", "loading"]]));
+    r.setImages(new Map([["in-tray", bitmap()]]));
+    paint();
+    expect(drawFigureSpy).not.toHaveBeenCalled();
+  });
+
+  it("paints a later figure from the newest pictures", () => {
+    const { r, paint } = mounted();
+    const images = new Map([["in-tray", bitmap()]]);
+    r.setImages(images);
+    r.setFigure({ ...FIG });
+    paint();
+    expect(drawFigureSpy.mock.lastCall?.[2]).toBe(images);
   });
 });

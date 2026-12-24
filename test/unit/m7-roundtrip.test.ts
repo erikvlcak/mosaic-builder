@@ -17,8 +17,6 @@ import { validateMosaicFile } from "../../src/renderer/model/schema";
 import { combinedReducer } from "../../src/renderer/state/use-history-reducer";
 import type { Combined } from "../../src/renderer/state/use-history-reducer";
 
-const MOSAIC_PATH = "/tmp/proj/fig.mosaic";
-
 describe("M7 round-trip — reducer × history × serialize × validate", () => {
   it("save → undo → save preserves the active state and validates", () => {
     __resetPanelIdsForTests();
@@ -57,7 +55,6 @@ describe("M7 round-trip — reducer × history × serialize × validate", () => 
     const file1 = toMosaicFile({
       state: combined.state,
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: MOSAIC_PATH,
       appVersion: "0.1.0",
       now: () => "2026-05-02T10:00:00Z",
     });
@@ -69,7 +66,6 @@ describe("M7 round-trip — reducer × history × serialize × validate", () => 
     const file2 = toMosaicFile({
       state: combined.state,
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: MOSAIC_PATH,
       appVersion: "0.1.0",
       now: () => "2026-05-02T10:00:01Z",
     });
@@ -89,38 +85,5 @@ describe("M7 round-trip — reducer × history × serialize × validate", () => 
     // RESET_TO_STATE clears history.
     expect(combined.history.past.length).toBe(0);
     expect(combined.history.future.length).toBe(0);
-  });
-
-  it("relink hint preserves sha256 + relPath through save/load", () => {
-    const state = {
-      ...initialFigureState(),
-      pool: [
-        {
-          id: "img1",
-          filename: "a.png",
-          filePath: "/tmp/proj/a.png",
-          mime: "image/png" as const,
-          width: 1,
-          height: 1,
-          bitDepth: 8 as const,
-        },
-      ],
-    };
-    const file = toMosaicFile({
-      state,
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: MOSAIC_PATH,
-      appVersion: "0.1.0",
-      now: () => "2026-05-02T10:00:00Z",
-      shaByImageId: { img1: "abc" },
-    });
-    expect(validateMosaicFile(file).ok).toBe(true);
-    const r = fromMosaicFile(file);
-    expect(r.relinkHints[0]).toEqual({
-      imageId: "img1",
-      filePath: "/tmp/proj/a.png",
-      relPath: "./a.png",
-      sha256: "abc",
-    });
   });
 });

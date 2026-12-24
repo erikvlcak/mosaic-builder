@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -7,7 +8,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import type { MenuEvent } from "../preload/api";
+import type { ChangedOriginal, MenuEvent } from "../preload/api";
 import { EditorCanvas } from "./components/Canvas/EditorCanvas";
 import { ExportMenu } from "./components/Toolbar/ExportMenu";
 import { GridControls } from "./components/Toolbar/GridControls";
@@ -76,6 +77,7 @@ import {
   resetToUniformGridAction,
   relinkPoolImage,
   removeFromPool,
+  resetToState,
   addAnnotation,
   unplacePanel,
 } from "./model/figure-actions";
@@ -83,12 +85,17 @@ import type { ScaleBarAnnotation } from "./model/annotations";
 import type { Corner } from "./model/global-style";
 import { useHistoryReducer } from "./state/use-history-reducer";
 import { isDirty } from "./state/dirty";
-import { applyLoadedProject } from "./state/load-project";
+import { projectStateFrom } from "./state/load-project";
 import { emptySelection, singleSelectedId } from "./state/anno-selection";
 import type { ImagePoolItem } from "./model/pool";
 import { deriveFigure } from "./model/figure-derivations";
 import { computePanelRects, type PanelRect } from "./render/coords";
-import { decodePickedFiles } from "./image/decode-picked-files";
+import {
+  DEFAULT_EXPORT_SETTINGS,
+  type ExportSettings,
+} from "./export/export-options";
+import { changedOnDisk, CHECK_NEW_SIZE } from "./image/changed-on-disk";
+import { importNotices, oneMessage, poolItemsFrom } from "./image/picked-files";
 import { dispatchDrop } from "./dnd/dispatch-drop";
 import { canMergeSelection } from "./model/merge";
 import { useMergeSelection } from "./hooks/useMergeSelection";
@@ -96,6 +103,7 @@ import { useFieldCommit } from "./hooks/useFieldCommit";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { routeDocumentMenuEvent } from "./hooks/useMenuEvents";
 import { useFigureExport } from "./hooks/useFigureExport";
+import { useWorkingCopies } from "./hooks/useWorkingCopies";
 import { toMosaicFile } from "./model/serialize";
 import { APP_VERSION } from "./app-version";
 import type { Toast } from "./hooks/useToasts";
@@ -151,7 +159,9 @@ export interface DocumentViewProps {
  * App (design D15, D16). Background tabs stay mounted with display:none so
  * undo history, decoded images, zoom and selection survive a switch.
  */
-export function DocumentView({
+// Memoized: every toast and tab change renders the shell, and all tabs stay
+// mounted.
+export const DocumentView = memo(function DocumentView({
   tabId,
   untitledN,
   isActive,
@@ -164,9 +174,15 @@ export function DocumentView({
   onMetaChange,
 }: DocumentViewProps): JSX.Element {
   const [state, dispatch, history] = useHistoryReducer(initialFigureState());
-  const [bitmaps, setBitmaps] = useState<Map<string, ImageBitmap>>(new Map());
+  const {
+    bitmaps,
+    status: imageStatus,
+    stamps,
+    progress,
+    reload: reloadPictures,
+  } = useWorkingCopies(state.pool);
   // Drag-and-drop preview state (UI-only — not in FigureState, not undoable).
-  // Lifted to App so the GridCells outline and the DropGhostLayer share truth.
+  // Held here so the GridCells outline and the DropGhostLayer share truth.
   const [dragSource, setDragSource] = useState<DragPayload | null>(null);
   const [hoverPanelId, setHoverPanelId] = useState<string | null>(null);
   // `dragover` fires ~60×/s (and keeps firing on a stationary cursor). Each
@@ -193,7 +209,7 @@ export function DocumentView({
   // deep handlers via InteractionProvider.
   const spaceHeld = useSpaceHeldState(isActive);
   // A tab opened from a file is that file from its first render, before the
-  // async load lands: otherwise it would report itself untouched and
+  // load lands: otherwise it would report itself untouched and
   // "Untitled", and a second Open could load into it or open the file twice.
   const [projectPath, setProjectPath] = useState<string | null>(
     initialLoad?.filePath ?? null,
@@ -217,9 +233,11 @@ export function DocumentView({
   // Click-to-place: the unplaced tray image armed for placement. Session-only
   // UI state — never promoted into FigureState (mirrors PanelInteraction).
   const [selectedThumbId, setSelectedThumbId] = useState<string | null>(null);
-  // JPEG export quality — session-only; shared by the toolbar menu slider and
-  // the native-menu JPEG export (which uses the current stored value).
-  const [jpegQuality, setJpegQuality] = useState(0.92);
+  // Session-only; shared by the toolbar menu and the native menu's exports,
+  // which use the current stored values.
+  const [exportSettings, setExportSettings] = useState<ExportSettings>(
+    DEFAULT_EXPORT_SETTINGS,
+  );
   const stateRef = useRef<FigureState>(state);
   stateRef.current = state;
   const scrollRef = useRef<HTMLElement | null>(null);
@@ -280,7 +298,9 @@ export function DocumentView({
     setCleanState(stateRef.current);
   }, []);
   useEffect(() => {
-    if (!markCleanNextRef.current) return;
+    // A project opened into a new tab loads while the tab mounts, and
+    // StrictMode then runs this once more before the loaded state renders.
+    if (!markCleanNextRef.current || state === createdStateRef.current) return;
     markCleanNextRef.current = false;
     setCleanState(state);
   }, [state]);
@@ -345,37 +365,11 @@ export function DocumentView({
       }
       if (result.canceled) return false;
 
-      const {
-        items,
-        bitmaps: decoded,
-        failures,
-      } = await decodePickedFiles(result.files);
-
-      if (decoded.size > 0) {
-        setBitmaps((prev) => {
-          const next = new Map(prev);
-          for (const [id, bm] of decoded) next.set(id, bm);
-          return next;
-        });
-      }
+      const items = poolItemsFrom(result.files);
       if (items.length > 0) {
         dispatch(importImages(items, startPanelId));
       }
-
-      if (failures.length > 0) {
-        // ONE toast for the batch — 20 corrupt files must not push 20 toasts
-        // past the viewport.
-        const total = result.files.length;
-        const list = failures.slice(0, 3).join(", ");
-        const more = failures.length > 3 ? ` +${failures.length - 3} more` : "";
-        pushToast({
-          kind: "error",
-          message:
-            failures.length === 1
-              ? `Failed to decode ${failures[0]!}`
-              : `${failures.length} of ${total} images failed to decode: ${list}${more}`,
-        });
-      }
+      for (const notice of importNotices(result)) pushToast(notice);
       return items.length > 0;
     },
     [dispatch, pushToast],
@@ -388,17 +382,6 @@ export function DocumentView({
   const onRemoveImage = useCallback(
     (imageId: string): void => {
       dispatch(removeFromPool(imageId));
-      // Prune the live bitmap cache alongside the pool entry (it's keyed by
-      // imageId and never otherwise pruned — a leak the moment removal exists)
-      // and release the decoded ImageBitmap's GPU/CPU memory.
-      setBitmaps((prev) => {
-        const bm = prev.get(imageId);
-        if (bm === undefined) return prev;
-        bm.close();
-        const next = new Map(prev);
-        next.delete(imageId);
-        return next;
-      });
     },
     [dispatch],
   );
@@ -586,28 +569,27 @@ export function DocumentView({
     [dispatch, importFromPicker, selectedThumbId],
   );
 
-  const onPanelDoubleClick = useCallback((panelId: string) => {
-    const panel = stateRef.current.panels.find((p) => p.id === panelId);
-    if (panel === undefined || panel.imageId === undefined) return;
-    // Stretch fit has no framing degrees of freedom (the image always
-    // fills the panel) — select instead of entering Frame mode.
-    if (panel.transform?.fit === "stretch") {
-      setPanelInteraction({ mode: "selected", panelId });
-      return;
-    }
-    setPanelInteraction({ mode: "editing", panelId });
-  }, []);
+  const onPanelDoubleClick = useCallback(
+    (panelId: string) => {
+      const panel = stateRef.current.panels.find((p) => p.id === panelId);
+      if (panel === undefined || panel.imageId === undefined) return;
+      // Stretch fit has no framing degrees of freedom (the image always
+      // fills the panel) — select instead of entering Frame mode. The same
+      // without a picture: if it never came, the panel would be stuck editing.
+      if (panel.transform?.fit === "stretch" || !bitmaps.has(panel.imageId)) {
+        setPanelInteraction({ mode: "selected", panelId });
+        return;
+      }
+      setPanelInteraction({ mode: "editing", panelId });
+    },
+    [bitmaps],
+  );
 
-  // Enter on a selected placed panel enters Frame mode (same gate as
-  // double-click).
+  // Enter on a selected placed panel does what a double-click does.
   const onEnterFrame = useCallback(() => {
     const sid = selectedIdOf(panelInteraction);
-    if (sid === null) return;
-    const panel = stateRef.current.panels.find((p) => p.id === sid);
-    if (panel === undefined || panel.imageId === undefined) return;
-    if (panel.transform?.fit === "stretch") return;
-    setPanelInteraction({ mode: "editing", panelId: sid });
-  }, [panelInteraction]);
+    if (sid !== null) onPanelDoubleClick(sid);
+  }, [panelInteraction, onPanelDoubleClick]);
 
   const onHoleClick = useCallback(
     (row: number, col: number) => {
@@ -752,18 +734,54 @@ export function DocumentView({
     return m;
   }, [state.pool]);
 
+  const onOriginalsMissing = useCallback((images: readonly ImagePoolItem[]) => {
+    setMissingImages(
+      images.map(({ id, filename, filePath }) => ({
+        imageId: id,
+        filename,
+        attemptedPaths: [filePath],
+      })),
+    );
+  }, []);
+
+  const onOriginalsChanged = useCallback(
+    (changed: readonly ChangedOriginal[]) => {
+      for (const { imageId, header } of changed) {
+        const item = stateRef.current.pool.find((p) => p.id === imageId);
+        if (item === undefined || header === null) continue;
+        const { width, height, bitDepth } = header;
+        const { filePath, filename, mime } = item;
+        dispatch(
+          relinkPoolImage(imageId, {
+            filePath,
+            filename,
+            mime,
+            width,
+            height,
+            bitDepth,
+          }),
+        );
+      }
+      reloadPictures(changed.map((c) => c.imageId));
+    },
+    [dispatch, reloadPictures],
+  );
+
   // One export hook shared by the toolbar menu AND the native menu-bar Export
   // items, so both call the same code and both report via toasts.
   const figureExport = useFigureExport({
     figure,
-    images: bitmaps,
     pool: imagesByIdMemo,
     poolList: state.pool,
     rows: state.rows,
     cols: state.cols,
     gutterPx: state.gutterPx,
-    jpegQuality,
+    settings: exportSettings,
+    imageStatus,
+    stamps,
     pushToast,
+    onMissing: onOriginalsMissing,
+    onChanged: onOriginalsChanged,
   });
 
   // Compute the focused panel's rect once for the interaction layer.
@@ -862,19 +880,39 @@ export function DocumentView({
           : "empty-panel",
   };
 
+  // Calibrate and Crop show the picture itself. Without it they say why and
+  // leave nothing set, or their window would open by itself once it arrives.
+  const requirePicture = useCallback(
+    (imageId: string): boolean => {
+      if (bitmaps.has(imageId)) return true;
+      const item = imagesByIdMemo.get(imageId);
+      if (item === undefined) return false;
+      const status = imageStatus.get(imageId);
+      pushToast(
+        status === "unreadable" || status === "missing"
+          ? { kind: "error", message: `Can't read ${item.filename}.` }
+          : { kind: "info", message: `${item.filename} is still loading.` },
+      );
+      return false;
+    },
+    [bitmaps, imageStatus, imagesByIdMemo, pushToast],
+  );
+
   const onCalibrate = useCallback(() => {
     if (selectedImagePanel?.imageId === undefined) return;
+    if (!requirePicture(selectedImagePanel.imageId)) return;
     setCalibratingImageId(selectedImagePanel.imageId);
-  }, [selectedImagePanel]);
+  }, [selectedImagePanel, requirePicture]);
 
   // Scale tool clicked an uncalibrated panel: open the calibration modal for
   // its image and remember the panel so we can place the bar on success.
   const onRequestCalibration = useCallback(
     (imageId: string, panelId: string) => {
+      if (!requirePicture(imageId)) return;
       setPendingScalebarPanelId(panelId);
       setCalibratingImageId(imageId);
     },
-    [],
+    [requirePicture],
   );
 
   // Calibration succeeded — if it was triggered by the scale tool, place the
@@ -901,10 +939,18 @@ export function DocumentView({
     history.commit();
   }, [pendingScalebarPanelId, defaultScalebarStyle, dispatch, history]);
 
+  const openCrop = useCallback(
+    (panelId: string) => {
+      const panel = stateRef.current.panels.find((p) => p.id === panelId);
+      if (panel?.imageId === undefined || !requirePicture(panel.imageId))
+        return;
+      setCroppingPanelId(panelId);
+    },
+    [requirePicture],
+  );
   const onCrop = useCallback(() => {
-    if (selectedImagePanel?.imageId === undefined) return;
-    setCroppingPanelId(selectedImagePanel.id);
-  }, [selectedImagePanel]);
+    if (selectedImagePanel !== undefined) openCrop(selectedImagePanel.id);
+  }, [selectedImagePanel, openCrop]);
 
   // Save writes to the tab's own file; Save As (and an untitled tab) asks
   // main for a path. The tab keeps its path until a save succeeds (D12, D14).
@@ -917,7 +963,6 @@ export function DocumentView({
           heightPx: FIGURE_PX_H,
           background: CANVAS_BG,
         },
-        mosaicPath: projectPath ?? `${docName}.mosaic`,
         appVersion: APP_VERSION,
       });
       const r = await window.api.saveProject({
@@ -947,9 +992,9 @@ export function DocumentView({
   // New and Open never replace a document (design D13): the shell opens a
   // tab, or hands an untouched tab the project it picked.
   const applyLoaded = useCallback(
-    async (r: LoadedProject): Promise<void> => {
-      const outcome = await applyLoadedProject(r, dispatch);
-      setBitmaps(outcome.bitmaps);
+    (r: LoadedProject): void => {
+      const project = projectStateFrom(r);
+      dispatch(resetToState(project.state));
       setPanelInteraction(null);
       zoom.setView({ zoom: 1, mode: "fit" });
       setProjectPath(r.filePath);
@@ -957,12 +1002,14 @@ export function DocumentView({
       // The loaded project is the new clean baseline (RESET_TO_STATE lands next
       // render, so defer the clean-mark).
       markCleanNextRef.current = true;
-      if (outcome.decodeFailures.length > 0) {
+      if (project.changedSize.length > 0) {
         pushToast({
-          kind: "error",
-          message: `Some images failed to decode: ${outcome.decodeFailures
-            .map((f) => f.imageId)
-            .join(", ")}`,
+          kind: "info",
+          message: oneMessage(
+            project.changedSize.map(
+              (name) => `${changedOnDisk(name)}. ${CHECK_NEW_SIZE}`,
+            ),
+          ),
         });
       }
       pushToast({
@@ -982,10 +1029,10 @@ export function DocumentView({
     routeDocumentMenuEvent(ev, {
       onSave: onSaveProject,
       onSaveAs,
-      onExportPng: () => void figureExport.runPng(),
-      onExportJpeg: () => void figureExport.runJpeg(),
-      onExportTiff: () => void figureExport.runTiff(),
-      onExportPdf: () => void figureExport.runPdf(),
+      onExportPng: () => void figureExport.run("png"),
+      onExportJpeg: () => void figureExport.run("jpeg"),
+      onExportTiff: () => void figureExport.run("tiff"),
+      onExportPdf: () => void figureExport.run("pdf"),
       onUndo: history.undo,
       onRedo: history.redo,
       // ⌘+/⌘−/⌘0/⌘1 live ONLY on the View menu (single-bound; the menu
@@ -1013,7 +1060,7 @@ export function DocumentView({
   useEffect(() => {
     if (initialLoad === null || appliedLoadRef.current === initialLoad) return;
     appliedLoadRef.current = initialLoad;
-    void latest.current.applyLoaded(initialLoad);
+    latest.current.applyLoaded(initialLoad);
   }, [initialLoad]);
 
   // display:none drops the pane's scroll offset; put it back on return.
@@ -1027,6 +1074,27 @@ export function DocumentView({
 
   const calibratingBitmap =
     calibratingImageId !== null ? bitmaps.get(calibratingImageId) : undefined;
+  const calibratingItem =
+    calibratingImageId !== null
+      ? imagesByIdMemo.get(calibratingImageId)
+      : undefined;
+
+  const croppingImageId = state.panels.find(
+    (p) => p.id === croppingPanelId,
+  )?.imageId;
+  const croppingBitmap =
+    croppingImageId !== undefined ? bitmaps.get(croppingImageId) : undefined;
+
+  // Undo can take the picture from under an open window. The window closes for
+  // good: left set, its id would open it again once the picture is back.
+  useEffect(() => {
+    if (calibratingBitmap !== undefined) return;
+    setCalibratingImageId(null);
+    setPendingScalebarPanelId(null);
+  }, [calibratingImageId, calibratingBitmap]);
+  useEffect(() => {
+    if (croppingBitmap === undefined) setCroppingPanelId(null);
+  }, [croppingPanelId, croppingBitmap]);
 
   const barControls = (
     <>
@@ -1095,15 +1163,12 @@ export function DocumentView({
           barRight !== null &&
           createPortal(
             <ExportMenu
-              figure={figure}
-              exportScale={figureExport.exportScale}
+              options={figureExport.options}
               status={figureExport.status}
-              jpegQuality={jpegQuality}
-              onJpegQualityChange={setJpegQuality}
-              runPng={figureExport.runPng}
-              runJpeg={figureExport.runJpeg}
-              runTiff={figureExport.runTiff}
-              runPdf={figureExport.runPdf}
+              settings={exportSettings}
+              onSettingsChange={setExportSettings}
+              onExport={figureExport.run}
+              onCancel={figureExport.cancel}
             />,
             barRight,
           )}
@@ -1178,6 +1243,8 @@ export function DocumentView({
               pool={state.pool}
               bitmaps={bitmaps}
               placedIds={placedIds}
+              status={imageStatus}
+              progress={progress}
               onAddImagesClick={() => {
                 void onAddImagesClick();
               }}
@@ -1257,6 +1324,7 @@ export function DocumentView({
                   <EditorCanvas
                     figure={figure}
                     images={bitmaps}
+                    imageStatus={imageStatus}
                     pool={imagesByIdMemo}
                     editorScale={sourceScale}
                     theme={effectiveTheme}
@@ -1278,7 +1346,7 @@ export function DocumentView({
                     onPanelClick={onPanelSingleClick}
                     onPanelDoubleClick={onPanelDoubleClick}
                     onHoleClick={onHoleClick}
-                    onPanelCropBadgeClick={setCroppingPanelId}
+                    onPanelCropBadgeClick={openCrop}
                     onPanelBrowseClick={onPanelBrowseClick}
                     onTrackWeightChange={onTrackWeightChange}
                   />
@@ -1384,10 +1452,11 @@ export function DocumentView({
               onEditGlobalLetterStyle={() => setOpenStylePopover("letters")}
             />
           </div>
-          {calibratingImageId !== null && calibratingBitmap !== undefined && (
+          {calibratingItem !== undefined && calibratingBitmap !== undefined && (
             <CalibrationModal
               bitmap={calibratingBitmap}
-              imageId={calibratingImageId}
+              imageId={calibratingItem.id}
+              imageWidth={calibratingItem.width}
               onClose={() => {
                 setCalibratingImageId(null);
                 // Cancelled (or after success) — drop any pending scale-bar
@@ -1403,20 +1472,18 @@ export function DocumentView({
             const cp = state.panels.find((p) => p.id === croppingPanelId);
             if (
               cp === undefined ||
-              cp.imageId === undefined ||
-              cp.transform === undefined
+              cp.transform === undefined ||
+              croppingBitmap === undefined
             ) {
               return null;
             }
-            const bm = bitmaps.get(cp.imageId);
-            if (bm === undefined) return null;
             const rect = panelRectsByIdMemo.get(cp.id);
             const aspect =
               rect !== undefined && rect.h > 0 ? rect.w / rect.h : 1;
             return (
               <CropImageModal
                 panelId={cp.id}
-                bitmap={bm}
+                bitmap={croppingBitmap}
                 initialCrop={cp.transform.crop}
                 transform={cp.transform}
                 panelAspect={aspect}
@@ -1430,16 +1497,22 @@ export function DocumentView({
               missing={missingImages}
               onClose={() => setMissingImages([])}
               onRelinked={(resolutions, stillMissing) => {
-                setBitmaps((prev) => {
-                  const next = new Map(prev);
-                  for (const r of resolutions) next.set(r.imageId, r.bitmap);
-                  return next;
-                });
+                // A new path loads by itself once the pool has it, and asking
+                // here would still load the old one. Under the same path only
+                // the file came back, which the pool can't show.
+                const { pool } = stateRef.current;
+                const samePath = resolutions.filter((r) =>
+                  pool.some(
+                    (p) =>
+                      p.id === r.imageId && p.filePath === r.patch.filePath,
+                  ),
+                );
                 // Persist the new path/dims/mime into FigureState so the next save
                 // records the relinked location instead of the stale broken path.
                 for (const r of resolutions) {
                   dispatch(relinkPoolImage(r.imageId, r.patch));
                 }
+                reloadPictures(samePath.map((r) => r.imageId));
                 setMissingImages(stillMissing);
               }}
             />
@@ -1448,7 +1521,7 @@ export function DocumentView({
       </InteractionProvider>
     </DocumentActiveContext.Provider>
   );
-}
+});
 
 function ToolGroup({
   label,

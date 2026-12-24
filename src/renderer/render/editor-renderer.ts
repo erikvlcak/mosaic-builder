@@ -1,19 +1,19 @@
 import type { Figure } from "../model/types";
 import type { ImagePoolItem } from "../model/pool";
+import type { ImageLoadStatus } from "../image/working-copy-store";
 import { drawFigure } from "./draw-figure";
 
-// Browsers cap a single canvas's backing-store dimensions (~16384px in
-// Chromium; lower on some GPUs/Safari). Exceeding it makes the context
-// silently fail to paint — the "canvas crashes on upload" symptom, since a
-// high-res image drives editorScale (and thus model×editorScale×dpr) past the
-// cap. 8192 is safe across the browsers/GPUs we ship on and is still far more
-// resolution than the on-screen display box can show. Exports use their own
-// full-resolution OffscreenCanvas path and are unaffected by this editor cap.
-export const MAX_EDITOR_CANVAS_PX = 8192;
+// Memory sets this limit: at twice this size the canvas alone took about
+// 850 MB (design D8), and a high-res image drives editorScale (and thus
+// model×editorScale×dpr) that far. It is also well below the size at which
+// browsers silently stop painting a canvas (~16384px in Chromium). The accepted
+// cost is softer letters when zoomed far in.
+export const MAX_EDITOR_CANVAS_PX = 4096;
 
 export interface EditorRenderer {
   setFigure(figure: Figure): void;
   setImages(images: Map<string, ImageBitmap>): void;
+  setImageStatus(status: ReadonlyMap<string, ImageLoadStatus>): void;
   setPool(pool: Map<string, ImagePoolItem>): void;
   setEditorScale(scale: number): void;
   setTheme(theme: "light" | "dark"): void;
@@ -31,9 +31,9 @@ export function createEditorRenderer(
 ): EditorRenderer {
   let figure: Figure | null = null;
   let images: Map<string, ImageBitmap> = new Map();
-  // Pool items carry per-image calibration; without them, drawFigure's
-  // scale-bar pass treats every image as uncalibrated and silently skips
-  // the bar.
+  let imageStatus: ReadonlyMap<string, ImageLoadStatus> = new Map();
+  // Pool items carry each image's calibration and original dimensions;
+  // without them, no scale bar is drawn.
   let pool: Map<string, ImagePoolItem> = new Map();
   let editorScale = 1;
   // Chrome-only theme: selects the empty-panel placeholder palette. Figure
@@ -49,6 +49,22 @@ export function createEditorRenderer(
       rafHandle = null;
       paint();
     });
+  }
+
+  // While a batch loads, every picture that arrives brings new maps. Most are
+  // for images that sit in the tray, and those must not repaint a canvas of up
+  // to 4096 px.
+  function changesFigure<T>(
+    before: ReadonlyMap<string, T>,
+    after: ReadonlyMap<string, T>,
+  ): boolean {
+    return (
+      figure !== null &&
+      figure.panels.some(
+        (p) =>
+          p.kind === "image" && before.get(p.imageId) !== after.get(p.imageId),
+      )
+    );
   }
 
   function paint(): void {
@@ -68,9 +84,8 @@ export function createEditorRenderer(
     // composed into the single ctx transform so drawFigure still paints in
     // the 800x600 model coordinate system and never learns about zoom.
     //
-    // Clamp so neither axis exceeds MAX_EDITOR_CANVAS_PX — a high-res image
-    // can push model×editorScale×dpr past the browser's canvas-size limit,
-    // which silently blanks the whole editor. We scale `combined` down to the
+    // Clamp so neither axis exceeds MAX_EDITOR_CANVAS_PX, which a high-res
+    // image's model×editorScale×dpr can. We scale `combined` down to the
     // largest multiple that keeps both axes within the cap; the same clamped
     // value feeds the ctx transform below, so drawing stays consistent with
     // the backing store (just at a slightly lower editor resolution — still
@@ -85,8 +100,8 @@ export function createEditorRenderer(
     const targetH = Math.round(figure.canvas.heightPx * combined);
     if (canvas.width !== targetW) canvas.width = targetW;
     if (canvas.height !== targetH) canvas.height = targetH;
-    // CSS size is owned by the wrapper <div> (App.tsx), driven by the view
-    // zoom. The renderer no longer sets canvas.style.* — doing so would fight
+    // CSS size is owned by the wrapper <div> (DocumentView.tsx), driven by the
+    // view zoom. The renderer no longer sets canvas.style.* — doing so would fight
     // the zoom's CSS box.
     const ctx = canvas.getContext("2d");
     if (ctx === null) return;
@@ -101,6 +116,7 @@ export function createEditorRenderer(
     drawFigure(ctx, figure, images, pool, {
       editorHints: true,
       theme,
+      imageStatus,
     });
   }
 
@@ -110,8 +126,14 @@ export function createEditorRenderer(
       schedule();
     },
     setImages(next: Map<string, ImageBitmap>): void {
+      const visible = changesFigure(images, next);
       images = next;
-      schedule();
+      if (visible) schedule();
+    },
+    setImageStatus(next: ReadonlyMap<string, ImageLoadStatus>): void {
+      const visible = changesFigure(imageStatus, next);
+      imageStatus = next;
+      if (visible) schedule();
     },
     setPool(next: Map<string, ImagePoolItem>): void {
       pool = next;

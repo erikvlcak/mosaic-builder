@@ -1,7 +1,13 @@
 import type { Figure, HardCodedPanel } from "../model/types";
 import type { PanelTransform } from "../model/panels";
 import type { ImagePoolItem } from "../model/pool";
-import { computePanelRects, rotatedImageDims, type PanelRect } from "./coords";
+import type { ImageLoadStatus } from "../image/working-copy-store";
+import {
+  computePanelRects,
+  placedScale,
+  rotatedImageDims,
+  type PanelRect,
+} from "./coords";
 import { drawAnnotations } from "./draw-annotations";
 
 /**
@@ -59,12 +65,14 @@ export interface DrawCtx {
   setLineDash(segments: number[]): void;
 }
 
-const PLACEHOLDER_FILL = "#EEEEEE";
-const PLACEHOLDER_STROKE = "#CCCCCC";
+export const PLACEHOLDER_FILL = "#EEEEEE";
+export const PLACEHOLDER_STROKE = "#CCCCCC";
 const PLACEHOLDER_LABEL = "#666666";
 const PLACEHOLDER_CAPTION = "#9AA0A8";
 const DRAG_HINT_TEXT = "Drag an image here or click to browse";
 const DRAG_HINT_TEXT_SHORT = "Drag or click to add";
+const LOADING_TEXT = "Loading…";
+const UNREADABLE_TEXT = "Can't read this image";
 const CAPTION_MIN_W = 96;
 const CAPTION_MIN_H = 64;
 const CAPTION_FULL_MIN_W = 240;
@@ -80,23 +88,24 @@ const PLACEHOLDER_CAPTION_DARK = "#7B8494";
 /**
  * Editor-only rendering hints. These affordances (e.g. the "Drag an image
  * here" caption on empty panels) MUST NOT appear in exports — exports are
- * figure content only. The editor renderer passes these; export renderers
- * leave them off (the default), so the same `drawFigure` serves both.
+ * figure content only, from `exportLayout` and `drawFigureOverlay`, which take
+ * none.
  */
 export interface DrawFigureOpts {
   /** Render editor-only affordances such as empty-panel drag captions. */
   editorHints?: boolean;
   /** Editor CHROME theme. Selects the empty-panel placeholder palette only —
-   *  figure content (background, gutter, annotations) never reads this, so
-   *  exports (which never pass it) stay byte-identical across themes. */
+   *  figure content (background, gutter, annotations) never reads this. */
   theme?: "light" | "dark";
+  /** Why an image has no bitmap. Read only with `editorHints` on. */
+  imageStatus?: ReadonlyMap<string, ImageLoadStatus>;
 }
 
 /**
- * @param pool Optional pool-item map for annotation calibration lookup
- *   (Task 6 scale bars). Default empty so Task 5 (letters/text/box) callers
- *   don't need to plumb it through.
- * @param opts Editor-only rendering hints; omitted (all off) on the export path.
+ * @param pool Pool items by image id, for a scale bar's calibration and the
+ *   original's dimensions: without its item a bar is not drawn. Default empty
+ *   so callers that draw no scale bars don't need to plumb it through.
+ * @param opts Editor-only rendering hints, all off by default.
  */
 export function drawFigure(
   ctx: DrawCtx,
@@ -132,21 +141,49 @@ export function drawFigure(
       if (bitmap !== undefined) {
         drawPanelImage(ctx, bitmap, rect, panel.transform);
       } else {
-        drawPlaceholder(ctx, rect, "(missing)", false, opts.theme);
+        const notice = pictureNotice(panel.imageId, opts);
+        drawPlaceholder(
+          ctx,
+          rect,
+          notice === null ? "(missing)" : "",
+          notice,
+          opts.theme,
+        );
       }
     } else {
       // Empty panel: invite a drag whenever we're in the editor. Shown even
-      // with an empty pool so the very first run tells the user what to do
-      // (exports never pass editorHints, so it stays out of output).
-      const showCaption = opts.editorHints === true;
-      drawPlaceholder(ctx, rect, panel.label, showCaption, opts.theme);
+      // with an empty pool so the very first run tells the user what to do.
+      const caption = opts.editorHints === true ? captionFor(rect) : null;
+      drawPlaceholder(ctx, rect, panel.label, caption, opts.theme);
     }
   }
 
-  // 4. Annotation pass. Build the panel-id → rect AND panel-id → panel
-  //    indexes from the panels we just laid out so annotations can anchor
-  //    to their panel without re-walking the grid math or re-scanning
-  //    figure.panels per scale bar.
+  // 4. Annotation pass.
+  drawAnnotationLayer(ctx, figure, rects, pool);
+}
+
+/**
+ * What an export adds on top of its panels: the annotations. Everything else
+ * stays transparent. The panels are painted elsewhere, from `exportLayout`,
+ * because their order matters where they overlap.
+ */
+export function drawFigureOverlay(
+  ctx: DrawCtx,
+  figure: Figure,
+  pool: Map<string, ImagePoolItem>,
+): void {
+  drawAnnotationLayer(ctx, figure, computePanelRects(figure), pool);
+}
+
+function drawAnnotationLayer(
+  ctx: DrawCtx,
+  figure: Figure,
+  rects: readonly PanelRect[],
+  pool: Map<string, ImagePoolItem>,
+): void {
+  // Build the panel-id → rect AND panel-id → panel indexes from the panels
+  // already laid out so annotations can anchor to their panel without
+  // re-walking the grid math or re-scanning figure.panels per scale bar.
   const panelRectsById = new Map<string, PanelRect>();
   const panelsById = new Map<string, HardCodedPanel>();
   for (let i = 0; i < figure.panels.length; i++) {
@@ -161,7 +198,6 @@ export function drawFigure(
     panelRectsById,
     panelsById,
     imagesById: pool,
-    bitmaps: images,
   });
 }
 
@@ -192,20 +228,12 @@ function drawPanelImage(
   ctx.translate(rect.x + rect.w / 2, rect.y + rect.h / 2);
   ctx.translate(t.panX, t.panY);
 
-  if (t.fit === "stretch") {
-    // Anisotropic — ignore zoom. Rotation in Stretch produces a useful
-    // 90°/270° anisotropic effect, so we still apply it below.
-    const { w: rw, h: rh } = rotatedImageDims(cw, ch, t.rotation);
-    ctx.scale(rect.w / rw, rect.h / rh);
-  } else {
-    const { w: rw, h: rh } = rotatedImageDims(cw, ch, t.rotation);
-    const S =
-      t.fit === "cover"
-        ? Math.max(rect.w / rw, rect.h / rh)
-        : Math.min(rect.w / rw, rect.h / rh);
-    ctx.scale(S * t.zoom, S * t.zoom);
-  }
+  const { w: rw, h: rh } = rotatedImageDims(cw, ch, t.rotation);
+  const scale = placedScale(rect.w, rect.h, rw, rh, t);
+  ctx.scale(scale.sx, scale.sy);
 
+  // Rotation in Stretch produces a useful 90°/270° anisotropic effect, so it
+  // applies to every fit.
   if (t.rotation !== 0) {
     ctx.rotate((t.rotation * Math.PI) / 180);
   }
@@ -229,11 +257,24 @@ function captionFor(rect: PanelRect): string | null {
   return rect.w >= CAPTION_FULL_MIN_W ? DRAG_HINT_TEXT : DRAG_HINT_TEXT_SHORT;
 }
 
+/** `null` stands for "(missing)". */
+function pictureNotice(imageId: string, opts: DrawFigureOpts): string | null {
+  if (opts.editorHints !== true) return null;
+  switch (opts.imageStatus?.get(imageId)) {
+    case "loading":
+      return LOADING_TEXT;
+    case "unreadable":
+      return UNREADABLE_TEXT;
+    default:
+      return null;
+  }
+}
+
 function drawPlaceholder(
   ctx: DrawCtx,
   rect: PanelRect,
   label: string,
-  showCaption: boolean,
+  caption: string | null,
   theme: "light" | "dark" = "light",
 ): void {
   const dark = theme === "dark";
@@ -244,7 +285,6 @@ function drawPlaceholder(
 
   const cx = rect.x + rect.w / 2;
   const cy = rect.y + rect.h / 2;
-  const caption = showCaption ? captionFor(rect) : null;
   // `deriveFigure` gives every placeholder an EMPTY label — the visible A/B/C
   // comes from the letter-annotation layer, anchored top-left, not from here.
   // So in practice the caption is the only text drawn, and splitting the pair

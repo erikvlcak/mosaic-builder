@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { Thumbnail } from "../../src/renderer/components/Sidebar/Thumbnail";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
@@ -120,5 +120,88 @@ describe("Thumbnail placed-image dragging", () => {
       kind: "tray",
       imageId: "a",
     });
+  });
+});
+
+/**
+ * jsdom has no 2D context. This canvas remembers which bitmap it shows, and
+ * forgets it when it is cleared or resized, as a real one does.
+ */
+function fakeCanvas() {
+  const canvas: { shows: unknown } = { shows: null };
+  const clear = () => {
+    canvas.shows = null;
+  };
+  const context = {
+    fillStyle: "",
+    fillRect: clear,
+    clearRect: clear,
+    drawImage: (bitmap: unknown) => {
+      canvas.shows = bitmap;
+    },
+  };
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+    context as unknown as RenderingContext,
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "width", "set").mockImplementation(
+    clear,
+  );
+  return canvas;
+}
+
+describe("Thumbnail load status", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("shows the loading mark until the picture is there", () => {
+    const { rerender } = render(
+      <Thumbnail
+        item={img("a")}
+        bitmap={undefined}
+        placed={false}
+        status="loading"
+      />,
+    );
+    expect(screen.getByLabelText("Loading").textContent).toBe("◌");
+    expect(screen.getByText("10×10")).toBeDefined();
+
+    rerender(<Thumbnail item={img("a")} bitmap={undefined} placed={false} />);
+    expect(screen.queryByLabelText("Loading")).toBeNull();
+  });
+
+  it("says an unreadable image can't be read, in place of its size", () => {
+    render(
+      <Thumbnail
+        item={img("a")}
+        bitmap={undefined}
+        placed={false}
+        status="unreadable"
+      />,
+    );
+    expect(screen.getByText("Can't read this image")).toBeDefined();
+    expect(screen.queryByText("10×10")).toBeNull();
+    expect(screen.queryByLabelText("Loading")).toBeNull();
+  });
+
+  it("leaves a missing image as it is, with its size", () => {
+    render(
+      <Thumbnail item={img("a")} bitmap={undefined} placed status="missing" />,
+    );
+    expect(screen.getByText("10×10")).toBeDefined();
+    expect(screen.queryByText("Can't read this image")).toBeNull();
+    expect(screen.queryByLabelText("Loading")).toBeNull();
+  });
+
+  it("does not keep the old picture when its bitmap goes away", () => {
+    const canvas = fakeCanvas();
+    const bitmap: ImageBitmap = { width: 10, height: 10, close: vi.fn() };
+    const { rerender } = render(
+      <Thumbnail item={img("a")} bitmap={bitmap} placed={false} />,
+    );
+    expect(canvas.shows).toBe(bitmap);
+
+    rerender(<Thumbnail item={img("a")} bitmap={undefined} placed={false} />);
+    expect(canvas.shows).toBeNull();
   });
 });

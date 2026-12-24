@@ -1,8 +1,9 @@
 /**
  * Picker state for the Text tool: style values that
  * `AnnotationInteractionLayer` reads when the user clicks the canvas in
- * `text` tool mode. Lives in App-level React state — not in `FigureState` —
- * because it's session-only UI state (not undoable, not serialized).
+ * `text` tool mode. Lives in `DocumentView`'s React state — not in
+ * `FigureState` — because it's session-only UI state (not undoable, not
+ * serialized).
  *
  * Mirrors [[default-symbol-style]]. The literal defaults below are kept in
  * sync with the post-placement `TextAnnoForm` defaults; if they drift, the

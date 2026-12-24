@@ -3,10 +3,15 @@
  * Text tool's picker and the STYLE popovers. An option is labelled by its
  * first family.
  */
-export const FONT_OPTIONS: readonly string[] = [
+const FONTS: readonly string[] = [
   "Arial, Helvetica, sans-serif",
   "Helvetica, Arial, sans-serif",
   "Times New Roman, serif",
   "Georgia, serif",
   "Courier New, monospace",
 ];
+
+export const FONT_SELECT_OPTIONS = FONTS.map((font) => ({
+  value: font,
+  label: font.split(",")[0] ?? font,
+}));

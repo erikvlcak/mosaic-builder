@@ -6,8 +6,10 @@
  * COORDINATE NOTE: M6 calibrates against the RAW source image (no panel
  * transform applied). This is the simplest, most predictable mapping —
  * modal-canvas px → source-px is a straight proportional scale by
- * `imgW / modalCanvasW`. The `figureToSource` helper in coords.ts is
- * intended for a future "calibrate from panel view" mode (M7+).
+ * `imageWidth / modalCanvasW`. `imageWidth` is the ORIGINAL's width: `bitmap`
+ * may be a smaller copy, and calibration is per px of the original (design
+ * D7). The `figureToSource` helper in coords.ts is intended for a future
+ * "calibrate from panel view" mode (M7+).
  */
 
 import { useEffect, useId, useRef, useState } from "react";
@@ -19,6 +21,8 @@ import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 interface Props {
   bitmap: ImageBitmap;
   imageId: string;
+  /** Width of the original, in px. */
+  imageWidth: number;
   onClose: () => void;
   dispatch: Dispatch<FigureAction>;
   /**
@@ -41,6 +45,7 @@ interface ClickPt {
 export function CalibrationModal({
   bitmap,
   imageId,
+  imageWidth,
   onClose,
   dispatch,
   onCalibrated,
@@ -91,7 +96,7 @@ export function CalibrationModal({
       setError("Length must be a positive number.");
       return;
     }
-    const srcScale = bitmap.width / canvasW;
+    const srcScale = imageWidth / canvasW;
     const sx1 = pts[0]!.cx * srcScale;
     const sy1 = pts[0]!.cy * srcScale;
     const sx2 = pts[1]!.cx * srcScale;

@@ -8,12 +8,16 @@ export default defineConfig({
     react(),
     electron({
       main: {
-        entry: "src/main/index.ts",
+        entry: {
+          index: "src/main/index.ts",
+          "image-helper": "src/main/image-helper.ts",
+          "export-helper": "src/main/export-helper.ts",
+        },
         vite: {
           build: {
             outDir: "dist-electron/main",
             rollupOptions: {
-              external: ["electron"],
+              external: ["electron", "sharp"],
             },
           },
         },

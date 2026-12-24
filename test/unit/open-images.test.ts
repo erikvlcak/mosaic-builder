@@ -1,65 +1,146 @@
-import { describe, it, expect, vi } from "vitest";
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { truncate, writeFile } from "node:fs/promises";
+import sharp, { type Sharp } from "sharp";
+import type { ImageHeader } from "../../src/preload/api";
 import {
-  pickAndReadImages,
-  type ShowOpenDialog,
+  pickAndProbeImages,
+  type PickAndProbeInput,
 } from "../../src/main/open-images";
+import { probeImage } from "../../src/main/images/read-image";
+import { tiffBytes } from "../helpers/tiff-bytes";
+import { tempDir } from "../helpers/temp-dir";
 
-const PNG_SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+type Probe = PickAndProbeInput["probe"];
 
-describe("pickAndReadImages", () => {
+const HEADER: ImageHeader = { width: 3, height: 2, bitDepth: 8, pages: 1 };
+
+const at = tempDir("open");
+
+async function image(name: string, content: Sharp): Promise<void> {
+  // sharp's types name a generic Buffer that this @types/node lacks.
+  await writeFile(at(name), (await content.toBuffer()) as Buffer);
+}
+
+/** Has the length and takes no disk space. */
+async function sparse(name: string, bytes: number): Promise<void> {
+  await writeFile(at(name), "");
+  await truncate(at(name), bytes);
+}
+
+function flat(width: number, height: number): Sharp {
+  return sharp({
+    create: { width, height, channels: 3, background: "#336699" },
+  });
+}
+
+function pick(names: string[], probe: Probe) {
+  return pickAndProbeImages({
+    parentWindow: null,
+    showOpenDialog: () =>
+      Promise.resolve({ canceled: false, filePaths: names.map(at) }),
+    probe,
+  });
+}
+
+describe("pickAndProbeImages", () => {
   it("returns canceled when the dialog is canceled", async () => {
-    const showOpenDialog: ShowOpenDialog = vi
-      .fn()
-      .mockResolvedValue({ canceled: true, filePaths: [] });
-    const r = await pickAndReadImages({
+    const r = await pickAndProbeImages({
       parentWindow: null,
-      showOpenDialog,
+      showOpenDialog: () => Promise.resolve({ canceled: true, filePaths: [] }),
+      probe: probeImage,
     });
     expect(r).toEqual({ canceled: true });
   });
 
-  it("reads bytes for each picked file and tags with mime", async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), "mosaic-open-"));
-    const a = path.join(dir, "a.png");
-    const b = path.join(dir, "b.JPG");
-    await writeFile(a, PNG_SIG);
-    await writeFile(b, Buffer.from([0xff, 0xd8, 0xff]));
+  it("gives the headers of the usable files and a sentence for each other one, in order", async () => {
+    await image("a.png", flat(30, 20).png());
+    await sparse("cells.tif", 5_200_000_000);
+    await writeFile(
+      at("depth.tif"),
+      tiffBytes({
+        width: 2,
+        height: 2,
+        bitsPerSample: 32,
+        sampleFormat: 3,
+        pixels: new Uint8Array(16),
+      }),
+    );
+    await image(
+      "stack.tif",
+      sharp(Buffer.alloc(4 * 60 * 3), {
+        raw: { width: 4, height: 60, channels: 3, pageHeight: 3 },
+      }).tiff({ compression: "lzw" }),
+    );
+    await image("b.JPG", flat(8, 9).jpeg());
+    const probe = vi.fn<Probe>(probeImage);
 
-    const showOpenDialog: ShowOpenDialog = vi
-      .fn()
-      .mockResolvedValue({ canceled: false, filePaths: [a, b] });
-    const r = await pickAndReadImages({
-      parentWindow: null,
-      showOpenDialog,
+    const r = await pick(
+      ["a.png", "cells.tif", "depth.tif", "stack.tif", "gone.png", "b.JPG"],
+      probe,
+    );
+
+    expect(r).toMatchObject({
+      canceled: false,
+      files: [
+        {
+          filePath: at("a.png"),
+          mime: "image/png",
+          width: 30,
+          height: 20,
+          bitDepth: 8,
+          pages: 1,
+        },
+        { filePath: at("stack.tif"), mime: "image/tiff", pages: 20 },
+        { filePath: at("b.JPG"), mime: "image/jpeg", width: 8, height: 9 },
+      ],
+      refused: [
+        "cells.tif is 5.2 GB. Mosaic Builder can open files up to 4 GB.",
+        "depth.tif could not be opened: 32-bit images are not supported.",
+        "gone.png could not be opened: the file is missing.",
+      ],
     });
-    expect(r.canceled).toBe(false);
-    if (r.canceled) return;
-    expect(r.files).toHaveLength(2);
-    expect(r.files[0]?.filePath).toBe(a);
-    expect(r.files[0]?.mime).toBe("image/png");
-    expect(r.files[0]?.bytes.byteLength).toBe(PNG_SIG.byteLength);
-    expect(r.files[1]?.mime).toBe("image/jpeg");
+    // Refused by its size alone: nothing ever opens it.
+    expect(probe.mock.calls.map(([filePath]) => filePath)).not.toContain(
+      at("cells.tif"),
+    );
   });
 
-  it("skips files whose extension is not png/jpeg", async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), "mosaic-open-"));
-    const ok = path.join(dir, "ok.png");
-    const bad = path.join(dir, "bad.gif");
-    await writeFile(ok, PNG_SIG);
-    await writeFile(bad, Buffer.from([0]));
+  it.each([
+    [4_000_000_000, []],
+    [
+      4_000_000_001,
+      ["big.tif is 4.1 GB. Mosaic Builder can open files up to 4 GB."],
+    ],
+    [
+      5_000_000_000,
+      ["big.tif is 5.0 GB. Mosaic Builder can open files up to 4 GB."],
+    ],
+  ])("a file of %i bytes gives the refusals %j", async (bytes, refused) => {
+    await sparse("big.tif", bytes);
+    const r = await pick(["big.tif"], () => Promise.resolve(HEADER));
+    expect(r).toMatchObject({ refused });
+  });
 
-    const showOpenDialog: ShowOpenDialog = vi
-      .fn()
-      .mockResolvedValue({ canceled: false, filePaths: [ok, bad] });
-    const r = await pickAndReadImages({
-      parentWindow: null,
-      showOpenDialog,
+  it("skips a file that is no PNG, JPEG or TIFF without a word", async () => {
+    await writeFile(at("bad.gif"), "GIF89a");
+    const probe = vi.fn<Probe>(() => Promise.resolve(HEADER));
+    const r = await pick(["bad.gif"], probe);
+    expect(r).toEqual({ canceled: false, files: [], refused: [] });
+    expect(probe).not.toHaveBeenCalled();
+  });
+
+  it("asks for every header at once, so no working copy gets in between", async () => {
+    await image("a.png", flat(3, 2).png());
+    await image("c.png", flat(3, 2).png());
+    const waiting: (() => void)[] = [];
+    const probe: Probe = () =>
+      new Promise((resolve) => {
+        waiting.push(() => resolve(HEADER));
+        if (waiting.length === 2) for (const answer of waiting) answer();
+      });
+    const r = await pick(["a.png", "c.png"], probe);
+    expect(r).toMatchObject({
+      files: [{ filePath: at("a.png") }, { filePath: at("c.png") }],
     });
-    if (r.canceled) throw new Error("expected not canceled");
-    expect(r.files).toHaveLength(1);
-    expect(r.files[0]?.filePath).toBe(ok);
   });
 });

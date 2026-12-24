@@ -117,7 +117,6 @@ const EMPTY_DEPS: AnnotationDrawDeps = {
   panelRectsById: new Map(),
   panelsById: new Map(),
   imagesById: new Map(),
-  bitmaps: new Map(),
 };
 
 function figWithSymbol(annotations: Figure["annotations"]): Figure {

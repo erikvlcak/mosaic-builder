@@ -339,7 +339,6 @@ describe("TRANSIENT_ACTIONS categorization is exhaustive", () => {
       // Not routed through TRANSIENT_ACTIONS at all — handled specially in
       // combinedReducer, which clears history wholesale on project load.
       RESET_TO_STATE: "history",
-      RESET_FIGURE: "history",
       // Drag-driven: dispatched on every pointermove of a track-handle drag,
       // coalesced into one undo step by commit() on pointerup.
       SET_TRACK_WEIGHT: "transient",

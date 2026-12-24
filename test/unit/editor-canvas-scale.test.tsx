@@ -22,6 +22,7 @@ describe("EditorCanvas: editorScale plumbing", () => {
     vi.spyOn(rendererModule, "createEditorRenderer").mockReturnValue({
       setFigure: vi.fn(),
       setImages: vi.fn(),
+      setImageStatus: vi.fn(),
       setPool: vi.fn(),
       setEditorScale,
       setTheme: vi.fn(),
@@ -31,6 +32,7 @@ describe("EditorCanvas: editorScale plumbing", () => {
       <EditorCanvas
         figure={FIG}
         images={new Map()}
+        imageStatus={new Map()}
         pool={new Map()}
         editorScale={4}
         theme="light"
