@@ -120,7 +120,6 @@ import {
 } from "./interaction/useFrameGestures";
 import { resolveEscape } from "./interaction/resolve";
 import { ZoomControls } from "./components/Toolbar/ZoomControls";
-import { placedPoolImages } from "./model/canvas-dims";
 import { computeExportScale } from "./render/export-scale";
 import type { EffectiveTheme } from "./theme/theme";
 import { basename } from "./basename";
@@ -246,36 +245,40 @@ export const DocumentView = memo(function DocumentView({
   // relative to it (frame gestures hit-test against it).
   const wrapperRef = useRef<HTMLDivElement | null>(null);
 
+  const imagesByIdMemo = useMemo<Map<string, ImagePoolItem>>(() => {
+    const m = new Map<string, ImagePoolItem>();
+    for (const item of state.pool) m.set(item.id, item);
+    return m;
+  }, [state.pool]);
+
   // sourceScale drives BOTH the editor backing store and the zoom % mapping.
   // The model stays a fixed FIGURE_PX_W × FIGURE_PX_H — only the backing store
   // and the on-screen CSS box scale.
   //
   // Sized from PLACED images only — an image sitting in the tray must not
   // grow the canvas (the user reads that as it "expanding for no reason").
-  const sourceScale = useMemo(() => {
-    const placed = new Set(
-      state.panels
-        .map((p) => p.imageId)
-        .filter((x): x is string => x !== undefined),
-    );
-    return computeExportScale(
-      placedPoolImages(state.pool, placed),
-      {
-        rows: state.rows,
-        cols: state.cols,
-        gutterPx: state.gutterPx,
-        outerGutter: state.outerGutter,
-      },
-      { widthPx: FIGURE_PX_W, heightPx: FIGURE_PX_H },
-    );
-  }, [
-    state.pool,
-    state.panels,
-    state.rows,
-    state.cols,
-    state.gutterPx,
-    state.outerGutter,
-  ]);
+  const sourceScale = useMemo(
+    () =>
+      computeExportScale(
+        state.panels,
+        imagesByIdMemo,
+        {
+          rows: state.rows,
+          cols: state.cols,
+          gutterPx: state.gutterPx,
+          outerGutter: state.outerGutter,
+        },
+        { widthPx: FIGURE_PX_W, heightPx: FIGURE_PX_H },
+      ),
+    [
+      imagesByIdMemo,
+      state.panels,
+      state.rows,
+      state.cols,
+      state.gutterPx,
+      state.outerGutter,
+    ],
+  );
 
   const zoom = useCanvasZoom({
     scrollRef: scrollRef as React.RefObject<HTMLElement>,
@@ -737,12 +740,6 @@ export const DocumentView = memo(function DocumentView({
     }
     return map;
   }, [figure]);
-
-  const imagesByIdMemo = useMemo<Map<string, ImagePoolItem>>(() => {
-    const m = new Map<string, ImagePoolItem>();
-    for (const item of state.pool) m.set(item.id, item);
-    return m;
-  }, [state.pool]);
 
   const onOriginalsMissing = useCallback((images: readonly ImagePoolItem[]) => {
     setMissingImages(

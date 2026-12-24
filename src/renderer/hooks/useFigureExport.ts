@@ -108,13 +108,25 @@ export function useFigureExport({
         { widthPx, heightPx },
         placed,
         computeExportScale(
-          placed,
+          figure.panels.filter((p) => p.kind === "image"),
+          pool,
           { rows, cols, gutterPx, outerGutter },
           { widthPx, heightPx },
         ),
         settings,
       ),
-    [placed, rows, cols, gutterPx, outerGutter, widthPx, heightPx, settings],
+    [
+      figure.panels,
+      pool,
+      placed,
+      rows,
+      cols,
+      gutterPx,
+      outerGutter,
+      widthPx,
+      heightPx,
+      settings,
+    ],
   );
 
   const cancel = useCallback((): void => {
