@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  newScaleBar,
   newSymbol,
   newText,
 } from "../../src/renderer/components/Annotations/new-annotation";
@@ -8,6 +9,7 @@ import type {
   SymbolAnnotation,
   TextAnnotation,
 } from "../../src/renderer/model/annotations";
+import { initialDefaultScalebarStyle } from "../../src/renderer/model/default-scalebar-style";
 import { initialDefaultSymbolStyle } from "../../src/renderer/model/default-symbol-style";
 import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
 import {
@@ -33,6 +35,7 @@ import {
   setPanelTransform,
   setTrackWeightAction,
   swapPanels,
+  unmergePanelAction,
   type FigureAction,
 } from "../../src/renderer/model/figure-actions";
 import { deriveFigure } from "../../src/renderer/model/figure-derivations";
@@ -273,6 +276,42 @@ describe("labels follow their image", () => {
     expectOnTheirSpots(rotated);
     expectOnTheirSpots(run(rotated, resetToUniformGridAction()));
     expectOnTheirSpots(run(rotated, restorePanelAt(1, 1)));
+  });
+
+  it("through a merge and an unmerge", () => {
+    const { state } = placed();
+    const merged = run(
+      withLabels(state),
+      mergeCells([
+        { row: 0, col: 0 },
+        { row: 0, col: 1 },
+      ]),
+    );
+    expectOnTheirSpots(merged);
+    const host = merged.panels.find((p) => p.imageId === IMG.id)!;
+    expectOnTheirSpots(run(merged, unmergePanelAction(host.id)));
+    // Splits the merged panel, because it no longer fits.
+    expectOnTheirSpots(run(merged, resizeGrid(2, 1)));
+  });
+
+  it("and so does a scale bar that a merge keeps", () => {
+    const { state, panelId } = placed();
+    const calibrated: ImagePoolItem = {
+      ...IMG,
+      calibration: { pixelsPerUnit: 2, unit: "um", source: "manual" },
+    };
+    const bar = newScaleBar(panelId, "img", initialDefaultScalebarStyle());
+    const { imageId: _old, ...unbound } = bar;
+    const s = run(
+      { ...state, pool: [calibrated] },
+      addAnnotations([bar, { ...unbound, id: "from-an-old-file" }]),
+      mergeCells([
+        { row: 0, col: 0 },
+        { row: 1, col: 0 },
+      ]),
+    );
+    const host = s.panels.find((p) => p.imageId === IMG.id)!;
+    expect(s.annotations.map((a) => a.panelId)).toEqual([host.id, host.id]);
   });
 
   it("goes with an image that a merge takes out of the figure", () => {

@@ -563,7 +563,7 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       // Released imageIds simply stay in the pool unplaced — no pool mutation.
       const keptPanelIds = new Set(r.panels.map((p) => p.id));
       const letterOverrides = filterOverrides(s.letterOverrides, keptPanelIds);
-      const annotations = pruneDanglingAnnotations(s.annotations, keptPanelIds);
+      const annotations = keepOnPanels(s.annotations, s.panels, r.panels);
       // Resizing the grid invalidates per-track weights (length changes) and
       // any free-form rects (some panels may not exist in the new dims).
       // Easiest correct behavior: revert to a uniform layout.
@@ -622,7 +622,7 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
           letterOverrides = { ...letterOverrides, [merged.id]: tlOverride };
         }
       }
-      const annotations = pruneDanglingAnnotations(s.annotations, keptPanelIds);
+      const annotations = keepOnPanels(s.annotations, s.panels, nextPanels);
       // Merge mints a fresh panel id; any free-form rects keyed by old ids
       // would dangle. Reverting to uniform is simpler than rect surgery.
       return {
@@ -638,10 +638,7 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       const next = unmergePanel(s.panels, a.panelId);
       if (next === s.panels) return s;
       const letterOverrides = deleteOverride(s.letterOverrides, a.panelId);
-      // unmergePanel replaces the merged panel with fresh 1x1 cells, so any
-      // annotation bound to the old merged id now dangles.
-      const keptPanelIds = new Set(next.map((p) => p.id));
-      const annotations = pruneDanglingAnnotations(s.annotations, keptPanelIds);
+      const annotations = keepOnPanels(s.annotations, s.panels, next);
       // Same rationale as MERGE_CELLS: unmerged panels have fresh ids; revert
       // to uniform.
       return {
@@ -1010,10 +1007,7 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       // to this panel (text/symbol/box keyed by panelId, plus scale bars
       // — though scale bars require an image and so won't appear here).
       const letterOverrides = deleteOverride(s.letterOverrides, a.panelId);
-      const annotations = pruneDanglingAnnotations(
-        s.annotations,
-        new Set(panels.map((p) => p.id)),
-      );
+      const annotations = keepOnPanels(s.annotations, s.panels, panels);
       // Drop the deleted panel's rect entry from a free layout; uniform
       // layouts don't need touching.
       const layout: GridLayout =
@@ -1169,24 +1163,28 @@ function isHexColor(s: string): boolean {
  * is in `keepIds`. Always allocates a new object.
  */
 /**
- * Drop annotations anchored to a panel that no longer exists. Annotations with
- * no `panelId` (figure-global text/symbols) are always kept — only panel-bound
- * ones are checked against the live panel set. Returns the same array
- * reference when nothing is pruned, preserving the reducer's ===-on-no-op
- * contract. `deriveFigure` already hides danglers at render time; pruning here
- * keeps them out of the serialized .mosaic file, where they would otherwise
- * accumulate across every grid edit.
+ * The annotations once `before` has become `after`. A panel can get a new id
+ * and keep its image, as in a merge: what is anchored to it goes along. What
+ * was on any other panel that is gone goes with it, or it would pile up in the
+ * .mosaic file, unseen. Without a `panelId`, an annotation belongs to the
+ * figure and stays. Returns the same array when nothing changes.
  */
-function pruneDanglingAnnotations(
-  annotations: readonly Annotation[],
-  keepPanelIds: Set<string>,
+function keepOnPanels(
+  annotations: Annotation[],
+  before: readonly Panel[],
+  after: readonly Panel[],
 ): Annotation[] {
-  const kept = annotations.filter(
-    (an) => an.panelId === undefined || keepPanelIds.has(an.panelId),
-  );
-  return kept.length === annotations.length
-    ? (annotations as Annotation[])
-    : kept;
+  let changed = false;
+  const kept = annotations.flatMap((an): Annotation[] => {
+    if (an.panelId === undefined) return [an];
+    if (after.some((p) => p.id === an.panelId)) return [an];
+    changed = true;
+    const imageId = before.find((p) => p.id === an.panelId)?.imageId;
+    if (imageId === undefined) return [];
+    const heir = after.find((p) => p.imageId === imageId);
+    return heir === undefined ? [] : [{ ...an, panelId: heir.id }];
+  });
+  return changed ? kept : annotations;
 }
 
 function filterOverrides(
