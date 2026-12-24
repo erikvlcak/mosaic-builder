@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import {
   API_CHANNELS,
   APP_EVENTS,
-  type AppEvent,
+  SELECT_TAB_CHANNEL,
   type DiscardChoice,
   type ExportResult,
   type LoadProjectResult,
@@ -11,6 +11,7 @@ import {
   type OpenImagesResult,
   type SaveProjectInput,
   type SaveProjectResult,
+  type TabSummary,
 } from "./api";
 
 const api: MosaicApi = {
@@ -56,20 +57,33 @@ const api: MosaicApi = {
       ipcRenderer.off("menu:event", listener);
     };
   },
-  confirmDiscard: () =>
-    ipcRenderer.invoke(API_CHANNELS.confirmDiscard) as Promise<DiscardChoice>,
-  setDirty: (dirty: boolean) => {
-    ipcRenderer.send(API_CHANNELS.setDirty, dirty);
+  confirmDiscard: (docName: string) =>
+    ipcRenderer.invoke(
+      API_CHANNELS.confirmDiscard,
+      docName,
+    ) as Promise<DiscardChoice>,
+  syncTabs: (tabs: TabSummary[], activeId: string) => {
+    ipcRenderer.send(API_CHANNELS.syncTabs, tabs, activeId);
   },
   requestClose: () => {
     ipcRenderer.send(API_CHANNELS.requestClose);
   },
   onAppEvent(handler) {
-    const listener = (_e: Electron.IpcRendererEvent, ev: AppEvent): void =>
-      handler(ev);
+    // Main sends `beforeClose` with no payload: the channel IS the event.
+    // Forwarding the (undefined) payload is what kept Save in the close
+    // prompt from ever saving (design D14).
+    const listener = (): void => handler(APP_EVENTS.beforeClose);
     ipcRenderer.on(APP_EVENTS.beforeClose, listener);
     return () => {
       ipcRenderer.off(APP_EVENTS.beforeClose, listener);
+    };
+  },
+  onSelectTab(handler) {
+    const listener = (_e: Electron.IpcRendererEvent, tabId: string): void =>
+      handler(tabId);
+    ipcRenderer.on(SELECT_TAB_CHANNEL, listener);
+    return () => {
+      ipcRenderer.off(SELECT_TAB_CHANNEL, listener);
     };
   },
 };

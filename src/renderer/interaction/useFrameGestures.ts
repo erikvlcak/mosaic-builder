@@ -71,10 +71,13 @@ export function useFrameGestures(args: {
   onCommit: () => void;
   /** Exit frame mode (the panel stays selected). */
   onExit: () => void;
+  /** False while the document is a background tab (design D15): no
+   *  listeners, and a pending burst is sealed as if framing ended. */
+  enabled?: boolean;
 }): FrameGestures {
   const s = useRef(args);
   s.current = args;
-  const active = args.target !== null;
+  const active = args.target !== null && args.enabled !== false;
 
   const commitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scheduleCommit = useCallback((): void => {

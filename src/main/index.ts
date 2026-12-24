@@ -2,7 +2,12 @@ import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import path from "node:path";
 import { resolveWindowConfig } from "./window";
 import { installMenu } from "./menu";
-import { API_CHANNELS, APP_EVENTS, type DiscardChoice } from "../preload/api";
+import {
+  API_CHANNELS,
+  APP_EVENTS,
+  type DiscardChoice,
+  type TabSummary,
+} from "../preload/api";
 import {
   pickJpegSavePath,
   pickMosaicOpenPath,
@@ -15,7 +20,7 @@ import {
 } from "./dialogs";
 import { writeBytesToPath, writePngFile } from "./fs-write";
 import { pickAndReadImages } from "./open-images";
-import { saveProjectToPath, loadProjectFromPath } from "./project-io";
+import { saveProject, loadProjectFromPath } from "./project-io";
 import type { SaveProjectInput } from "../preload/api";
 
 // `vite-plugin-electron` sets this on process.env at dev-server start.
@@ -26,13 +31,17 @@ const DEV_URL =
 
 let mainWindow: BrowserWindow | null = null;
 
-// Latest dirty state pushed by the renderer (api.setDirty). Read by the
-// window `close` handler to decide whether to prompt.
-let rendererDirty = false;
-// Set true once the user has cleared the unsaved-changes gate for the current
-// close attempt (chose Don't Save, or Save completed via requestClose), so the
-// next `close` proceeds without re-prompting.
+// The open tabs each window last pushed (api.syncTabs), keyed by window id.
+// The window `close` handler holds the close while any of them is dirty.
+const tabsByWindow = new Map<number, TabSummary[]>();
+// Set true once the renderer has resolved every unsaved tab (requestClose),
+// so the next `close` proceeds without asking again.
 let allowClose = false;
+// Set by `before-quit`. A close held for unsaved tabs cancels the quit, so
+// the close handler moves it to `quitAfterClose`, and requestClose resumes
+// the quit instead of only closing the window (B14).
+let quitting = false;
+let quitAfterClose = false;
 
 /**
  * Native three-choice unsaved-changes prompt. Returns the user's decision.
@@ -41,6 +50,7 @@ let allowClose = false;
  */
 async function promptUnsavedChanges(
   parent: BrowserWindow,
+  docName: string,
 ): Promise<DiscardChoice> {
   const { response } = await dialog.showMessageBox(parent, {
     type: "warning",
@@ -48,7 +58,7 @@ async function promptUnsavedChanges(
     defaultId: 0,
     cancelId: 2,
     title: "Unsaved changes",
-    message: "This figure has unsaved changes.",
+    message: `"${docName}" has unsaved changes.`,
     detail: "Do you want to save them before continuing?",
     noLink: true,
   });
@@ -72,6 +82,7 @@ function createWindow(): void {
   });
 
   installMenu(mainWindow);
+  const windowId = mainWindow.id;
 
   mainWindow.once("ready-to-show", () => {
     mainWindow?.show();
@@ -86,27 +97,27 @@ function createWindow(): void {
   }
 
   mainWindow.on("close", (event) => {
-    if (allowClose || !rendererDirty || mainWindow === null) return;
-    // Hold the window open and ask what to do with the unsaved changes.
+    const anyDirty = (tabsByWindow.get(windowId) ?? []).some((t) => t.dirty);
+    if (allowClose || !anyDirty || mainWindow === null) return;
+    // Hold the window open; the renderer asks about each unsaved tab in turn
+    // and calls requestClose() once all are saved or discarded.
     event.preventDefault();
-    const win = mainWindow;
-    void promptUnsavedChanges(win).then((choice) => {
-      if (choice === "cancel") return;
-      if (choice === "discard") {
-        allowClose = true;
-        win.destroy();
-        return;
-      }
-      // "save": ask the renderer to save; it calls requestClose() on success,
-      // which re-issues close with allowClose set.
-      win.webContents.send(APP_EVENTS.beforeClose);
-    });
+    quitAfterClose = quitting;
+    quitting = false;
+    mainWindow.webContents.send(APP_EVENTS.beforeClose);
+  });
+
+  // A dead renderer can't answer `beforeClose`; drop its tabs so the window
+  // can still close (and the app quit) without asking.
+  mainWindow.webContents.on("render-process-gone", () => {
+    tabsByWindow.delete(windowId);
   });
 
   mainWindow.on("closed", () => {
     mainWindow = null;
-    rendererDirty = false;
+    tabsByWindow.delete(windowId);
     allowClose = false;
+    quitAfterClose = false;
   });
 }
 
@@ -191,47 +202,39 @@ function registerIpc(): void {
     });
   });
 
+  ipcMain.handle(API_CHANNELS.projectSave, (event, input: SaveProjectInput) => {
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    return saveProject(input, (defaultName) =>
+      pickMosaicSavePath({ parentWindow: senderWindow, defaultName }),
+    );
+  });
+
   ipcMain.handle(
-    API_CHANNELS.projectSave,
-    async (event, input: SaveProjectInput) => {
+    API_CHANNELS.confirmDiscard,
+    async (event, docName: string) => {
       const senderWindow = BrowserWindow.fromWebContents(event.sender);
-      const picked = await pickMosaicSavePath({
-        parentWindow: senderWindow,
-        defaultName: input.defaultName,
-      });
-      if (picked.canceled || picked.filePath === undefined) {
-        return { ok: false, reason: "canceled" } as const;
-      }
-      try {
-        await saveProjectToPath(picked.filePath, input.file);
-        return { ok: true, filePath: picked.filePath } as const;
-      } catch (e) {
-        return {
-          ok: false,
-          reason: "write-failed",
-          message: e instanceof Error ? e.message : String(e),
-        } as const;
-      }
+      if (senderWindow === null) return "discard" as DiscardChoice;
+      return promptUnsavedChanges(senderWindow, docName);
     },
   );
 
-  ipcMain.handle(API_CHANNELS.confirmDiscard, async (event) => {
-    const senderWindow = BrowserWindow.fromWebContents(event.sender);
-    if (senderWindow === null) return "discard" as DiscardChoice;
-    return promptUnsavedChanges(senderWindow);
-  });
-
-  ipcMain.on(API_CHANNELS.setDirty, (_event, dirty: boolean) => {
-    rendererDirty = dirty;
-  });
+  ipcMain.on(
+    API_CHANNELS.syncTabs,
+    (event, tabs: TabSummary[], activeId: string) => {
+      const senderWindow = BrowserWindow.fromWebContents(event.sender);
+      if (senderWindow === null) return;
+      tabsByWindow.set(senderWindow.id, tabs);
+      installMenu(senderWindow, tabs, activeId);
+    },
+  );
 
   ipcMain.on(API_CHANNELS.requestClose, (event) => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
     if (senderWindow === null) return;
-    // Reached only after a save triggered by the close prompt; bypass the
-    // guard so the now-clean window actually closes.
+    // Every unsaved tab was saved or discarded; bypass the guard.
     allowClose = true;
-    senderWindow.close();
+    if (quitAfterClose) app.quit();
+    else senderWindow.close();
   });
 
   ipcMain.handle(API_CHANNELS.projectLoad, async (event) => {
@@ -277,6 +280,10 @@ app
     dialog.showErrorBox("Mosaic Builder failed to start", message);
     app.quit();
   });
+
+app.on("before-quit", () => {
+  quitting = true;
+});
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

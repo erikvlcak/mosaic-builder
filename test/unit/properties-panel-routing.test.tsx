@@ -31,19 +31,44 @@ const POOLED_STATE = {
 };
 
 describe("PropertiesPanel routes by selection", () => {
-  it("renders the global form when nothing is selected and the pool is non-empty", () => {
+  it("shows the overview and the STYLE pointer, with no style form, when nothing is selected and the tray has images (B8)", () => {
+    const state = {
+      ...POOLED_STATE,
+      annotations: [
+        {
+          id: "t1",
+          kind: "text" as const,
+          x: 0,
+          y: 0,
+          text: "hi",
+          font: "Arial",
+          sizePt: 12,
+          bold: false,
+          italic: false,
+          color: "#000000",
+          z: 1,
+        },
+      ],
+    };
     render(
       <PropertiesPanel
-        state={POOLED_STATE}
+        state={state}
         focusedPanel={undefined}
         selectedAnno={undefined}
+        selectedAnnotationIds={new Set<string>()}
+        onSelectionChange={vi.fn()}
         dispatch={vi.fn()}
         commit={{ markDirty: vi.fn(), flush: vi.fn() }}
         onCalibrate={() => {}}
         onCrop={() => {}}
       />,
     );
-    expect(screen.getByText(/Subpanel letters/)).toBeTruthy();
+    expect(screen.getByTestId("annotation-overview")).toBeTruthy();
+    expect(screen.getByTestId("style-pointer").textContent).toBe(
+      "Letter and scale-bar style: STYLE ▸ Letters / Scale bar",
+    );
+    expect(screen.queryByText(/Subpanel letters/)).toBeNull();
+    expect(screen.queryByLabelText("Size (pt)")).toBeNull();
   });
 
   it("shows the getting-started card on a fresh figure (empty pool + no annotations)", () => {
@@ -59,8 +84,7 @@ describe("PropertiesPanel routes by selection", () => {
       />,
     );
     expect(screen.getByTestId("getting-started")).toBeTruthy();
-    // No style inputs on a fresh figure.
-    expect(screen.queryByText(/Subpanel letters/)).toBeNull();
+    expect(screen.queryByTestId("style-pointer")).toBeNull();
   });
 
   it("the getting-started 'Add images…' button calls onAddImages", () => {
@@ -81,7 +105,7 @@ describe("PropertiesPanel routes by selection", () => {
     expect(onAddImages).toHaveBeenCalled();
   });
 
-  it("titles the no-selection style state 'Figure defaults'", () => {
+  it("titles the no-selection state 'Overview', not 'Figure defaults' (B8)", () => {
     render(
       <PropertiesPanel
         state={POOLED_STATE}
@@ -93,7 +117,8 @@ describe("PropertiesPanel routes by selection", () => {
         onCrop={() => {}}
       />,
     );
-    expect(screen.getByText("Figure defaults")).toBeTruthy();
+    expect(screen.getByText("Overview")).toBeTruthy();
+    expect(screen.queryByText("Figure defaults")).toBeNull();
   });
 
   it("renders TextAnnoForm when a text annotation is selected", () => {
@@ -251,5 +276,44 @@ describe("PropertiesPanel routes by selection", () => {
     ).toBeTruthy();
     // Title says "Letter" — confirms routing.
     expect(screen.getByText(/^Letter$/)).toBeTruthy();
+  });
+
+  it("the Letter form's 'Edit global letter style…' calls the opener (B9)", () => {
+    const state = initialFigureState();
+    const onEditGlobalLetterStyle = vi.fn();
+    render(
+      <PropertiesPanel
+        state={state}
+        focusedPanel={undefined}
+        selectedLetterPanelId={state.panels[0]!.id}
+        selectedAnno={undefined}
+        dispatch={vi.fn()}
+        commit={{ markDirty: vi.fn(), flush: vi.fn() }}
+        onCalibrate={() => {}}
+        onCrop={() => {}}
+        onEditGlobalLetterStyle={onEditGlobalLetterStyle}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit global letter style…" }),
+    );
+    expect(onEditGlobalLetterStyle).toHaveBeenCalledTimes(1);
+  });
+
+  it("a stale letter selection falls back to the nothing-selected body (B8)", () => {
+    render(
+      <PropertiesPanel
+        state={POOLED_STATE}
+        focusedPanel={undefined}
+        selectedLetterPanelId="deleted-panel"
+        selectedAnno={undefined}
+        dispatch={vi.fn()}
+        commit={{ markDirty: vi.fn(), flush: vi.fn() }}
+        onCalibrate={() => {}}
+        onCrop={() => {}}
+      />,
+    );
+    expect(screen.getByText("Overview")).toBeTruthy();
+    expect(screen.getByTestId("style-pointer")).toBeTruthy();
   });
 });

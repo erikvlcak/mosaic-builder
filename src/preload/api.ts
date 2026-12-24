@@ -15,7 +15,7 @@ export const API_CHANNELS = {
   projectSave: "mosaic:project-save",
   projectLoad: "mosaic:project-load",
   confirmDiscard: "mosaic:confirm-discard",
-  setDirty: "mosaic:set-dirty",
+  syncTabs: "mosaic:sync-tabs",
   requestClose: "mosaic:request-close",
 } as const;
 
@@ -40,15 +40,32 @@ export const MENU_EVENTS = {
   zoomOut: "menu:zoom-out",
   zoomFit: "menu:zoom-fit",
   zoomActual: "menu:zoom-actual",
+  closeTab: "menu:close-tab",
+  nextTab: "menu:next-tab",
+  prevTab: "menu:prev-tab",
 } as const;
 
 export type MenuEvent = (typeof MENU_EVENTS)[keyof typeof MENU_EVENTS];
 
+/** Window ▸ <tab name>: carries the tab id, so it isn't a `MenuEvent`. */
+export const SELECT_TAB_CHANNEL = "menu:select-tab";
+
+/**
+ * What main knows about each open tab: enough to build the Window menu and
+ * to tell whether closing the window would lose work (design D14, D17).
+ */
+export interface TabSummary {
+  id: string;
+  title: string;
+  dirty: boolean;
+}
+
 /**
  * Main→renderer push events not tied to a menu item. `beforeClose` fires when
- * the user tries to close the window with unsaved changes and chose "Save" in
- * the native dialog: the renderer saves, then calls `requestClose()` to let
- * the (now-clean) window close.
+ * the window is closing (or the app quitting) while a tab has unsaved
+ * changes: the renderer asks about each such tab in turn and calls
+ * `requestClose()` once all are saved or discarded. Cancel sends nothing, and
+ * the window stays open.
  */
 export const APP_EVENTS = {
   beforeClose: "app:before-close",
@@ -93,6 +110,11 @@ export interface SaveProjectInput {
   file: MosaicFile;
   /** Suggested filename for the save dialog (e.g. "untitled.mosaic"). */
   defaultName: string;
+  /**
+   * The tab's own file (Save on a saved tab): main writes straight to it and
+   * shows no dialog. Omitted for an untitled tab and for Save As (design D14).
+   */
+  filePath?: string;
 }
 
 export type SaveProjectResult =
@@ -137,12 +159,14 @@ export interface MosaicApi {
   saveProject(input: SaveProjectInput): Promise<SaveProjectResult>;
   loadProject(): Promise<LoadProjectResult>;
   onMenuEvent(handler: (event: MenuEvent) => void): () => void;
-  /** Native "you have unsaved changes" prompt for New/Open when dirty. */
-  confirmDiscard(): Promise<DiscardChoice>;
-  /** Push the renderer's dirty state to main so it can guard window close. */
-  setDirty(dirty: boolean): void;
-  /** Ask main to close the window (used after a save triggered by close). */
+  /** Native Save / Don't Save / Cancel prompt naming the document. */
+  confirmDiscard(docName: string): Promise<DiscardChoice>;
+  /** Push the open tabs to main for the Window menu and the close guard. */
+  syncTabs(tabs: TabSummary[], activeId: string): void;
+  /** Ask main to close the window once every unsaved tab is resolved. */
   requestClose(): void;
   /** Subscribe to main→renderer app events (e.g. save-then-close). */
   onAppEvent(handler: (event: AppEvent) => void): () => void;
+  /** Subscribe to Window ▸ <tab name>. */
+  onSelectTab(handler: (tabId: string) => void): () => void;
 }

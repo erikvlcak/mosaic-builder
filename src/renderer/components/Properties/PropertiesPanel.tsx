@@ -10,7 +10,6 @@ import type { DefaultTextStyle } from "../../model/default-text-style";
 import type { DefaultScalebarStyle } from "../../model/default-scalebar-style";
 import { labelForPattern } from "../../render/letters";
 import type { Tool } from "../Toolbar/AnnotationToolbar";
-import { CanvasAndGlobalStyleForm } from "./CanvasAndGlobalStyleForm";
 import { AnnotationOverview } from "./AnnotationOverview";
 import { AnnotationPropertiesForm } from "./AnnotationPropertiesForm";
 import { LetterAnnoForm } from "./LetterAnnoForm";
@@ -62,6 +61,8 @@ interface Props {
   onCrop: () => void;
   /** Opens the image-import dialog from the first-run getting-started card. */
   onAddImages?: () => void;
+  /** Opens STYLE ▸ Letters from the Letter form's link. */
+  onEditGlobalLetterStyle?: () => void;
 }
 
 const ANNO_TITLES: Record<Annotation["kind"], string> = {
@@ -91,10 +92,53 @@ export function PropertiesPanel({
   onCalibrate,
   onCrop,
   onAddImages,
+  onEditGlobalLetterStyle,
 }: Props): JSX.Element {
   let title: string;
   let subtitle: string | null = null;
   let body: JSX.Element;
+
+  // Nothing (usable) selected. Figure-wide style lives in the ribbon's STYLE
+  // group, so this state only points there (design D9).
+  function noSelection(): { title: string; body: JSX.Element } {
+    if (state.pool.length === 0 && state.annotations.length === 0) {
+      // First run: the pool is empty and nothing has been placed. Show a
+      // short getting-started card with an obvious next action.
+      return {
+        title: "Get started",
+        body: <GettingStarted onAddImages={onAddImages} />,
+      };
+    }
+    // The overview needs the selection-set props; tests that don't pass
+    // them get the pointer line alone.
+    const overview =
+      selectedAnnotationIds !== undefined && onSelectionChange !== undefined ? (
+        <AnnotationOverview
+          annotations={state.annotations}
+          selectedAnnotationIds={selectedAnnotationIds}
+          onSelectionChange={onSelectionChange}
+        />
+      ) : null;
+    return {
+      title: "Overview",
+      body: (
+        <>
+          {overview}
+          <p
+            data-testid="style-pointer"
+            style={{
+              margin: 0,
+              fontSize: 12,
+              color: "var(--c-text-muted)",
+              lineHeight: 1.4,
+            }}
+          >
+            Letter and scale-bar style: STYLE ▸ Letters / Scale bar
+          </p>
+        </>
+      ),
+    };
+  }
 
   // Multi-select takes precedence over single-select: if the parent passed
   // an array of length > 1, route to MultiAnnoForm. The parent is also
@@ -117,19 +161,10 @@ export function PropertiesPanel({
     // so the form can show it as a placeholder.
     const panel = state.panels.find((p) => p.id === selectedLetterPanelId);
     if (panel === undefined) {
-      // Stale selection (e.g. panel was deleted). Fall through to the
-      // empty/global-state body so the panel doesn't render in a broken
-      // state. The parent should be clearing the selection on its side too.
-      title = "Figure defaults";
-      subtitle = "Applies to letters and scale bars";
-      body = (
-        <CanvasAndGlobalStyleForm
-          state={state}
-          globalStyle={state.globalStyle}
-          dispatch={dispatch}
-          commit={commit}
-        />
-      );
+      // Stale selection (e.g. panel was deleted). Show the nothing-selected
+      // body so the panel doesn't render in a broken state. The parent
+      // should be clearing the selection on its side too.
+      ({ title, body } = noSelection());
     } else {
       const derivedText = labelForPattern(
         panel.row,
@@ -148,6 +183,9 @@ export function PropertiesPanel({
           globalLetters={state.globalStyle.letters}
           dispatch={dispatch}
           commit={commit}
+          {...(onEditGlobalLetterStyle !== undefined
+            ? { onEditGlobalLetterStyle }
+            : {})}
         />
       );
     }
@@ -252,7 +290,7 @@ export function PropertiesPanel({
     // Scalebar tool active with no selection: show the picker so the user
     // configures length/unit/corner BEFORE clicking the canvas. The bar's
     // visual style (color, height, label font) lives on globalStyle.scalebar
-    // and is edited via the global-style form, so it is not duplicated here.
+    // and is edited in STYLE ▸ Scale bar, so it is not duplicated here.
     title = "Scale bar";
     subtitle = "Set length — click a calibrated panel";
     // Calibration status: how many placed images can take a scale bar today.
@@ -272,39 +310,8 @@ export function PropertiesPanel({
         placedCount={placedCount}
       />
     );
-  } else if (state.pool.length === 0 && state.annotations.length === 0) {
-    // First run: the pool is empty and nothing has been placed. Show a short
-    // getting-started card instead of ~15 style inputs the user can't act on
-    // yet. Style forms return as soon as an image exists.
-    title = "Get started";
-    subtitle = null;
-    body = <GettingStarted onAddImages={onAddImages} />;
   } else {
-    title = "Figure defaults";
-    subtitle = "Applies to letters and scale bars";
-    // Render the annotation overview only when the selection-set props are
-    // wired through. PropertiesPanel is also used in tests that don't pass
-    // these — falling back to the global-style-only body keeps those tests
-    // unchanged.
-    const overview =
-      selectedAnnotationIds !== undefined && onSelectionChange !== undefined ? (
-        <AnnotationOverview
-          annotations={state.annotations}
-          selectedAnnotationIds={selectedAnnotationIds}
-          onSelectionChange={onSelectionChange}
-        />
-      ) : null;
-    body = (
-      <>
-        {overview}
-        <CanvasAndGlobalStyleForm
-          state={state}
-          globalStyle={state.globalStyle}
-          dispatch={dispatch}
-          commit={commit}
-        />
-      </>
-    );
+    ({ title, body } = noSelection());
   }
 
   return (

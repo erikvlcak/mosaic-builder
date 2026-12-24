@@ -1,0 +1,305 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  LoadProjectResult,
+  MenuEvent,
+  MosaicApi,
+} from "../../preload/api";
+import type { Toast } from "../hooks/useToasts";
+import {
+  activeAfterClose,
+  neighbourTabId,
+  nextUntitledN,
+  resolveOpenTarget,
+  tabTitle,
+  type TabInfo,
+} from "./tab-model";
+
+export type LoadedProject = Extract<LoadProjectResult, { ok: true }>;
+
+/** A tab as the shell creates it; the rest comes from its document. */
+export interface TabEntry {
+  id: string;
+  untitledN: number;
+  /** A project to load once the document mounts (Open into a new tab). */
+  initialLoad: LoadedProject | null;
+}
+
+/** What a document reports up whenever it changes. */
+export interface DocumentMeta {
+  path: string | null;
+  dirty: boolean;
+  untouched: boolean;
+}
+
+/** What the shell may ask of a mounted document. */
+export interface DocumentHandle {
+  /** Document-level menu events (save, export, undo, zoom, …). */
+  handleMenuEvent: (ev: MenuEvent) => void;
+  /** Resolves false when the save was cancelled or failed. */
+  save: () => Promise<boolean>;
+  applyLoaded: (r: LoadedProject) => Promise<void>;
+}
+
+export interface UseTabsDeps {
+  api: Pick<
+    MosaicApi,
+    "confirmDiscard" | "loadProject" | "syncTabs" | "requestClose"
+  >;
+  pushToast: (t: Omit<Toast, "id">) => void;
+  newId?: () => string;
+}
+
+export interface Tabs {
+  infos: readonly TabInfo[];
+  entries: readonly TabEntry[];
+  activeId: string;
+  activeTitle: string;
+  register: (id: string, handle: DocumentHandle | null) => void;
+  reportMeta: (id: string, meta: DocumentMeta) => void;
+  activeHandle: () => DocumentHandle | undefined;
+  newTab: () => void;
+  select: (id: string) => void;
+  cycle: (dir: 1 | -1) => void;
+  /** Resolves false when the user cancelled or the save failed. */
+  closeTab: (id: string) => Promise<boolean>;
+  open: () => Promise<void>;
+  /** The window-close sequence: ask about each unsaved tab in turn. */
+  closeWindow: () => Promise<void>;
+}
+
+interface TabsState {
+  entries: TabEntry[];
+  activeId: string;
+}
+
+function freshMeta(entry: TabEntry): DocumentMeta {
+  return {
+    path: entry.initialLoad?.filePath ?? null,
+    dirty: false,
+    untouched: entry.initialLoad === null,
+  };
+}
+
+function toInfos(
+  entries: readonly TabEntry[],
+  metas: ReadonlyMap<string, DocumentMeta>,
+): TabInfo[] {
+  return entries.map((e) => ({
+    id: e.id,
+    untitledN: e.untitledN,
+    ...(metas.get(e.id) ?? freshMeta(e)),
+  }));
+}
+
+/**
+ * The shell's tab list and every tab-level command (design D12–D14, D17).
+ * Documents register a handle and report their meta; the hook never reaches
+ * into document state itself.
+ */
+export function useTabs({
+  api,
+  pushToast,
+  newId: newIdArg,
+}: UseTabsDeps): Tabs {
+  // Read once: a fresh default arrow each render would churn every callback.
+  const newId = useRef(newIdArg ?? (() => crypto.randomUUID())).current;
+  const [state, setState] = useState<TabsState>(() => {
+    const first: TabEntry = { id: newId(), untitledN: 1, initialLoad: null };
+    return { entries: [first], activeId: first.id };
+  });
+  const [metas, setMetas] = useState<ReadonlyMap<string, DocumentMeta>>(
+    () => new Map(),
+  );
+  const handles = useRef(new Map<string, DocumentHandle>());
+  // One prompt sequence at a time: ⌘Q while a close prompt is open would
+  // otherwise start a second loop and could call requestClose twice.
+  const prompting = useRef(false);
+
+  const infos = useMemo(
+    () => toInfos(state.entries, metas),
+    [state.entries, metas],
+  );
+  // Async commands (close prompts, open) read the latest list, not the one
+  // captured when they started.
+  const live = useRef({ infos, activeId: state.activeId, metas });
+  live.current = { infos, activeId: state.activeId, metas };
+
+  useEffect(() => {
+    api.syncTabs(
+      infos.map((t) => ({ id: t.id, title: tabTitle(t), dirty: t.dirty })),
+      state.activeId,
+    );
+  }, [api, infos, state.activeId]);
+
+  const register = useCallback(
+    (id: string, handle: DocumentHandle | null): void => {
+      if (handle === null) handles.current.delete(id);
+      else handles.current.set(id, handle);
+    },
+    [],
+  );
+
+  const reportMeta = useCallback((id: string, meta: DocumentMeta): void => {
+    setMetas((prev) => {
+      const cur = prev.get(id);
+      if (
+        cur !== undefined &&
+        cur.path === meta.path &&
+        cur.dirty === meta.dirty &&
+        cur.untouched === meta.untouched
+      ) {
+        return prev;
+      }
+      const next = new Map(prev);
+      next.set(id, meta);
+      return next;
+    });
+  }, []);
+
+  const activeHandle = useCallback(
+    () => handles.current.get(live.current.activeId),
+    [],
+  );
+
+  const addTab = useCallback(
+    (initialLoad: LoadedProject | null): void => {
+      const id = newId();
+      // Numbered against `s`, not the render's list: two New commands in one
+      // batch must not both become "Untitled 2".
+      setState((s) => {
+        const untitledN = nextUntitledN(toInfos(s.entries, live.current.metas));
+        return {
+          entries: [...s.entries, { id, untitledN, initialLoad }],
+          activeId: id,
+        };
+      });
+    },
+    [newId],
+  );
+
+  const newTab = useCallback(() => addTab(null), [addTab]);
+
+  const select = useCallback((id: string): void => {
+    setState((s) =>
+      s.activeId === id || !s.entries.some((e) => e.id === id)
+        ? s
+        : { ...s, activeId: id },
+    );
+  }, []);
+
+  const cycle = useCallback((dir: 1 | -1): void => {
+    setState((s) => {
+      const ids = s.entries.map((e) => e.id);
+      const next = neighbourTabId(ids, s.activeId, dir);
+      return next === s.activeId ? s : { ...s, activeId: next };
+    });
+  }, []);
+
+  /** Save / Don't Save / Cancel for one tab; true when it may go. */
+  const resolveUnsaved = useCallback(
+    async (info: TabInfo): Promise<boolean> => {
+      if (!info.dirty) return true;
+      const choice = await api.confirmDiscard(tabTitle(info));
+      if (choice === "cancel") return false;
+      if (choice === "discard") return true;
+      return (await handles.current.get(info.id)?.save()) === true;
+    },
+    [api],
+  );
+
+  const closeTab = useCallback(
+    async (id: string): Promise<boolean> => {
+      const info = live.current.infos.find((t) => t.id === id);
+      if (info === undefined) return true;
+      if (prompting.current) return false;
+      prompting.current = true;
+      try {
+        if (!(await resolveUnsaved(info))) return false;
+      } finally {
+        prompting.current = false;
+      }
+      setState((s) => {
+        const ids = s.entries.map((e) => e.id);
+        const nextActive = activeAfterClose(ids, id, s.activeId);
+        if (nextActive === null) {
+          // Closing the last tab leaves a fresh untitled one (B13).
+          const fresh: TabEntry = {
+            id: newId(),
+            untitledN: 1,
+            initialLoad: null,
+          };
+          return { entries: [fresh], activeId: fresh.id };
+        }
+        return {
+          entries: s.entries.filter((e) => e.id !== id),
+          activeId: nextActive,
+        };
+      });
+      setMetas((prev) => {
+        if (!prev.has(id)) return prev;
+        const next = new Map(prev);
+        next.delete(id);
+        return next;
+      });
+      return true;
+    },
+    [resolveUnsaved, newId],
+  );
+
+  const open = useCallback(async (): Promise<void> => {
+    const r = await api.loadProject();
+    if (!r.ok) {
+      if (r.reason !== "canceled") {
+        pushToast({
+          kind: "error",
+          message: `Open failed: ${r.message ?? r.reason}`,
+        });
+      }
+      return;
+    }
+    const { infos: cur, activeId } = live.current;
+    const target = resolveOpenTarget(cur, activeId, r.filePath);
+    if (target.kind === "switch") {
+      select(target.tabId);
+      return;
+    }
+    if (target.kind === "into-active") {
+      await handles.current.get(activeId)?.applyLoaded(r);
+      return;
+    }
+    addTab(r);
+  }, [api, pushToast, select, addTab]);
+
+  const closeWindow = useCallback(async (): Promise<void> => {
+    if (prompting.current) return;
+    prompting.current = true;
+    try {
+      for (const info of live.current.infos) {
+        if (!info.dirty) continue;
+        // Show the tab being asked about.
+        select(info.id);
+        if (!(await resolveUnsaved(info))) return;
+      }
+    } finally {
+      prompting.current = false;
+    }
+    api.requestClose();
+  }, [api, select, resolveUnsaved]);
+
+  const active = infos.find((t) => t.id === state.activeId);
+  return {
+    infos,
+    entries: state.entries,
+    activeId: state.activeId,
+    activeTitle: active !== undefined ? tabTitle(active) : "",
+    register,
+    reportMeta,
+    activeHandle,
+    newTab,
+    select,
+    cycle,
+    closeTab,
+    open,
+    closeWindow,
+  };
+}

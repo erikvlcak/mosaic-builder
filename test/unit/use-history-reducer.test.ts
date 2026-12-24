@@ -330,6 +330,8 @@ describe("TRANSIENT_ACTIONS categorization is exhaustive", () => {
       // (e.g. a color/size slider with live preview); coalesced on commit().
       SET_GLOBAL_STYLE: "transient",
       SET_LETTERS_ENABLED: "history",
+      // Discrete: "Corner (all bars)" moves every bar in one undo step.
+      SET_SCALEBAR_CORNER_ALL: "history",
       SET_IMAGE_CALIBRATION: "history",
       SET_PANEL_HIDDEN: "history",
       DELETE_PANEL: "history",

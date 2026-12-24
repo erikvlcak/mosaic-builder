@@ -35,9 +35,10 @@ export function InteractionProvider({
  * etc.); a window blur clears the held state defensively in case keyup
  * is missed.
  */
-export function useSpaceHeldState(): boolean {
+export function useSpaceHeldState(enabled = true): boolean {
   const [spaceHeld, setSpaceHeld] = useState(false);
   useEffect(() => {
+    if (!enabled) return;
     function isFormElementFocused(): boolean {
       const el = document.activeElement;
       if (el === null) return false;
@@ -68,7 +69,9 @@ export function useSpaceHeldState(): boolean {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
+      // A tab switch mid-press never delivers the keyup here.
+      setSpaceHeld(false);
     };
-  }, []);
+  }, [enabled]);
   return spaceHeld;
 }

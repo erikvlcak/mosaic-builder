@@ -62,6 +62,7 @@ import {
   singleSelectedId,
 } from "../../state/anno-selection";
 import { useSpaceHeld } from "../../interaction/InteractionContext";
+import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 
 /**
  * User-facing annotation kinds in their RESOLVED shape (as carried by
@@ -580,6 +581,7 @@ export function AnnotationInteractionLayer({
   const lastSnapBucketRef = useRef<{ dx: number; dy: number } | null>(null);
   const [pendingScalebar, setPendingScalebar] =
     useState<PendingScalebar | null>(null);
+  const documentActive = useDocumentActive();
   const [pendingText, setPendingText] = useState<PendingText | null>(null);
   // Controlled value for the inline text input. Mirroring it in React state
   // (instead of relying on the DOM input's defaultValue) makes the commit
@@ -636,7 +638,7 @@ export function AnnotationInteractionLayer({
   // closes it (even from its own inputs) and is consumed before the global
   // handlers — one level per press.
   useEffect(() => {
-    if (pendingScalebar === null) return;
+    if (pendingScalebar === null || !documentActive) return;
     function onKeyDown(e: KeyboardEvent): void {
       if (e.key !== "Escape") return;
       e.preventDefault();
@@ -645,7 +647,7 @@ export function AnnotationInteractionLayer({
     }
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [pendingScalebar]);
+  }, [pendingScalebar, documentActive]);
 
   const cssToFigX = figurePxW / cssW;
   const cssToFigY = figurePxH / cssH;

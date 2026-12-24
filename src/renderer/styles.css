@@ -330,6 +330,10 @@ body {
   border: none;
   border-radius: 2px;
 }
+.input-color.is-transparent::-webkit-color-swatch {
+  background: repeating-conic-gradient(#c8c8c8 0 25%, #ffffff 0 50%) 0 0 / 8px
+    8px !important;
+}
 
 .field {
   display: flex;
@@ -532,11 +536,78 @@ body {
   color: var(--c-accent);
   font-weight: 700;
 }
+/* The active document's controls, portalled in: lay them out as if they
+   were direct children of the bar. */
+.app-bar-slot {
+  display: contents;
+}
 .app-bar-right {
   margin-left: auto;
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.tab-strip {
+  background: var(--c-surface-sunken);
+  border-bottom: 1px solid var(--c-divider);
+  padding: 4px 8px 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  overflow-x: auto;
+}
+.tab {
+  display: flex;
+  align-items: center;
+  max-width: 220px;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  color: var(--c-text-muted);
+}
+.tab.is-active {
+  background: var(--c-surface);
+  border-color: var(--c-divider);
+  color: var(--c-text);
+}
+.tab-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 5px 4px 5px 10px;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.tab-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tab-dirty {
+  color: var(--c-accent);
+  font-weight: 700;
+}
+.tab-close,
+.tab-new {
+  border: none;
+  background: none;
+  color: var(--c-text-faint);
+  font-size: 14px;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.tab-close:hover,
+.tab-new:hover {
+  color: var(--c-text);
+  background: var(--c-surface-muted);
 }
 
 .tool-ribbon {
@@ -730,6 +801,43 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* Popover (STYLE ▸ Letters / Scale bar): a `.menu` panel that holds a form.
+   Its wrapper is the `position: relative` anchor. */
+.popover {
+  top: calc(100% + 4px);
+  left: 0;
+  width: 264px;
+  padding: 12px;
+  gap: 10px;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}
+
+.popover-title {
+  font-weight: 600;
+}
+
+.popover-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+/* A text-only button that reads as a link (e.g. "Edit global letter style…"). */
+.link-button {
+  appearance: none;
+  font: inherit;
+  font-size: 12px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--c-accent);
+  cursor: pointer;
+  align-self: flex-start;
+}
+.link-button:hover {
+  text-decoration: underline;
 }
 
 .toast {

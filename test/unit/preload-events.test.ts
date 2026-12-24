@@ -1,0 +1,63 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { MosaicApi } from "../../src/preload/api";
+
+const listeners = new Map<string, (...args: unknown[]) => void>();
+const send = vi.fn<(...args: unknown[]) => void>();
+const invoke = vi.fn<(...args: unknown[]) => Promise<unknown>>();
+let exposed: MosaicApi | undefined;
+
+vi.mock("electron", () => ({
+  contextBridge: {
+    exposeInMainWorld: (_key: string, api: MosaicApi) => {
+      exposed = api;
+    },
+  },
+  ipcRenderer: {
+    on: (ch: string, fn: (...args: unknown[]) => void) => listeners.set(ch, fn),
+    off: (ch: string) => listeners.delete(ch),
+    send: (...args: unknown[]) => send(...args),
+    invoke: (...args: unknown[]) => invoke(...args),
+  },
+}));
+
+beforeEach(async () => {
+  listeners.clear();
+  send.mockClear();
+  invoke.mockClear();
+  vi.resetModules();
+  await import("../../src/preload/preload");
+});
+
+describe("preload bridge", () => {
+  it("delivers the before-close event by name, though main sends no payload (B14)", () => {
+    const handler = vi.fn();
+    exposed!.onAppEvent(handler);
+    // ipcRenderer passes (event, ...payload); main sends none.
+    listeners.get("app:before-close")!({});
+    expect(handler).toHaveBeenCalledWith("app:before-close");
+  });
+
+  it("forwards Window ▸ <tab> as the tab id and sends the tab list to main (B16)", () => {
+    const onSelect = vi.fn();
+    exposed!.onSelectTab(onSelect);
+    listeners.get("menu:select-tab")!({}, "tab-2");
+    expect(onSelect).toHaveBeenCalledWith("tab-2");
+    exposed!.syncTabs(
+      [{ id: "tab-2", title: "Untitled 2", dirty: true }],
+      "tab-2",
+    );
+    expect(send).toHaveBeenCalledWith(
+      "mosaic:sync-tabs",
+      [{ id: "tab-2", title: "Untitled 2", dirty: true }],
+      "tab-2",
+    );
+  });
+
+  it("names the document in the unsaved-changes prompt (B13)", () => {
+    void exposed!.confirmDiscard("cells.mosaic");
+    expect(invoke).toHaveBeenCalledWith(
+      "mosaic:confirm-discard",
+      "cells.mosaic",
+    );
+  });
+});

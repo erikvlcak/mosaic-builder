@@ -12,12 +12,13 @@
  * normalized coords; their re-projection (relocate-anno) is crop-aware.
  */
 
-import { useEffect, useRef, useState, useMemo } from "react";
+import { useEffect, useId, useRef, useState, useMemo } from "react";
 import type { Dispatch } from "react";
 import type { FigureAction } from "../../model/figure-actions";
 import { setPanelCrop } from "../../model/figure-actions";
 import type { PanelCrop, PanelTransform } from "../../model/panels";
 import { isValidCrop } from "../../model/panels";
+import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 
 interface Props {
   panelId: string;
@@ -72,6 +73,10 @@ export function CropImageModal({
   );
   const [aspect, setAspect] = useState<AspectMode>("free");
   const [drag, setDrag] = useState<DragKind | null>(null);
+  // Each open tab can hold a crop modal; `url(#…)` resolves to the first
+  // matching id in the page, so a fixed id would mask the wrong one.
+  const holeId = useId();
+  const documentActive = useDocumentActive();
 
   const imageCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -128,6 +133,7 @@ export function CropImageModal({
 
   // Keyboard: Escape cancels; Enter applies.
   useEffect(() => {
+    if (!documentActive) return;
     function onKey(e: KeyboardEvent): void {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -144,7 +150,7 @@ export function CropImageModal({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [crop]);
+  }, [crop, documentActive]);
 
   const aspectRatio: number | null = useMemo(() => {
     switch (aspect) {
@@ -326,7 +332,7 @@ export function CropImageModal({
               }}
             >
               <defs>
-                <mask id="crop-hole">
+                <mask id={holeId}>
                   <rect
                     x={0}
                     y={0}
@@ -349,7 +355,7 @@ export function CropImageModal({
                 width={canvasW}
                 height={canvasH}
                 fill="rgba(15,23,42,0.45)"
-                mask="url(#crop-hole)"
+                mask={`url(#${holeId})`}
               />
               <rect
                 x={rectPx.x}

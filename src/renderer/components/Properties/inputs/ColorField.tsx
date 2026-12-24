@@ -11,8 +11,18 @@ interface Props {
 const HEX6 = /^#[0-9A-Fa-f]{6}$/;
 const HEX8 = /^#[0-9A-Fa-f]{8}$/;
 
+/**
+ * Canonical "no fill" value. Callers that store an optional color compare
+ * against this to drop the field instead of persisting a zero-alpha fill.
+ */
+export const TRANSPARENT_HEX = "#FFFFFF00";
+
 function isValidHex(s: string, allowAlpha: boolean): boolean {
   return HEX6.test(s) || (allowAlpha && HEX8.test(s));
+}
+
+export function isTransparentHex(s: string): boolean {
+  return HEX8.test(s) && s.slice(7).toLowerCase() === "00";
 }
 
 /**
@@ -30,35 +40,80 @@ export function ColorField({
   allowAlpha = false,
 }: Props): JSX.Element {
   const id = useId();
-  // The native picker only emits 6-digit hex; the text input handles 8-digit if allowed.
-  const swatch = value.length >= 7 ? value.slice(0, 7) : "#000000";
   return (
     <label htmlFor={id} className="field">
       <span className="field-label">{label}</span>
-      <span style={{ display: "flex", gap: 6 }}>
-        <input
-          id={id}
-          aria-label={label}
-          type="color"
-          className="input-color"
-          value={swatch}
-          onChange={(e) => onChange(e.currentTarget.value)}
-          onBlur={onBlur}
-        />
-        <input
-          type="text"
-          aria-label={`${label} hex`}
-          className="input"
-          value={value}
-          spellCheck={false}
-          onChange={(e) => {
-            const v = e.currentTarget.value;
-            if (isValidHex(v, allowAlpha)) onChange(v);
-          }}
-          onBlur={onBlur}
-          style={{ flex: 1, fontVariantNumeric: "tabular-nums" }}
-        />
-      </span>
+      <ColorInputs
+        id={id}
+        label={label}
+        value={value}
+        onChange={onChange}
+        onBlur={onBlur}
+        allowAlpha={allowAlpha}
+      />
     </label>
+  );
+}
+
+interface InputsProps extends Omit<Props, "onBlur"> {
+  id?: string;
+  onBlur?: (() => void) | undefined;
+}
+
+/**
+ * The swatch + hex row without a label, for hosts that render their own
+ * label row. With `allowAlpha`, a "None" toggle makes transparency reachable
+ * without typing an 8-digit hex: the native picker can only produce opaque
+ * colors, so it would otherwise be a dead end.
+ */
+export function ColorInputs({
+  id,
+  label,
+  value,
+  onChange,
+  onBlur,
+  allowAlpha = false,
+}: InputsProps): JSX.Element {
+  // The native picker only emits 6-digit hex; the text input handles 8-digit if allowed.
+  const swatch = value.length >= 7 ? value.slice(0, 7) : "#000000";
+  const transparent = allowAlpha && isTransparentHex(value);
+  return (
+    <span style={{ display: "flex", gap: 6 }}>
+      <input
+        id={id}
+        aria-label={label}
+        type="color"
+        className={transparent ? "input-color is-transparent" : "input-color"}
+        value={swatch}
+        onChange={(e) => onChange(e.currentTarget.value)}
+        onBlur={onBlur}
+      />
+      <input
+        type="text"
+        aria-label={`${label} hex`}
+        className="input"
+        value={value}
+        spellCheck={false}
+        onChange={(e) => {
+          const v = e.currentTarget.value;
+          if (isValidHex(v, allowAlpha)) onChange(v);
+        }}
+        onBlur={onBlur}
+        style={{ flex: 1, minWidth: 0, fontVariantNumeric: "tabular-nums" }}
+      />
+      {allowAlpha && (
+        <button
+          type="button"
+          className="btn"
+          aria-label={`${label} transparent`}
+          aria-pressed={transparent}
+          title="Transparent (no fill)"
+          onClick={() => onChange(transparent ? swatch : TRANSPARENT_HEX)}
+          onBlur={onBlur}
+        >
+          None
+        </button>
+      )}
+    </span>
   );
 }
