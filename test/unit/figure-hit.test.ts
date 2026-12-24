@@ -4,11 +4,16 @@ import {
   gridHitAt,
   imageContextAt,
   letterRects,
+  menuHitsAt,
   onGutterStrip,
   type GridHit,
   type HitFigure,
 } from "../../src/renderer/interaction/figure-hit";
-import type { ScaleBarAnnotation } from "../../src/renderer/model/annotations";
+import type { MenuHits } from "../../src/renderer/interaction/intents";
+import type {
+  ScaleBarAnnotation,
+  SymbolAnnotation,
+} from "../../src/renderer/model/annotations";
 import { deriveFigure } from "../../src/renderer/model/figure-derivations";
 import {
   initialFigureState,
@@ -303,5 +308,98 @@ describe("onGutterStrip", () => {
     const free: FigureState = { ...state, layout: { kind: "free", rects: {} } };
     expect(on(free, 209, 80)).toBe(false);
     expect(on(free, 400, 80)).toBe(false);
+  });
+});
+
+describe("menuHitsAt", () => {
+  const symbol = (id: string, z: number, x: number): SymbolAnnotation => ({
+    id,
+    kind: "symbol",
+    z,
+    symbolId: "shape-square",
+    x,
+    y: 200,
+    sizePx: 40,
+    rotationDeg: 0,
+    color: "#000000",
+    strokeWidthPx: 2,
+    fillMode: "outlined",
+    strokeStyle: "solid",
+  });
+
+  /**
+   * An image, an empty and a hidden panel, and a gap, with 12 px gutters and
+   * margins: columns 12–394 and 406–788, rows 12–294 and 306–588.
+   */
+  const STATE: FigureState = {
+    ...initialFigureState(),
+    rows: 2,
+    cols: 2,
+    gutterPx: 12,
+    outerGutter: true,
+    layout: uniformLayoutFor(2, 2),
+    pool: [IMAGE],
+    panels: [
+      panel("image", 0, 0, { imageId: "img", transform: DEFAULT_TRANSFORM }),
+      panel("empty", 0, 1),
+      panel("hidden", 1, 0, { hidden: true }),
+    ],
+    annotations: [
+      symbol("top", 5, 200),
+      symbol("low", 1, 200),
+      symbol("later", 1, 230),
+    ],
+  };
+  const at = (fx: number, fy: number) =>
+    menuHitsAt(STATE, hitFigure(STATE), fx, fy);
+
+  it.each<[string, number, number, Partial<MenuHits>]>([
+    ["an image", 100, 250, { panel: { id: "image", kind: "image" } }],
+    [
+      "an empty panel",
+      600,
+      150,
+      { panel: { id: "empty", kind: "empty-panel" } },
+    ],
+    [
+      "a hidden panel",
+      200,
+      450,
+      { panel: { id: "hidden", kind: "hidden-panel" } },
+    ],
+    ["a gap", 600, 450, { gap: { row: 1, col: 1 } }],
+    ["the strip between the columns", 400, 150, { gutterStrip: true }],
+    ["the outer margin", 5, 5, {}],
+    ["beside the figure", -5, 100, { inFigure: false }],
+  ])("%s", (_, fx, fy, expected) => {
+    expect(at(fx, fy)).toEqual({
+      annotation: null,
+      letterPanelId: null,
+      gutterStrip: false,
+      panel: null,
+      gap: null,
+      inFigure: true,
+      ...expected,
+    });
+  });
+
+  it("takes the annotation painted on top: the highest z, then the last", () => {
+    expect(at(190, 200).annotation).toEqual({ id: "top", kind: "symbol" });
+    expect(at(215, 200).annotation?.id).toBe("top");
+    expect(at(245, 200).annotation?.id).toBe("later");
+    const equal = {
+      ...STATE,
+      annotations: STATE.annotations.map((a) => ({ ...a, z: 1 })),
+    };
+    expect(menuHitsAt(equal, hitFigure(equal), 190, 200).annotation?.id).toBe(
+      "low",
+    );
+  });
+
+  it("reports a letter together with the panel below it", () => {
+    const [letter] = letterRects(hitFigure(STATE));
+    const hits = at(letter!.x + 2, letter!.y + 2);
+    expect(hits.letterPanelId).toBe("image");
+    expect(hits.panel?.id).toBe("image");
   });
 });

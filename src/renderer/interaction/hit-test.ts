@@ -1,3 +1,4 @@
+import { IS_MAC } from "../platform/shortcuts";
 import type { PointerHit } from "./intents";
 
 /**
@@ -17,4 +18,21 @@ export function hitFromTarget(target: EventTarget | null): PointerHit {
   return el.getAttribute("data-interactive") === "panel"
     ? "placed-panel"
     : "interactive";
+}
+
+/**
+ * A press whose `contextmenu` opens a menu (right-click menu, design D8). On a
+ * Mac, Ctrl+click arrives as button 0.
+ */
+export function isMenuPress(
+  e: { button: number; ctrlKey: boolean },
+  isMac: boolean = IS_MAC,
+): boolean {
+  return e.button === 2 || (isMac && e.button === 0 && e.ctrlKey);
+}
+
+export function isInContextMenu(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element && target.closest("[data-context-menu]") !== null
+  );
 }

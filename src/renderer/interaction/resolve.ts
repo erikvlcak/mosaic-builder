@@ -11,11 +11,20 @@
  *   4. Hit-test: interactive object → its local handler; placed panel →
  *      native HTML5 drag; anything else → viewport pan.
  *
+ * A press that opens a menu starts none of these; `resolveContextMenu`
+ * decides what the menu is about.
+ *
  * Pure functions only — no DOM types — so the table is unit-testable in
  * the node environment.
  */
 
-import type { PointerHit, PointerIntent, WheelIntent } from "./intents";
+import type {
+  MenuHits,
+  MenuTarget,
+  PointerHit,
+  PointerIntent,
+  WheelIntent,
+} from "./intents";
 
 export function resolveWheel(input: {
   frameMode: boolean;
@@ -33,8 +42,11 @@ export function resolvePointerDown(input: {
   spaceHeld: boolean;
   /** PointerEvent.button: 0 = left, 1 = middle, 2 = right. */
   button: number;
+  /** The press opens a menu (`isMenuPress`); on a Mac it can be button 0. */
+  menuPress?: boolean;
   hit: PointerHit;
 }): PointerIntent {
+  if (input.menuPress === true) return "click-through";
   if (input.button === 1) return "pan-view";
   if (input.button !== 0) return "click-through";
   if (input.spaceHeld) return "pan-view";
@@ -70,6 +82,38 @@ export function resolveEscape(input: {
   if (input.frameMode) return "exit-frame";
   if (input.hasSelection) return "clear-selections";
   return "none";
+}
+
+/**
+ * What a right-click opens the menu of (right-click menu, design D6, D7).
+ * Frame mode comes first, wherever the pointer is; then the topmost object.
+ * Letters come after the annotations because they are painted below them, and
+ * a gutter's strip before the panels because it lies over their edges.
+ */
+export function resolveContextMenu(input: {
+  framedPanelId: string | null;
+  /** Without letters: a letter always has its own menu (D29). */
+  selectedAnnotationIds: ReadonlySet<string>;
+  hits: MenuHits;
+}): MenuTarget {
+  const { framedPanelId, selectedAnnotationIds: selected, hits } = input;
+  if (framedPanelId !== null) return { kind: "image", panelId: framedPanelId };
+  if (hits.annotation !== null) {
+    const { id, kind } = hits.annotation;
+    return selected.size > 1 && selected.has(id)
+      ? { kind: "annotations", annotationIds: [...selected] }
+      : { kind, annotationId: id };
+  }
+  if (hits.letterPanelId !== null) {
+    return { kind: "letter", panelId: hits.letterPanelId };
+  }
+  if (hits.gutterStrip) return { kind: "gutter" };
+  if (hits.panel !== null) {
+    return { kind: hits.panel.kind, panelId: hits.panel.id };
+  }
+  if (hits.gap !== null) return { kind: "gap", ...hits.gap };
+  // Wide gutters, the outer margin, and every gutter of a free layout.
+  return { kind: hits.inFigure ? "gutter" : "pane" };
 }
 
 /**

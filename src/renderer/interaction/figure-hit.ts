@@ -6,7 +6,7 @@
 
 import type { ImageAnchor } from "../model/annotations";
 import type { FigureState } from "../model/figure-state";
-import { cellsWithoutPanel, panelCovers } from "../model/panels";
+import { cellsWithoutPanel, panelCovers, type Panel } from "../model/panels";
 import type { ImagePoolItem } from "../model/pool";
 import type { Figure, ResolvedAnnotation } from "../model/types";
 import {
@@ -16,6 +16,7 @@ import {
   type PanelRect,
 } from "../render/coords";
 import { placeScaleBar } from "../render/scalebar";
+import type { MenuHits, PanelMenuKind } from "./intents";
 
 /**
  * User-facing annotation kinds in their RESOLVED shape (as carried by
@@ -355,4 +356,53 @@ export function onGutterStrip(
   return gutterStrips(state, widthPx, heightPx).some(({ rect }) =>
     contains(rect, fx, fy),
   );
+}
+
+export function panelMenuKind(panel: Panel): PanelMenuKind {
+  if (panel.hidden === true) return "hidden-panel";
+  return panel.imageId !== undefined ? "image" : "empty-panel";
+}
+
+/** The annotation painted on top at a point. */
+function annotationAt(
+  hit: HitFigure,
+  fx: number,
+  fy: number,
+): MenuHits["annotation"] {
+  let top: UserAnno | null = null;
+  for (const a of hit.figure.annotations) {
+    if (!isUserAnno(a)) continue;
+    const rect = annotationRect(a, hit);
+    if (rect === null || !contains(rect, fx, fy)) continue;
+    // Of equal ones the later is painted on top, as in `drawAnnotations`.
+    if (top === null || a.z >= top.z) top = a;
+  }
+  return top === null ? null : { id: top.id, kind: top.kind };
+}
+
+/** Everything a right-click at a point could be about. */
+export function menuHitsAt(
+  state: FigureState,
+  hit: HitFigure,
+  fx: number,
+  fy: number,
+): MenuHits {
+  const { widthPx, heightPx } = hit.figure.canvas;
+  const inGrid = gridHitAt(state, widthPx, heightPx, fx, fy);
+  const panel =
+    inGrid?.kind === "panel"
+      ? state.panels.find((p) => p.id === inGrid.panelId)
+      : undefined;
+  const letter = letterRects(hit)
+    .reverse()
+    .find((r) => contains(r, fx, fy));
+  return {
+    annotation: annotationAt(hit, fx, fy),
+    letterPanelId: letter?.panelId ?? null,
+    gutterStrip: onGutterStrip(state, widthPx, heightPx, fx, fy),
+    panel:
+      panel === undefined ? null : { id: panel.id, kind: panelMenuKind(panel) },
+    gap: inGrid?.kind === "gap" ? { row: inGrid.row, col: inGrid.col } : null,
+    inFigure: contains({ x: 0, y: 0, w: widthPx, h: heightPx }, fx, fy),
+  };
 }

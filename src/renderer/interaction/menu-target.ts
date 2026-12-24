@@ -1,0 +1,207 @@
+/**
+ * What the right-click menu knows about its object besides where it was
+ * clicked. Pure, like the rest of the routing.
+ */
+
+import { cellKey, type FigureState } from "../model/figure-state";
+import { cellsWithoutPanel } from "../model/panels";
+import { computePanelRectMap, type PanelRect } from "../render/coords";
+import { emptySelection, replaceSelection } from "../state/anno-selection";
+import {
+  annotationRect,
+  isUserAnno,
+  letterRects,
+  panelMenuKind,
+  type HitFigure,
+} from "./figure-hit";
+import type { MenuHits, MenuTarget } from "./intents";
+
+/** What is selected on the canvas. Undo can leave ids in it that are gone. */
+export interface CanvasSelection {
+  panelId: string | null;
+  /** Annotations, and letters as `letter:<panel id>`. */
+  annotationIds: ReadonlySet<string>;
+  /** Shift-clicked cells, as `cellKey`s. */
+  cells: ReadonlySet<string>;
+}
+
+const LETTER_PREFIX = "letter:";
+
+/** The selected annotations that exist, without letters. */
+export function selectedUserAnnoIds(
+  state: FigureState,
+  selection: CanvasSelection,
+): ReadonlySet<string> {
+  const { annotationIds } = selection;
+  return new Set(
+    state.annotations.filter((a) => annotationIds.has(a.id)).map((a) => a.id),
+  );
+}
+
+/**
+ * The selection as if the pointer were on it, so that Shift+F10 follows the
+ * same precedence as a right-click.
+ */
+export function hitsOfSelection(
+  state: FigureState,
+  selection: CanvasSelection,
+): MenuHits {
+  const annotation = state.annotations.find((a) =>
+    selection.annotationIds.has(a.id),
+  );
+  const letterPanelId = [...selection.annotationIds]
+    .filter((id) => id.startsWith(LETTER_PREFIX))
+    .map((id) => id.slice(LETTER_PREFIX.length))
+    .find((panelId) => targetExists({ kind: "letter", panelId }, state));
+  const [firstCell] = selection.cells;
+  const panel =
+    state.panels.find((p) => p.id === selection.panelId) ??
+    state.panels.find((p) => cellKey(p.row, p.col) === firstCell);
+  return {
+    annotation:
+      annotation === undefined
+        ? null
+        : { id: annotation.id, kind: annotation.kind },
+    letterPanelId: letterPanelId ?? null,
+    gutterStrip: false,
+    panel:
+      panel === undefined ? null : { id: panel.id, kind: panelMenuKind(panel) },
+    gap: null,
+    inFigure: false,
+  };
+}
+
+/**
+ * The selection once the menu of `target` opens (right-click menu, design D5):
+ * the object alone, or all of a multiple selection it is part of.
+ */
+export function selectionFor(
+  target: MenuTarget,
+  state: FigureState,
+  selection: CanvasSelection,
+): CanvasSelection {
+  const nothing: CanvasSelection = {
+    panelId: null,
+    annotationIds: emptySelection(),
+    cells: new Set(),
+  };
+  switch (target.kind) {
+    case "image":
+    case "empty-panel":
+    case "hidden-panel": {
+      const { panelId } = target;
+      const { cells } = selection;
+      const isMarked = state.panels.some(
+        (p) => p.id === panelId && cells.has(cellKey(p.row, p.col)),
+      );
+      return {
+        ...nothing,
+        panelId,
+        cells: isMarked && cells.size > 1 ? cells : nothing.cells,
+      };
+    }
+    case "text":
+    case "symbol":
+    case "scalebar":
+      return {
+        ...nothing,
+        annotationIds: replaceSelection(target.annotationId),
+      };
+    case "annotations":
+      return { ...nothing, annotationIds: selection.annotationIds };
+    case "letter":
+      return {
+        ...nothing,
+        annotationIds: replaceSelection(LETTER_PREFIX + target.panelId),
+      };
+    case "gap":
+    case "gutter":
+    case "pane":
+    case "tray-image":
+      return nothing;
+  }
+}
+
+/** False once an Undo or a loaded project has taken the object away. */
+export function targetExists(target: MenuTarget, state: FigureState): boolean {
+  switch (target.kind) {
+    case "image":
+    case "empty-panel":
+    case "hidden-panel":
+      return state.panels.some(
+        (p) => p.id === target.panelId && panelMenuKind(p) === target.kind,
+      );
+    case "gap":
+      return cellsWithoutPanel(state.panels, state.rows, state.cols).some(
+        ({ row, col }) => row === target.row && col === target.col,
+      );
+    case "text":
+    case "symbol":
+    case "scalebar":
+      return state.annotations.some((a) => a.id === target.annotationId);
+    case "annotations":
+      return target.annotationIds.every((id) =>
+        state.annotations.some((a) => a.id === id),
+      );
+    case "letter":
+      return (
+        state.globalStyle.letters.enabled &&
+        state.panels.some((p) => p.id === target.panelId && p.hidden !== true)
+      );
+    case "tray-image":
+      return state.pool.some((image) => image.id === target.imageId);
+    case "gutter":
+    case "pane":
+      return true;
+  }
+}
+
+/** The middle of the object in figure px, or null when it has no place. */
+export function targetMiddle(
+  target: MenuTarget,
+  state: FigureState,
+  hit: HitFigure,
+): { fx: number; fy: number } | null {
+  const rects = targetRects(target, state, hit);
+  if (rects.length === 0) return null;
+  const left = Math.min(...rects.map((r) => r.x));
+  const right = Math.max(...rects.map((r) => r.x + r.w));
+  const top = Math.min(...rects.map((r) => r.y));
+  const bottom = Math.max(...rects.map((r) => r.y + r.h));
+  return { fx: (left + right) / 2, fy: (top + bottom) / 2 };
+}
+
+function targetRects(
+  target: MenuTarget,
+  state: FigureState,
+  hit: HitFigure,
+): PanelRect[] {
+  const { widthPx, heightPx } = hit.figure.canvas;
+  const annotationRects = (ids: readonly string[]): PanelRect[] =>
+    hit.figure.annotations.flatMap((a) => {
+      if (!isUserAnno(a) || !ids.includes(a.id)) return [];
+      return annotationRect(a, hit) ?? [];
+    });
+  switch (target.kind) {
+    case "image":
+    case "empty-panel":
+    case "hidden-panel": {
+      const rects = computePanelRectMap(state, state.panels, widthPx, heightPx);
+      const rect = rects[target.panelId];
+      return rect === undefined ? [] : [rect];
+    }
+    case "text":
+    case "symbol":
+    case "scalebar":
+      return annotationRects([target.annotationId]);
+    case "annotations":
+      return annotationRects(target.annotationIds);
+    case "letter":
+      return letterRects(hit).filter((r) => r.panelId === target.panelId);
+    case "gap":
+    case "gutter":
+    case "pane":
+    case "tray-image":
+      return [];
+  }
+}

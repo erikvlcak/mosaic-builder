@@ -34,3 +34,28 @@ export type PointerIntent =
  * panels, holes, gutters, and the canvas margin — the pannable surface.
  */
 export type PointerHit = "interactive" | "placed-panel" | "background";
+
+export type PanelMenuKind = "image" | "empty-panel" | "hidden-panel";
+export type AnnotationMenuKind = "text" | "symbol" | "scalebar";
+
+/** The object a menu is about. */
+export type MenuTarget =
+  | { kind: PanelMenuKind; panelId: string }
+  | { kind: "gap"; row: number; col: number }
+  | { kind: "gutter" }
+  | { kind: AnnotationMenuKind; annotationId: string }
+  | { kind: "annotations"; annotationIds: readonly string[] }
+  | { kind: "letter"; panelId: string }
+  | { kind: "tray-image"; imageId: string }
+  | { kind: "pane" };
+
+/** Everything at one point of the canvas; `resolveContextMenu` picks one. */
+export interface MenuHits {
+  annotation: { id: string; kind: AnnotationMenuKind } | null;
+  letterPanelId: string | null;
+  /** On the strip that resizes two rows or columns. */
+  gutterStrip: boolean;
+  panel: { id: string; kind: PanelMenuKind } | null;
+  gap: { row: number; col: number } | null;
+  inFigure: boolean;
+}

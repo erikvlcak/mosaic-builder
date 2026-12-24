@@ -21,6 +21,7 @@ import {
   AnnotationToolbar,
   type Tool,
 } from "./components/Toolbar/AnnotationToolbar";
+import { DocumentMenu } from "./components/ContextMenu/DocumentMenu";
 import { AnnotationInteractionLayer } from "./components/Annotations/AnnotationInteractionLayer";
 import { CalibrationModal } from "./components/Annotations/CalibrationModal";
 import { RelinkModal } from "./components/Modals/RelinkModal";
@@ -90,6 +91,7 @@ import { emptySelection, singleSelectedId } from "./state/anno-selection";
 import type { ImagePoolItem } from "./model/pool";
 import { deriveFigure } from "./model/figure-derivations";
 import { gridHitAt } from "./interaction/figure-hit";
+import type { CanvasSelection } from "./interaction/menu-target";
 import { computePanelRects, type PanelRect } from "./render/coords";
 import {
   DEFAULT_EXPORT_SETTINGS,
@@ -99,6 +101,7 @@ import { changedOnDisk, CHECK_NEW_SIZE } from "./image/changed-on-disk";
 import { importNotices, oneMessage, poolItemsFrom } from "./image/picked-files";
 import { dispatchDrop } from "./dnd/dispatch-drop";
 import { canMergeSelection } from "./model/merge";
+import { stopMenuPress, useDocumentMenu } from "./hooks/useDocumentMenu";
 import { useMergeSelection } from "./hooks/useMergeSelection";
 import { useFieldCommit } from "./hooks/useFieldCommit";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
@@ -892,6 +895,47 @@ export const DocumentView = memo(function DocumentView({
     enabled: isActive,
   });
 
+  const settleEdits = (): void => {
+    flushFieldCommit();
+    history.commit();
+  };
+  const documentMenu = useDocumentMenu({
+    scrollRef: scrollRef as React.RefObject<HTMLElement>,
+    wrapperRef: wrapperRef as React.RefObject<HTMLElement>,
+    figurePxPerCssPx: FIGURE_PX_W / zoom.cssW,
+    state,
+    hit: {
+      figure,
+      panelRectsById: panelRectsByIdMemo,
+      imagesById: imagesByIdMemo,
+    },
+    framedPanelId: frameTarget?.panelId ?? null,
+    selection: {
+      panelId: focusedPanelId,
+      annotationIds: selectedAnnotationIds,
+      cells: selection.selected,
+    },
+    onSelect: ({ panelId, annotationIds, cells }: CanvasSelection) => {
+      setPanelInteraction(
+        panelId === null ? null : { mode: "selected", panelId },
+      );
+      setSelectedAnnotationIds(annotationIds);
+      if (cells.size === 0) selection.clear();
+      setSelectedThumbId(null);
+    },
+    onBeforeOpen: () => {
+      settleEdits();
+      setActiveTool("select");
+      setOpenStylePopover(null);
+    },
+    keysEnabled:
+      isActive &&
+      calibratingImageId === null &&
+      croppingPanelId === null &&
+      missingImages.length === 0,
+  });
+  const closeMenu = documentMenu.close;
+
   // Hint bar context — a pure projection of the interaction state.
   const hintContext: HintContext = {
     spaceHeld,
@@ -1019,6 +1063,7 @@ export const DocumentView = memo(function DocumentView({
   const applyLoaded = useCallback(
     (r: LoadedProject): void => {
       const project = projectStateFrom(r);
+      closeMenu();
       dispatch(resetToState(project.state));
       setPanelInteraction(null);
       zoom.setView({ zoom: 1, mode: "fit" });
@@ -1042,7 +1087,7 @@ export const DocumentView = memo(function DocumentView({
         message: `Loaded ${basename(r.filePath)}`,
       });
     },
-    [dispatch, pushToast, zoom],
+    [dispatch, pushToast, zoom, closeMenu],
   );
 
   const onSaveAs = useCallback(async () => {
@@ -1313,6 +1358,8 @@ export const DocumentView = memo(function DocumentView({
                 ]
                   .filter(Boolean)
                   .join(" ")}
+                onPointerDownCapture={stopMenuPress}
+                onContextMenu={documentMenu.onContextMenu}
                 onClick={(e) => {
                   if (e.target === e.currentTarget) {
                     setPanelInteraction(null);
@@ -1488,6 +1535,19 @@ export const DocumentView = memo(function DocumentView({
               onEditGlobalLetterStyle={() => setOpenStylePopover("letters")}
             />
           </div>
+          {documentMenu.menu !== null && (
+            <DocumentMenu
+              menu={documentMenu.menu}
+              env={{
+                state,
+                dispatch,
+                zoom,
+                onAddImages: () => void onAddImagesClick(),
+              }}
+              onClose={closeMenu}
+              onSettle={settleEdits}
+            />
+          )}
           {calibratingItem !== undefined && calibratingBitmap !== undefined && (
             <CalibrationModal
               bitmap={calibratingBitmap}

@@ -23,6 +23,11 @@ export function isTextEntry(target: EventTarget | null): boolean {
   );
 }
 
+/** Shift+F10, which opens the menu of what is selected. */
+export function isMenuKey(e: MenuKey): boolean {
+  return e.key === "F10" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
+}
+
 /** The control a key moves to, or null when the key isn't the menu's. */
 export function controlForKey(
   menu: HTMLElement,

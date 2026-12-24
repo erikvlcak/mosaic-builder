@@ -9,6 +9,7 @@ import type { ExportStatus } from "../../hooks/useFigureExport";
 import { PDF_DPI, TIFF_DPI } from "../../model/export-size";
 import { gigabytesRoundedUp } from "../../model/file-size";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
+import { isMenuKey } from "../ContextMenu/menu-keys";
 
 interface Props {
   options: ExportOptions;
@@ -55,12 +56,14 @@ export function ExportMenu({
       if (!wrapRef.current.contains(e.target as Node)) close();
     }
     function onKey(e: KeyboardEvent): void {
-      if (e.key === "Escape") close();
+      if (e.key === "Escape" || isMenuKey(e)) close();
     }
-    document.addEventListener("pointerdown", onDoc);
+    // In the capture phase, or a press whose propagation is stopped leaves the
+    // menu open.
+    document.addEventListener("pointerdown", onDoc, true);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("pointerdown", onDoc);
+      document.removeEventListener("pointerdown", onDoc, true);
       document.removeEventListener("keydown", onKey);
     };
   }, [open, documentActive, close]);

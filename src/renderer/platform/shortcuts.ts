@@ -4,7 +4,9 @@
  * The *bindings* are already cross-platform — `useKeyboardShortcuts` and
  * `useViewportGestures` test `metaKey || ctrlKey`, and the Electron menu uses
  * `CommandOrControl+` accelerators. Only the printed labels differ, so this
- * module is presentation-only: nothing here may influence gesture routing.
+ * module is presentation-only: nothing here may influence gesture routing. The
+ * one exception is `isMenuPress`, because only a Mac takes Ctrl+click for a
+ * right-click.
  *
  * Mac uses bare glyphs that read as a unit (`⌘Z`, `⇧⌘Z`). Windows/Linux have
  * no such convention — the names are words, so they need a separator (`Ctrl+Z`)

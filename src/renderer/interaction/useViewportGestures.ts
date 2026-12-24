@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { hitFromTarget } from "./hit-test";
+import { hitFromTarget, isMenuPress } from "./hit-test";
 import { normalizeWheelPan, resolvePointerDown, resolveWheel } from "./resolve";
 
 export interface ViewportGestureArgs {
@@ -96,6 +96,7 @@ export function useViewportGestures(args: ViewportGestureArgs): {
         frameMode: cur.frameMode,
         spaceHeld: cur.spaceHeld,
         button: e.button,
+        menuPress: isMenuPress(e),
         hit: hitFromTarget(e.target),
       });
       if (intent !== "pan-view") return;
