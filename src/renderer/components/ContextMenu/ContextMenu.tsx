@@ -73,9 +73,6 @@ export function ContextMenu({
   onCloseRef.current = onClose;
   const onSettleRef = useRef(onSettle);
   onSettleRef.current = onSettle;
-  // Where the object was when the menu opened: a menu that followed a growing
-  // label would move away from the pointer on its "+".
-  const besideRef = useRef(beside);
   const documentActive = useDocumentActive();
   const [place, setPlace] = useState(() =>
     placeMenu({ x, y, width: 0, height: 0, ...windowSize(), beside }),
@@ -115,7 +112,7 @@ export function ContextMenu({
         width: el.offsetWidth,
         height: el.scrollHeight + borders,
         ...windowSize(),
-        beside: besideRef.current,
+        beside,
       });
       setPlace((now) =>
         now.left === next.left &&
@@ -131,7 +128,7 @@ export function ContextMenu({
     observer.observe(layer);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [x, y]);
+  }, [x, y, beside]);
 
   useLayoutEffect(() => {
     const el = menuRef.current;

@@ -56,7 +56,6 @@ import {
   singleSelectedId,
 } from "../../state/anno-selection";
 import {
-  MIN_HIT_PX,
   annotationRect,
   clickAreas,
   isUserAnno,
@@ -1140,8 +1139,7 @@ export const AnnotationInteractionLayer = forwardRef<
 
   // Find the selected annotations. `selected` is the legacy "exactly one"
   // value used by kind-specific handles + the delete chip; `selectedList`
-  // is every annotation in the set, used for per-anno chrome and the
-  // group bbox.
+  // is every annotation in the set, used for the group bbox.
   const selected: UserAnno | undefined =
     selectedAnnotationId !== null
       ? figure.annotations.find(
@@ -1159,7 +1157,7 @@ export const AnnotationInteractionLayer = forwardRef<
   }
   const selectedBoundsList = selectedList.flatMap((a) => {
     const b = annotationRect(a, hit);
-    return b !== null ? [{ id: a.id, ...b }] : [];
+    return b !== null ? [b] : [];
   });
   // Group bbox shown only when > 1 annotation is selected. Aggregates the
   // per-anno bounds into a single rectangle in figure-px.
@@ -1468,7 +1466,7 @@ export const AnnotationInteractionLayer = forwardRef<
           selected. Letters appear in `selectedAnnotationIds` alongside user
           annotations; we paint chrome here separately because letter rects
           aren't computed via `annotationRect`. */}
-      {letterRects(hit)
+      {areas.letters
         .filter((b) => selectedAnnotationIds.has(b.id))
         .map((b) => (
           <div
@@ -1478,8 +1476,8 @@ export const AnnotationInteractionLayer = forwardRef<
               position: "absolute",
               left: b.x * figToCssX - 2,
               top: b.y * figToCssY - 2,
-              width: Math.max(MIN_HIT_PX, b.w * figToCssX) + 4,
-              height: Math.max(MIN_HIT_PX, b.h * figToCssY) + 4,
+              width: b.w * figToCssX + 4,
+              height: b.h * figToCssY + 4,
               pointerEvents: "none",
               border: "2px dashed var(--c-select-stroke)",
               boxSizing: "border-box",
@@ -1489,22 +1487,24 @@ export const AnnotationInteractionLayer = forwardRef<
 
       {/* Selection chrome — dashed outline per selected annotation. Loops
           across the full selection set so multi-select shows every member. */}
-      {selectedBoundsList.map((b) => (
-        <div
-          key={`chrome-${b.id}`}
-          data-testid={`anno-selection-chrome-${b.id}`}
-          style={{
-            position: "absolute",
-            left: b.x * figToCssX - 2,
-            top: b.y * figToCssY - 2,
-            width: Math.max(MIN_HIT_PX, b.w * figToCssX) + 4,
-            height: Math.max(MIN_HIT_PX, b.h * figToCssY) + 4,
-            pointerEvents: "none",
-            border: "2px dashed var(--c-select-stroke)",
-            boxSizing: "border-box",
-          }}
-        />
-      ))}
+      {areas.annotations
+        .filter(({ annotation }) => selectedAnnotationIds.has(annotation.id))
+        .map(({ annotation, rect: b }) => (
+          <div
+            key={`chrome-${annotation.id}`}
+            data-testid={`anno-selection-chrome-${annotation.id}`}
+            style={{
+              position: "absolute",
+              left: b.x * figToCssX - 2,
+              top: b.y * figToCssY - 2,
+              width: b.w * figToCssX + 4,
+              height: b.h * figToCssY + 4,
+              pointerEvents: "none",
+              border: "2px dashed var(--c-select-stroke)",
+              boxSizing: "border-box",
+            }}
+          />
+        ))}
 
       {/* Alignment guidelines (spec 14). Rendered as a single SVG that
           sits above all annotation chrome but never captures pointer

@@ -5,6 +5,7 @@ import { setPanelTransform } from "../model/figure-actions";
 import type { PanelTransform } from "../model/panels";
 import {
   panForCursorZoom,
+  rectContains,
   snapTransform,
   type PanelRect,
 } from "../render/coords";
@@ -132,12 +133,7 @@ export function useFrameGestures(args: {
       const rect = wrapper.getBoundingClientRect();
       const fx = (clientX - rect.left) * (cur.figurePxW / cur.cssW);
       const fy = (clientY - rect.top) * (cur.figurePxH / cur.cssH);
-      const inside =
-        fx >= t.panelRect.x &&
-        fx <= t.panelRect.x + t.panelRect.w &&
-        fy >= t.panelRect.y &&
-        fy <= t.panelRect.y + t.panelRect.h;
-      if (!inside) return { x: 0, y: 0 }; // panel-center anchor
+      if (!rectContains(t.panelRect, fx, fy)) return { x: 0, y: 0 }; // panel-center anchor
       return {
         x: fx - t.panelRect.x - t.panelRect.w / 2,
         y: fy - t.panelRect.y - t.panelRect.h / 2,
@@ -275,12 +271,7 @@ export function useFrameGestures(args: {
       const rect = wrapper.getBoundingClientRect();
       const fx = (clientX - rect.left) * (cur.figurePxW / cur.cssW);
       const fy = (clientY - rect.top) * (cur.figurePxH / cur.cssH);
-      const inside =
-        fx >= t.panelRect.x &&
-        fx <= t.panelRect.x + t.panelRect.w &&
-        fy >= t.panelRect.y &&
-        fy <= t.panelRect.y + t.panelRect.h;
-      if (!inside) cur.onExit();
+      if (!rectContains(t.panelRect, fx, fy)) cur.onExit();
     }
     function onCancel(): void {
       if (drag?.moved === true) s.current.onCommit();

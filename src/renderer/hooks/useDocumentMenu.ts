@@ -9,7 +9,12 @@ import {
 } from "react";
 import type { Box } from "../components/ContextMenu/place-menu";
 import { isMenuKey, isTextEntry } from "../components/ContextMenu/menu-keys";
-import { menuHitsAt, panelAt, type HitFigure } from "../interaction/figure-hit";
+import {
+  annotationHit,
+  menuHitsAt,
+  panelAt,
+  type HitFigure,
+} from "../interaction/figure-hit";
 import { isMenuPress } from "../interaction/hit-test";
 import type { MenuHits, MenuTarget } from "../interaction/intents";
 import {
@@ -22,6 +27,7 @@ import {
 } from "../interaction/menu-target";
 import { resolveContextMenu } from "../interaction/resolve";
 import type { FigureState } from "../model/figure-state";
+import { clamp } from "../render/coords";
 
 export interface OpenMenu {
   target: MenuTarget;
@@ -34,7 +40,11 @@ export interface OpenMenu {
    */
   fx: number;
   fy: number;
-  /** The label, letter, symbol or scale bar it edits, in window coordinates. */
+  /**
+   * The label, letter, symbol or scale bar it edits, in window coordinates.
+   * Where it was when the menu opened: a menu that followed a growing label
+   * would move away from the pointer on its "+".
+   */
   beside?: Box;
 }
 
@@ -165,10 +175,10 @@ function handleHit(
   state: FigureState,
 ): Pick<MenuHits, "annotation"> | null {
   const id = el instanceof HTMLElement ? el.dataset.handleOf : undefined;
-  const annotation = state.annotations.find((a) => a.id === id);
-  return annotation === undefined
-    ? null
-    : { annotation: { id: annotation.id, kind: annotation.kind } };
+  const annotation = annotationHit(state.annotations.find((a) => a.id === id));
+  // Null rather than a null `annotation`, which would replace the one found by
+  // its position.
+  return annotation === null ? null : { annotation };
 }
 
 function figurePoint(
@@ -257,8 +267,4 @@ function keyboardAnchor(
     y: clamp(box.top + middle.fy / figurePxPerCssPx, top, top + height),
     ...middle,
   };
-}
-
-function clamp(n: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, n));
 }

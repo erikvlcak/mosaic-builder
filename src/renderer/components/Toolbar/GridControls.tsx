@@ -1,4 +1,4 @@
-import { isSpinnerStep } from "../Properties/inputs/NumberField";
+import { isSpinnerStep, NumberInput } from "../Properties/inputs/NumberField";
 import { useDraft } from "../Properties/inputs/useDraft";
 
 interface Props {
@@ -39,7 +39,6 @@ export function GridControls({
   layoutKind,
   onResetUniform,
 }: Props): JSX.Element {
-  const [typedGutter, setTypedGutter] = useDraft(gutterPx);
   return (
     <div
       data-testid="grid-controls"
@@ -73,24 +72,16 @@ export function GridControls({
         />
       </span>
       <Field label="Gutter">
-        <input
-          type="number"
+        <NumberInput
+          label="Gutter (pixels)"
           className="input input-num"
+          title="Gutter width in pixels"
           min={0}
           max={40}
-          value={typedGutter ?? gutterPx}
-          onChange={(e) => {
-            const raw = e.currentTarget.value;
-            setTypedGutter(raw);
-            if (raw !== "") onChangeGutterPx(Number(raw));
-          }}
-          onBlur={() => {
-            setTypedGutter(null);
-            onGutterDone?.();
-          }}
+          value={gutterPx}
+          onChange={onChangeGutterPx}
+          onBlur={onGutterDone}
           data-testid="gutter-px-input"
-          aria-label="Gutter (pixels)"
-          title="Gutter width in pixels"
         />
         {/* The swatch is self-evident next to the gutter size; the word
             "Color" was label-for-a-label. */}

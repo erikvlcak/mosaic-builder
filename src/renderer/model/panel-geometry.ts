@@ -6,6 +6,7 @@
  * that there is one copy.
  */
 
+import type { ImageAnchor } from "./annotations";
 import { rectsFromUniform, uniformLayoutFor } from "./grid-layout";
 import type { FitMode, Panel, PanelTransform, Rotation } from "./panels";
 import type { FigureGrid } from "./types";
@@ -15,6 +16,10 @@ export interface PanelRect {
   y: number;
   w: number;
   h: number;
+}
+
+export function rectContains(r: PanelRect, fx: number, fy: number): boolean {
+  return fx >= r.x && fx <= r.x + r.w && fy >= r.y && fy <= r.y + r.h;
 }
 
 /**
@@ -104,8 +109,8 @@ export function placedScale(
  * image (e.g. a Contain-mode letterbox click, or anywhere outside the
  * image's source bounds).
  *
- * Used by `anchorFromFigure` (interaction/figure-hit.ts), which binds an
- * annotation to the point of the image below it.
+ * Used by `imageAnchorAt`, which binds an annotation to the point of the image
+ * below it.
  *
  * Derivation: the forward chain in `drawPanelImage` is
  *     ctx.translate(rect.cx, rect.cy);
@@ -192,6 +197,19 @@ export function figureToSource(
     }
   }
   return { sx, sy };
+}
+
+/** What binds an annotation at a figure point to the image, or null beside it. */
+export function imageAnchorAt(
+  panelRect: PanelRect,
+  t: PanelTransform,
+  imgW: number,
+  imgH: number,
+  fx: number,
+  fy: number,
+): ImageAnchor | null {
+  const at = figureToSource(panelRect, t, imgW, imgH, fx, fy);
+  return at === null ? null : { imgU: at.sx / imgW, imgV: at.sy / imgH };
 }
 
 /**

@@ -2,10 +2,19 @@ import type { HitFigure } from "../../src/renderer/interaction/figure-hit";
 import type { TextAnnotation } from "../../src/renderer/model/annotations";
 import { deriveFigure } from "../../src/renderer/model/figure-derivations";
 import type { FigureState } from "../../src/renderer/model/figure-state";
+import type { Panel } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { computePanelRects } from "../../src/renderer/render/coords";
 
 export const CANVAS = { widthPx: 800, heightPx: 600, background: "#FFFFFF" };
+
+/** A panel of one cell. */
+export const panel = (
+  id: string,
+  row: number,
+  col: number,
+  more?: Partial<Panel>,
+): Panel => ({ id, row, col, rowSpan: 1, colSpan: 1, ...more });
 
 /** An image of 200 × 100 px that isn't calibrated. */
 export const image = (id: string): ImagePoolItem => ({

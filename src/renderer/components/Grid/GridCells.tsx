@@ -22,6 +22,7 @@ import {
 import { previewForDrop } from "../../dnd/preview-for-drop";
 import { gutterStrips, type GutterStrip } from "../../interaction/figure-hit";
 import { useSpaceHeld } from "../../interaction/InteractionContext";
+import { resolvePointerDown } from "../../interaction/resolve";
 
 export interface DropEvent {
   from: DragPayload;
@@ -300,7 +301,14 @@ function GridCellsImpl({
         // the cursor. Framing and the hand tool own every drag, and the
         // browser ends their pointer events once it starts one of its own.
         const draggable =
-          occupied && !isHidden && !spaceHeld && editingId === null;
+          occupied &&
+          !isHidden &&
+          resolvePointerDown({
+            frameMode: editingId !== null,
+            spaceHeld,
+            button: 0,
+            hit: "placed-panel",
+          }) === "native-dnd";
 
         // editing: no outline here — FrameChrome owns Frame-mode chrome.
         // Hover outline switches to a "not allowed" treatment for invalid drops

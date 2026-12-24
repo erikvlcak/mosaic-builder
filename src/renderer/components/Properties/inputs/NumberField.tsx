@@ -37,6 +37,13 @@ export function NumberField(props: Props): JSX.Element {
   );
 }
 
+interface InputProps extends Omit<Props, "onBlur"> {
+  id?: string;
+  onBlur?: (() => void) | undefined;
+  className?: string;
+  title?: string;
+}
+
 /** The input without a label, for hosts that render their own label row. */
 export function NumberInput({
   id,
@@ -48,8 +55,10 @@ export function NumberInput({
   disabled,
   onChange,
   onBlur,
+  className = "input",
+  title,
   ...rest
-}: Props & { id?: string }): JSX.Element {
+}: InputProps): JSX.Element {
   const testId = rest["data-testid"];
   // With a minimum of 0.001, the 0 of "0.5" would otherwise turn into 0.001
   // under the caret.
@@ -59,7 +68,8 @@ export function NumberInput({
       id={id}
       aria-label={label}
       type="number"
-      className="input"
+      className={className}
+      title={title}
       value={typed ?? value}
       step={step}
       // EOPT (exactOptionalPropertyTypes) requires conditional spread for optional DOM attrs;

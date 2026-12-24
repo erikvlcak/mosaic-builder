@@ -57,7 +57,7 @@ export function useFieldCommit(
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
       // Still dirty: `flush()` seals what a pause may leave open.
-      if (dirtyRef.current) commitPauseRef.current();
+      commitPauseRef.current();
     }, debounceMs);
   }, [debounceMs]);
 

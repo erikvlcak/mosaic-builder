@@ -32,15 +32,11 @@ import {
 } from "../../src/renderer/model/grid-layout";
 import { DEFAULT_TRANSFORM, type Panel } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
-import { hitFigure } from "../helpers/figures";
+import { hitFigure, panel } from "../helpers/figures";
 
 /** The size of what `hitFigure` gives. */
 const W = 800;
 const H = 600;
-
-function panel(id: string, row: number, col: number, more?: Partial<Panel>) {
-  return { id, row, col, rowSpan: 1, colSpan: 1, ...more };
-}
 
 /** 400 × 300 px at 1 px per µm. */
 const IMAGE: ImagePoolItem = {

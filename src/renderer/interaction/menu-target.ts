@@ -8,6 +8,7 @@ import { cellsWithoutPanel } from "../model/panels";
 import { computePanelRectMap, type PanelRect } from "../render/coords";
 import { emptySelection, replaceSelection } from "../state/anno-selection";
 import {
+  annotationHit,
   annotationRect,
   isUserAnno,
   letterRects,
@@ -58,10 +59,7 @@ export function hitsOfSelection(
     state.panels.find((p) => p.id === selection.panelId) ??
     state.panels.find((p) => cellKey(p.row, p.col) === firstCell);
   return {
-    annotation:
-      annotation === undefined
-        ? null
-        : { id: annotation.id, kind: annotation.kind },
+    annotation: annotationHit(annotation),
     letterPanelId: letterPanelId ?? null,
     gutterStrip: false,
     panel:

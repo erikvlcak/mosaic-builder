@@ -12,7 +12,8 @@ import type { Figure, ResolvedAnnotation } from "../model/types";
 import {
   computeCellRects,
   computePanelRectMap,
-  figureToSource,
+  imageAnchorAt,
+  rectContains,
   type PanelRect,
 } from "../render/coords";
 import { placeScaleBar } from "../render/scalebar";
@@ -63,7 +64,7 @@ export interface GutterStrip {
 
 // The least size of an annotation's rect in figure px, and of the area it is
 // clicked in in CSS px, so that a small one can be clicked at any zoom.
-export const MIN_HIT_PX = 8;
+const MIN_HIT_PX = 8;
 
 // In figure px, however thin the gutter is, so that it can be grabbed.
 export const GUTTER_STRIP_PX = 12;
@@ -71,10 +72,6 @@ export const GUTTER_STRIP_PX = 12;
 // Text is not measured: a character is about 0.6 of the size wide.
 function textWidth(text: string, sizePx: number): number {
   return text.length * sizePx * 0.6;
-}
-
-function contains(r: PanelRect, fx: number, fy: number): boolean {
-  return fx >= r.x && fx <= r.x + r.w && fy >= r.y && fy <= r.y + r.h;
 }
 
 /**
@@ -88,7 +85,7 @@ export function panelAt(
 ): string | null {
   let hit: string | null = null;
   for (const [id, r] of panelRectsById) {
-    if (contains(r, fx, fy)) hit = id;
+    if (rectContains(r, fx, fy)) hit = id;
   }
   return hit;
 }
@@ -96,7 +93,7 @@ export function panelAt(
 /**
  * If `(fx, fy)` lands inside an image-bearing panel, return the image's
  * pool entry + the panel rect + the panel's transform — so creation
- * handlers can derive `imgU/imgV` anchors via `figureToSource`. Returns
+ * handlers can derive `imgU/imgV` anchors via `anchorFromFigure`. Returns
  * null when the point is in the figure margin, on an empty/hidden panel,
  * or on a panel without an image.
  */
@@ -129,7 +126,7 @@ export function anchorFromFigure(
   fy: number,
   ctx: ImageContext,
 ): ImageAnchor | null {
-  const src = figureToSource(
+  return imageAnchorAt(
     ctx.panelRect,
     ctx.panel.transform,
     ctx.image.width,
@@ -137,11 +134,6 @@ export function anchorFromFigure(
     fx,
     fy,
   );
-  if (src === null) return null;
-  return {
-    imgU: src.sx / ctx.image.width,
-    imgV: src.sy / ctx.image.height,
-  };
 }
 
 /** The drawn bar with its label, or null when no bar is drawn. */
@@ -248,7 +240,7 @@ export function clickAreas(
   figurePxPerCssPx: number,
 ): ClickAreas {
   const min = MIN_HIT_PX * figurePxPerCssPx;
-  // To the right and down, as the selection outline grows.
+  // To the right and down. The selection outlines are drawn from these too.
   const grown = <R extends PanelRect>(r: R): R => ({
     ...r,
     w: Math.max(min, r.w),
@@ -282,13 +274,13 @@ export function gridHitAt(
   // Drawn on top: the last one, as in `panelAt`.
   const panel = [...state.panels].reverse().find((p) => {
     const rect = rects[p.id];
-    return rect !== undefined && contains(rect, fx, fy);
+    return rect !== undefined && rectContains(rect, fx, fy);
   });
   if (panel !== undefined) return { kind: "panel", panelId: panel.id };
 
   const cells = computeCellRects(state, widthPx, heightPx);
   const gap = cellsWithoutPanel(state.panels, state.rows, state.cols).find(
-    ({ row, col }) => contains(cells[row]![col]!, fx, fy),
+    ({ row, col }) => rectContains(cells[row]![col]!, fx, fy),
   );
   return gap === undefined ? null : { kind: "gap", ...gap };
 }
@@ -377,13 +369,19 @@ export function onGutterStrip(
   fy: number,
 ): boolean {
   return gutterStrips(state, widthPx, heightPx).some(({ rect }) =>
-    contains(rect, fx, fy),
+    rectContains(rect, fx, fy),
   );
 }
 
 export function panelMenuKind(panel: Panel): PanelMenuKind {
   if (panel.hidden === true) return "hidden-panel";
   return panel.imageId !== undefined ? "image" : "empty-panel";
+}
+
+export function annotationHit(
+  a: Pick<UserAnno, "id" | "kind"> | undefined,
+): MenuHits["annotation"] {
+  return a === undefined ? null : { id: a.id, kind: a.kind };
 }
 
 /** Everything a right-click at a point could be about. */
@@ -401,20 +399,17 @@ export function menuHitsAt(
       ? state.panels.find((p) => p.id === inGrid.panelId)
       : undefined;
   const { letters, annotations } = clickAreas(hit, figurePxPerCssPx);
-  const letter = letters.reverse().find((r) => contains(r, fx, fy));
+  const letter = letters.reverse().find((r) => rectContains(r, fx, fy));
   const annotation = annotations
     .reverse()
-    .find(({ rect }) => contains(rect, fx, fy))?.annotation;
+    .find(({ rect }) => rectContains(rect, fx, fy))?.annotation;
   return {
-    annotation:
-      annotation === undefined
-        ? null
-        : { id: annotation.id, kind: annotation.kind },
+    annotation: annotationHit(annotation),
     letterPanelId: letter?.panelId ?? null,
     gutterStrip: onGutterStrip(state, widthPx, heightPx, fx, fy),
     panel:
       panel === undefined ? null : { id: panel.id, kind: panelMenuKind(panel) },
     gap: inGrid?.kind === "gap" ? { row: inGrid.row, col: inGrid.col } : null,
-    inFigure: contains({ x: 0, y: 0, w: widthPx, h: heightPx }, fx, fy),
+    inFigure: rectContains({ x: 0, y: 0, w: widthPx, h: heightPx }, fx, fy),
   };
 }

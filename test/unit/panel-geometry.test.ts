@@ -11,14 +11,10 @@ import type { GridLayout } from "../../src/renderer/model/grid-layout";
 import {
   DEFAULT_TRANSFORM,
   type FitMode,
-  type Panel,
   type PanelTransform,
   type Rotation,
 } from "../../src/renderer/model/panels";
-
-function panel(id: string, row: number, col: number, more?: Partial<Panel>) {
-  return { id, row, col, rowSpan: 1, colSpan: 1, ...more };
-}
+import { panel } from "../helpers/figures";
 
 const UNEVEN: GridLayout = {
   kind: "uniform",

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import type { HitFigure } from "../../src/renderer/interaction/figure-hit";
 import type {
   MenuHits,
   MenuTarget,
@@ -13,24 +12,19 @@ import {
   type CanvasSelection,
 } from "../../src/renderer/interaction/menu-target";
 import type { Annotation } from "../../src/renderer/model/annotations";
-import { deriveFigure } from "../../src/renderer/model/figure-derivations";
 import {
   initialFigureState,
   type FigureState,
 } from "../../src/renderer/model/figure-state";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 import type { FreeRect } from "../../src/renderer/model/grid-layout";
-import { DEFAULT_TRANSFORM, type Panel } from "../../src/renderer/model/panels";
+import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
-import { computePanelRects } from "../../src/renderer/render/coords";
+import { hitFigure, panel } from "../helpers/figures";
 
 type Kind = MenuTarget["kind"];
 /** By kind, so that a new kind of target doesn't compile without its cases. */
 type ByKind<T> = { [K in Kind]: T };
-
-function panel(id: string, row: number, col: number, more?: Partial<Panel>) {
-  return { id, row, col, rowSpan: 1, colSpan: 1, ...more };
-}
 
 const IMAGE: ImagePoolItem = {
   id: "img",
@@ -320,18 +314,7 @@ describe("targetExists", () => {
 
 describe("targetRect", () => {
   function rectIn(state: FigureState, target: MenuTarget): FreeRect | null {
-    const figure = deriveFigure(state, {
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-    });
-    const rects = computePanelRects(figure);
-    const hit: HitFigure = {
-      figure,
-      panelRectsById: new Map(
-        figure.panels.map((p, i) => [p.panelId!, rects[i]!]),
-      ),
-      imagesById: new Map(state.pool.map((image) => [image.id, image])),
-    };
-    return targetRect(target, state, hit);
+    return targetRect(target, state, hitFigure(state));
   }
 
   const CASES: ByKind<[MenuTarget, FreeRect | null]> = {

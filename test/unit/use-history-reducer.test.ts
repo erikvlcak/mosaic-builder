@@ -101,6 +101,24 @@ describe("combinedReducer — an edit that ends where it began", () => {
     expect(c.history.past).toHaveLength(0);
     expect(c.state).toBe(s);
   });
+
+  it("is no step when an ordinary action ends it, and Redo stays", () => {
+    const s = initialFigureState();
+    const undone = { ...s, gutterPx: 30 };
+    const start: Combined = {
+      state: s,
+      history: { past: [], future: [undone] },
+      lastCommitted: s,
+    };
+    // Straight into the state, as an open edit is.
+    const open = { ...start, state: { ...s, outerGutter: !s.outerGutter } };
+    const c = combinedReducer(open, {
+      kind: "dispatch",
+      action: setOuterGutter(s.outerGutter),
+    });
+    expect(c).toEqual(start);
+    expect(c.state).toBe(s);
+  });
 });
 
 describe("combinedReducer — undo/redo", () => {

@@ -84,7 +84,7 @@ function withoutEmptied(before: FigureState, state: FigureState): FigureState {
 }
 
 /**
- * `c` with its transient changes made into one undo step. An edit that ends
+ * `c` with its uncommitted changes made into one undo step. An edit that ends
  * where it began is no step: retyping a size of 12 goes by way of 1.
  */
 function sealed(c: Combined): Combined {
@@ -110,10 +110,7 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
         // Apply but don't push.
         return { ...c, state: next };
       }
-      // Non-transient: push the *previous committed* state, then update.
-      const state = withoutEmptied(c.lastCommitted, next);
-      const history = pushHistory(c.history, c.lastCommitted, state);
-      return { state, history, lastCommitted: state };
+      return sealed({ ...c, state: next });
     }
     case "commit":
       if (ca.isPause && withoutEmptied(c.lastCommitted, c.state) !== c.state) {

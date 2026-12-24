@@ -555,7 +555,7 @@ export const DocumentView = memo(function DocumentView({
     (panelId: string) => {
       const panel = stateRef.current.panels.find((p) => p.id === panelId);
       // Click-to-place: if an unplaced image is armed and this panel is empty,
-      // place it here (same action as a drop) and disarm.
+      // place it here (same action as a drop).
       if (
         selectedThumbId !== null &&
         panel !== undefined &&
@@ -563,7 +563,6 @@ export const DocumentView = memo(function DocumentView({
         panel.hidden !== true
       ) {
         dispatch(placeIntoPanel(selectedThumbId, panelId));
-        setSelectedThumbId(null);
         setPanelInteraction({ mode: "selected", panelId });
         return;
       }
@@ -595,7 +594,6 @@ export const DocumentView = memo(function DocumentView({
 
       if (selectedThumbId !== null) {
         dispatch(placeIntoPanel(selectedThumbId, panelId));
-        setSelectedThumbId(null);
         setPanelInteraction({ mode: "selected", panelId });
         return;
       }
@@ -926,11 +924,13 @@ export const DocumentView = memo(function DocumentView({
     enabled: isActive,
   });
 
+  // `history` is a new object on every render.
+  const { commit: commitHistory } = history;
   /** Ends what is being edited, and gives the state without open edits. */
   const settleEdits = useCallback((): FigureState => {
     flushFieldCommit();
-    return history.commit();
-  }, [flushFieldCommit, history]);
+    return commitHistory();
+  }, [flushFieldCommit, commitHistory]);
   const hit: HitFigure = {
     figure,
     panelRectsById: panelRectsByIdMemo,

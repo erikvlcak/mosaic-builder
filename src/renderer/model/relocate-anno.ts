@@ -1,6 +1,7 @@
 /**
- * Keeps image-bound annotations on their spot of the image. The reducer runs
- * it after every action, so no action has to know which annotations it moves.
+ * Keeps annotations on their panel, and image-bound ones on their spot of the
+ * image. The reducer runs both after every action, so no action has to know
+ * which annotations it moves.
  */
 
 import type { FigureState } from "./figure-state";
@@ -8,7 +9,8 @@ import { MIN_CANVAS_W, MIN_CANVAS_H } from "./figure-state";
 import type { Annotation } from "./annotations";
 import {
   computePanelRectMap,
-  figureToSource,
+  imageAnchorAt,
+  rectContains,
   sourceToFigure,
   type PanelRect,
 } from "./panel-geometry";
@@ -21,6 +23,34 @@ interface PlacedImage {
   transform: PanelTransform;
   width: number;
   height: number;
+}
+
+/**
+ * `next` without the annotations of the panels it lost. A panel can get a new
+ * id and keep its image, as in a merge: what is anchored to it goes along. What
+ * was on any other panel that is gone goes with it, or it would pile up in the
+ * .mosaic file, unseen. Without a `panelId`, an annotation belongs to the
+ * figure and stays. Returns `next` itself when no panel is gone.
+ */
+export function followPanels(
+  prev: FigureState,
+  next: FigureState,
+): FigureState {
+  if (next.panels === prev.panels) return next;
+  const kept = new Set(next.panels.map((p) => p.id));
+  const gone = prev.panels.filter((p) => !kept.has(p.id));
+  if (gone.length === 0) return next;
+
+  let changed = false;
+  const annotations = next.annotations.flatMap((a): Annotation[] => {
+    if (a.panelId === undefined || kept.has(a.panelId)) return [a];
+    changed = true;
+    const imageId = gone.find((p) => p.id === a.panelId)?.imageId;
+    if (imageId === undefined) return [];
+    const heir = next.panels.find((p) => p.imageId === imageId);
+    return heir === undefined ? [] : [{ ...a, panelId: heir.id }];
+  });
+  return changed ? { ...next, annotations } : next;
 }
 
 /**
@@ -42,27 +72,30 @@ export function followImages(
   ) {
     return next;
   }
-  const bound = new Set<string>();
+  const boundIds = new Set<string>();
   for (const { imageId } of next.annotations) {
-    if (imageId !== undefined) bound.add(imageId);
+    if (imageId !== undefined) boundIds.add(imageId);
   }
-  if (bound.size === 0) return next;
+  if (boundIds.size === 0) return next;
 
-  const before = placedImages(prev, bound);
-  const after = placedImages(next, bound);
+  const before = placedImages(prev, boundIds);
+  const after = placedImages(next, boundIds);
   let changed = false;
   const annotations: Annotation[] = [];
   for (const a of next.annotations) {
     const was = a.imageId === undefined ? undefined : before.get(a.imageId);
     const is = a.imageId === undefined ? undefined : after.get(a.imageId);
-    if (was !== undefined && is === undefined) {
-      changed = true;
+    if (is === undefined) {
+      if (was === undefined) annotations.push(a);
+      else changed = true;
       continue;
     }
-    const moved =
-      is === undefined || sameDrawing(was, is)
-        ? a
-        : withImage(was === undefined ? a : reboundWhereItStands(a, was), is);
+    if (sameDrawing(was, is)) {
+      annotations.push(a);
+      continue;
+    }
+    const bound = was === undefined ? a : reboundWhereItStands(a, was);
+    const moved = withImage(bound, is);
     if (moved !== a) changed = true;
     annotations.push(moved);
   }
@@ -116,20 +149,15 @@ function reboundWhereItStands(a: Annotation, image: PlacedImage): Annotation {
   const spot = withImage(a, image) as typeof a;
   if (Math.hypot(spot.x - a.x, spot.y - a.y) < 0.01) return a;
 
-  const inPanel =
-    a.x >= rect.x &&
-    a.x <= rect.x + rect.w &&
-    a.y >= rect.y &&
-    a.y <= rect.y + rect.h;
-  const at = inPanel
-    ? figureToSource(rect, transform, width, height, a.x, a.y)
+  const anchor = rectContains(rect, a.x, a.y)
+    ? imageAnchorAt(rect, transform, width, height, a.x, a.y)
     : null;
-  if (at === null) {
+  if (anchor === null) {
     const { imageId: _image, panelId: _panel, anchor: _anchor, ...free } = a;
     return free;
   }
   if (transform.fit !== "stretch") return a;
-  return { ...a, anchor: { imgU: at.sx / width, imgV: at.sy / height } };
+  return { ...a, anchor };
 }
 
 /**

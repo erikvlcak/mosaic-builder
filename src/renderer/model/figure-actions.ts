@@ -26,7 +26,7 @@ import {
 } from "./merge";
 import type { Annotation, AnnotationKind } from "./annotations";
 import type { Corner as AnnoCorner, GlobalAnnoStyle } from "./global-style";
-import { followImages } from "./relocate-anno";
+import { followImages, followPanels } from "./relocate-anno";
 import { sameValue } from "./same-value";
 import {
   hasEqualTracks,
@@ -427,7 +427,7 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
   // A project opens as it was saved.
   return next === s || a.type === "RESET_TO_STATE"
     ? next
-    : followImages(s, next);
+    : followImages(s, followPanels(s, next));
 }
 
 function reduce(s: FigureState, a: FigureAction): FigureState {
@@ -568,7 +568,6 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       // Released imageIds simply stay in the pool unplaced — no pool mutation.
       const keptPanelIds = new Set(r.panels.map((p) => p.id));
       const letterOverrides = filterOverrides(s.letterOverrides, keptPanelIds);
-      const annotations = keepOnPanels(s.annotations, s.panels, r.panels);
       // Resizing the grid invalidates per-track weights (length changes) and
       // any free-form rects (some panels may not exist in the new dims).
       // Easiest correct behavior: revert to a uniform layout.
@@ -578,7 +577,6 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
         cols,
         panels: r.panels,
         letterOverrides,
-        annotations,
         layout: uniformLayoutFor(rows, cols),
       };
     }
@@ -627,14 +625,12 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
           letterOverrides = { ...letterOverrides, [merged.id]: tlOverride };
         }
       }
-      const annotations = keepOnPanels(s.annotations, s.panels, nextPanels);
       // Merge mints a fresh panel id; any free-form rects keyed by old ids
       // would dangle. Reverting to uniform is simpler than rect surgery.
       return {
         ...s,
         panels: nextPanels,
         letterOverrides,
-        annotations,
         layout: uniformLayoutFor(s.rows, s.cols),
       };
     }
@@ -643,14 +639,12 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       const next = unmergePanel(s.panels, a.panelId);
       if (next === s.panels) return s;
       const letterOverrides = deleteOverride(s.letterOverrides, a.panelId);
-      const annotations = keepOnPanels(s.annotations, s.panels, next);
       // Same rationale as MERGE_CELLS: unmerged panels have fresh ids; revert
       // to uniform.
       return {
         ...s,
         panels: next,
         letterOverrides,
-        annotations,
         layout: uniformLayoutFor(s.rows, s.cols),
       };
     }
@@ -686,8 +680,6 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
     }
 
     case "ROTATE_PANEL_90": {
-      const target = findPanelById(s.panels, a.panelId);
-      if (target === undefined || target.transform === undefined) return s;
       const r = mapPanel(s.panels, a.panelId, (p) => {
         if (p.transform === undefined) return p;
         const next = ((p.transform.rotation + 90) % 360) as Rotation;
@@ -706,8 +698,6 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
     }
 
     case "FLIP_PANEL_H": {
-      const target = findPanelById(s.panels, a.panelId);
-      if (target === undefined || target.transform === undefined) return s;
       const r = mapPanel(s.panels, a.panelId, (p) =>
         p.transform === undefined
           ? p
@@ -717,8 +707,6 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
     }
 
     case "FLIP_PANEL_V": {
-      const target = findPanelById(s.panels, a.panelId);
-      if (target === undefined || target.transform === undefined) return s;
       const r = mapPanel(s.panels, a.panelId, (p) =>
         p.transform === undefined
           ? p
@@ -753,16 +741,7 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
         return r.changed ? { ...s, panels: r.panels } : s;
       }
       if (!isValidCrop(a.crop)) return s;
-      const existing = target.transform.crop;
-      if (
-        existing !== undefined &&
-        existing.x === a.crop.x &&
-        existing.y === a.crop.y &&
-        existing.w === a.crop.w &&
-        existing.h === a.crop.h
-      ) {
-        return s;
-      }
+      if (sameValue(target.transform.crop, a.crop)) return s;
       const nextCrop: PanelCrop = {
         x: a.crop.x,
         y: a.crop.y,
@@ -897,9 +876,7 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
         };
       }
       const existing = s.letterOverrides[a.panelId];
-      if (existing !== undefined && overridesEqual(existing, normalized)) {
-        return s;
-      }
+      if (sameValue(existing, normalized)) return s;
       return {
         ...s,
         letterOverrides: { ...s.letterOverrides, [a.panelId]: normalized },
@@ -1014,18 +991,14 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       // Same content-exclusion rule as Hide.
       if (target.imageId !== undefined) return s;
       const panels = s.panels.filter((p) => p.id !== a.panelId);
-      // Drop the per-panel letter override and any annotations anchored
-      // to this panel (text/symbol/box keyed by panelId, plus scale bars
-      // — though scale bars require an image and so won't appear here).
       const letterOverrides = deleteOverride(s.letterOverrides, a.panelId);
-      const annotations = keepOnPanels(s.annotations, s.panels, panels);
       // Drop the deleted panel's rect entry from a free layout; uniform
       // layouts don't need touching.
       const layout: GridLayout =
         s.layout.kind === "free" && a.panelId in s.layout.rects
           ? { kind: "free", rects: omitKey(s.layout.rects, a.panelId) }
           : s.layout;
-      return { ...s, panels, letterOverrides, annotations, layout };
+      return { ...s, panels, letterOverrides, layout };
     }
 
     case "RESTORE_PANEL_AT": {
@@ -1173,31 +1146,6 @@ function isHexColor(s: string): boolean {
  * Return a fresh letterOverrides object containing only entries whose key
  * is in `keepIds`. Always allocates a new object.
  */
-/**
- * The annotations once `before` has become `after`. A panel can get a new id
- * and keep its image, as in a merge: what is anchored to it goes along. What
- * was on any other panel that is gone goes with it, or it would pile up in the
- * .mosaic file, unseen. Without a `panelId`, an annotation belongs to the
- * figure and stays. Returns the same array when nothing changes.
- */
-function keepOnPanels(
-  annotations: Annotation[],
-  before: readonly Panel[],
-  after: readonly Panel[],
-): Annotation[] {
-  let changed = false;
-  const kept = annotations.flatMap((an): Annotation[] => {
-    if (an.panelId === undefined) return [an];
-    if (after.some((p) => p.id === an.panelId)) return [an];
-    changed = true;
-    const imageId = before.find((p) => p.id === an.panelId)?.imageId;
-    if (imageId === undefined) return [];
-    const heir = after.find((p) => p.imageId === imageId);
-    return heir === undefined ? [] : [{ ...an, panelId: heir.id }];
-  });
-  return changed ? kept : annotations;
-}
-
 function filterOverrides(
   overrides: Record<string, LetterOverride>,
   keepIds: Set<string>,
@@ -1262,27 +1210,6 @@ function normalizeOverride(o: LetterOverride): LetterOverride | null {
   }
   if (out.text === undefined && out.style === undefined) return null;
   return out;
-}
-
-/**
- * Shallow-equal compare for two normalized overrides. Used to short-circuit
- * the reducer to a `===` no-op when nothing actually changed (preserves the
- * memoization contract documented in CLAUDE.md).
- */
-function overridesEqual(a: LetterOverride, b: LetterOverride): boolean {
-  if (a.text !== b.text) return false;
-  const sa = a.style;
-  const sb = b.style;
-  if (sa === undefined && sb === undefined) return true;
-  if (sa === undefined || sb === undefined) return false;
-  return (
-    sa.color === sb.color &&
-    sa.bgColor === sb.bgColor &&
-    sa.font === sb.font &&
-    sa.sizePt === sb.sizePt &&
-    sa.bold === sb.bold &&
-    sa.italic === sb.italic
-  );
 }
 
 /**

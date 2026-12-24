@@ -4,7 +4,6 @@ import {
   newSymbol,
   newText,
 } from "../../src/renderer/components/Annotations/new-annotation";
-import type { HitFigure } from "../../src/renderer/interaction/figure-hit";
 import type {
   SymbolAnnotation,
   TextAnnotation,
@@ -54,11 +53,11 @@ import {
   findPanelAt,
 } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
-import { computePanelRects } from "../../src/renderer/render/coords";
 import {
   drawFigure,
   type DrawCtx,
 } from "../../src/renderer/render/draw-figure";
+import { CANVAS, hitFigure } from "../helpers/figures";
 
 const IMG_A: ImagePoolItem = {
   id: "a",
@@ -473,7 +472,6 @@ describe("figureReducer image-bound annotation behavior", () => {
   });
 });
 
-const CANVAS = { widthPx: 800, heightPx: 600, background: "#FFFFFF" };
 const IMG: ImagePoolItem = {
   id: "img",
   filename: "a.png",
@@ -557,18 +555,6 @@ function drawnAt(state: FigureState, u: number, v: number): Point {
 
 function run(state: FigureState, ...actions: FigureAction[]): FigureState {
   return actions.reduce(figureReducer, state);
-}
-
-function hitFigure(state: FigureState): HitFigure {
-  const figure = deriveFigure(state, { canvas: CANVAS });
-  const rects = computePanelRects(figure);
-  return {
-    figure,
-    panelRectsById: new Map(
-      figure.panels.map((p, i) => [p.panelId!, rects[i]!]),
-    ),
-    imagesById: new Map(state.pool.map((p) => [p.id, p])),
-  };
 }
 
 const SPOTS: Point[] = [

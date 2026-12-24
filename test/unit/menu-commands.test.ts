@@ -1,45 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { menuCommands } from "../../src/renderer/components/ContextMenu/menu-commands";
-import type { TextAnnotation } from "../../src/renderer/model/annotations";
 import { initialDefaultSymbolStyle } from "../../src/renderer/model/default-symbol-style";
 import type { FigureAction } from "../../src/renderer/model/figure-actions";
-import { deriveFigure } from "../../src/renderer/model/figure-derivations";
 import {
   initialFigureState,
   type FigureState,
 } from "../../src/renderer/model/figure-state";
 import type { PanelInteraction } from "../../src/renderer/model/panel-interaction";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
-import type { ImagePoolItem } from "../../src/renderer/model/pool";
-
-function image(id: string, more?: Partial<ImagePoolItem>): ImagePoolItem {
-  return {
-    id,
-    filename: `${id}.png`,
-    filePath: `/${id}.png`,
-    mime: "image/png",
-    width: 400,
-    height: 300,
-    bitDepth: 8,
-    ...more,
-  };
-}
-
-function label(id: string): TextAnnotation {
-  return {
-    id,
-    kind: "text",
-    z: 1,
-    x: 300,
-    y: 50,
-    text: id,
-    font: "Arial",
-    sizePt: 10,
-    bold: false,
-    italic: false,
-    color: "#000000",
-  };
-}
+import { hitFigure, image, label } from "../helpers/figures";
 
 function setup() {
   const cell = { rowSpan: 1, colSpan: 1, transform: DEFAULT_TRANSFORM };
@@ -49,9 +18,10 @@ function setup() {
     cols: 3,
     pool: [
       image("raw"),
-      image("calibrated", {
+      {
+        ...image("calibrated"),
         calibration: { unit: "um", pixelsPerUnit: 1, source: "manual" },
-      }),
+      },
       image("in-tray"),
     ],
     panels: [
@@ -59,7 +29,7 @@ function setup() {
       { id: "p2", row: 0, col: 1, ...cell, imageId: "calibrated" },
       { id: "p3", row: 0, col: 2, rowSpan: 1, colSpan: 1 },
     ],
-    annotations: [label("a"), label("b")],
+    annotations: [label("a", 300, 50), { ...label("b", 300, 50), text: "b" }],
   };
   const calls = {
     dispatch: vi.fn<(action: FigureAction) => void>(),
@@ -72,13 +42,7 @@ function setup() {
   const commands = menuCommands({
     ...calls,
     state,
-    hit: {
-      figure: deriveFigure(state, {
-        canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      }),
-      panelRectsById: new Map(),
-      imagesById: new Map(state.pool.map((i) => [i.id, i])),
-    },
+    hit: hitFigure(state),
     symbolStyle: initialDefaultSymbolStyle(),
     wrapperRef: { current: null },
     setPanelInteraction: (next) => {

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { clamp } from "../../render/coords";
 import { NumberInput } from "../Properties/inputs/NumberField";
 import { useMenu } from "./ContextMenu";
 
@@ -145,10 +146,9 @@ export function MenuStepper({
   onChange,
 }: StepperProps): JSX.Element {
   const menu = useMenu();
-  const clamp = (n: number): number => Math.min(max, Math.max(min, n));
 
   function stepButton(name: string, sign: string, by: number): JSX.Element {
-    const next = clamp(value + by);
+    const next = clamp(value + by, min, max);
     const atEnd = next === value;
     return (
       <button
