@@ -1,6 +1,10 @@
 import { access } from "node:fs/promises";
 import sharp, { type Metadata, type Sharp } from "sharp";
 import type { ImageHeader, WorkingCopyDto } from "../../preload/api";
+import {
+  gigabytesRoundedUp,
+  MAX_FILE_BYTES,
+} from "../../renderer/model/file-size";
 import { fileStamp } from "../file-stamp";
 import type { ImageMime } from "../mime";
 import { ImageRefusedError } from "./refused";
@@ -93,6 +97,12 @@ export async function openImage(
   filePath: string,
   mime: ImageMime,
 ): Promise<OpenedImage> {
+  const { bytes } = await fileStamp(filePath);
+  if (bytes > MAX_FILE_BYTES) {
+    throw refused(
+      `it is ${gigabytesRoundedUp(bytes)} GB, and the limit is 4 GB`,
+    );
+  }
   const isTiff = mime === "image/tiff";
   const tags = isTiff ? await readTiffTags(filePath) : undefined;
   if (tags !== undefined) refuseUnsupported(tags);

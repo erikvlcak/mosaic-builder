@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stat, writeFile } from "node:fs/promises";
+import { stat, truncate, writeFile } from "node:fs/promises";
 import { deflateSync } from "node:zlib";
 import sharp, { type Sharp } from "sharp";
 import type { ImageMime } from "../../src/main/mime";
@@ -262,6 +262,29 @@ describe("refusals", () => {
     const damaged = { code: "refused", reason: DAMAGED };
     expect(await refusal(probeImage(file, mime))).toEqual(damaged);
     expect(await refusal(makeWorkingCopy(file, mime))).toEqual(damaged);
+  });
+
+  /** A good image: zeros after its end only make the file longer. */
+  async function ofLength(bytes: number): Promise<string> {
+    const file = await saved("long.png", flat(4, 3).png());
+    await truncate(file, bytes);
+    return file;
+  }
+
+  it.each([
+    ["header", probeImage],
+    ["copy", makeWorkingCopy],
+  ])("refuses the %s of a file over 4 GB", async (_, read) => {
+    const file = await ofLength(4_000_000_001);
+    await expect(read(file, PNG)).rejects.toMatchObject({
+      code: "refused",
+      reason: "it is 4.1 GB, and the limit is 4 GB",
+    });
+  });
+
+  it("opens a file of exactly 4 GB", async () => {
+    const file = await ofLength(4_000_000_000);
+    expect(await probeImage(file, PNG)).toMatchObject({ width: 4, height: 3 });
   });
 
   it("refuses only the copy of a TIFF cut off in its pixels", async () => {

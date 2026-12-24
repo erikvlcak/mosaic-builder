@@ -218,6 +218,19 @@ describe("paintPicture", () => {
       }),
     ).rejects.toMatchObject({ code: "refused" });
   });
+
+  it("refuses an original over 4 GB", async () => {
+    const filePath = inDir("long.png");
+    await sharp({
+      create: { width: 20, height: 20, channels: 3, background: "red" },
+    })
+      .png()
+      .toFile(filePath);
+    await truncate(filePath, 4_000_000_001);
+    await expect(
+      painted({ width: 20, height: 20, picture: { filePath } }),
+    ).rejects.toMatchObject({ reason: "it is 4.1 GB, and the limit is 4 GB" });
+  });
 });
 
 /** One flat colour, `value` in every channel. */
