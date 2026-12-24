@@ -74,6 +74,25 @@ describe("RelinkModal", () => {
     );
   });
 
+  it("says that only the first page of a located file is used (D5)", async () => {
+    open();
+    const stack = { ...FOUND, filePath: "/new/stack.tif", pages: 20 };
+    await pick(() =>
+      Promise.resolve({ canceled: false, files: [stack], refused: [] }),
+    );
+    expect(screen.getByRole("status").textContent).toBe(
+      "stack.tif has 20 pages. Only the first one is used.",
+    );
+  });
+
+  it("says nothing about pages for a file with one", async () => {
+    open();
+    await pick(() =>
+      Promise.resolve({ canceled: false, files: [FOUND], refused: [] }),
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it.each<[string, () => Promise<OpenImagesResult>, string | undefined]>([
     [
       "a cancelled dialog",

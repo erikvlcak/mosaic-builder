@@ -30,12 +30,7 @@ export function importNotices(r: {
   files: readonly OpenedImageDto[];
   refused: readonly string[];
 }): { kind: "error" | "info"; message: string }[] {
-  const multiPage = r.files
-    .filter((f) => f.pages > 1)
-    .map(
-      (f) =>
-        `${basename(f.filePath)} has ${f.pages} pages. Only the first one is used.`,
-    );
+  const multiPage = pageNotices(r.files);
   const notices: ReturnType<typeof importNotices> = [];
   if (r.refused.length > 0) {
     notices.push({ kind: "error", message: oneMessage(r.refused) });
@@ -44,6 +39,16 @@ export function importNotices(r: {
     notices.push({ kind: "info", message: oneMessage(multiPage) });
   }
   return notices;
+}
+
+/** A sentence for each file that has more pages than the app uses (design D5). */
+export function pageNotices(files: readonly OpenedImageDto[]): string[] {
+  return files
+    .filter((f) => f.pages > 1)
+    .map(
+      (f) =>
+        `${basename(f.filePath)} has ${f.pages} pages. Only the first one is used.`,
+    );
 }
 
 /** One sentence per line, short enough for a toast. */

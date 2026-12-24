@@ -1,10 +1,7 @@
 import { useState } from "react";
+import { basename } from "../../basename";
+import { oneMessage, pageNotices } from "../../image/picked-files";
 import type { RelinkPatch } from "../../model/figure-actions";
-
-function basename(p: string): string {
-  const ix = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
-  return ix >= 0 ? p.slice(ix + 1) : p;
-}
 
 export interface MissingEntry {
   imageId: string;
@@ -42,6 +39,7 @@ export function RelinkModal({
   );
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notices, setNotices] = useState<readonly string[]>([]);
 
   async function onLocate(entry: MissingEntry): Promise<void> {
     setBusy(entry.imageId);
@@ -78,6 +76,7 @@ export function RelinkModal({
         return next;
       });
       setPending((prev) => prev.filter((p) => p.imageId !== entry.imageId));
+      setNotices((prev) => [...prev, ...pageNotices([f])]);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -213,6 +212,19 @@ export function RelinkModal({
               })}
             </tbody>
           </table>
+        )}
+        {notices.length > 0 && (
+          <p
+            role="status"
+            style={{
+              margin: "10px 0 0",
+              color: "var(--c-text-muted)",
+              fontSize: 12,
+              whiteSpace: "pre-line",
+            }}
+          >
+            {oneMessage(notices)}
+          </p>
         )}
         {error !== null && (
           <p
