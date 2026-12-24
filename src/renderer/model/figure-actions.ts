@@ -6,13 +6,17 @@ import type {
   FitMode,
   Rotation,
 } from "./panels";
-import { DEFAULT_TRANSFORM, findPanelAt, isValidCrop } from "./panels";
+import {
+  DEFAULT_TRANSFORM,
+  findPanelAt,
+  isValidCrop,
+  newPanelId,
+} from "./panels";
 import type {
   FigureState,
   LetterOverride,
   LetterPattern,
 } from "./figure-state";
-import { newPanelId } from "./figure-state";
 import { resizePanels } from "./grid-resize";
 import {
   canMergeSelection,

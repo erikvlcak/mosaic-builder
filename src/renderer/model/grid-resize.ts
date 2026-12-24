@@ -1,14 +1,8 @@
-import type { Panel } from "./panels";
+import { newPanelId, type Panel } from "./panels";
 
 export interface ResizeResult {
   panels: Panel[];
   releasedImageIds: string[];
-}
-
-let __resizeIdCounter = 0;
-function freshId(): string {
-  __resizeIdCounter += 1;
-  return `panel-resize-${__resizeIdCounter}`;
 }
 
 /**
@@ -68,7 +62,7 @@ export function resizePanels(
     for (let r = r0; r < r1; r++) {
       for (let c = c0; c < c1; c++) {
         const np: Panel = {
-          id: freshId(),
+          id: newPanelId(),
           row: r,
           col: c,
           rowSpan: 1,
@@ -91,7 +85,7 @@ export function resizePanels(
     for (let c = 0; c < toCols; c++) {
       if (cover[r * toCols + c] === null) {
         const np: Panel = {
-          id: freshId(),
+          id: newPanelId(),
           row: r,
           col: c,
           rowSpan: 1,

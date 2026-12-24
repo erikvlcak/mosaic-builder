@@ -72,6 +72,14 @@ export function isValidCrop(c: PanelCrop): boolean {
   return true;
 }
 
+/**
+ * Random, because a figure outlives the app that made it: a counter would start
+ * over at the next launch and hand out ids that the opened file already has.
+ */
+export function newPanelId(): string {
+  return `panel-${crypto.randomUUID()}`;
+}
+
 export interface Panel {
   id: string;
   row: number;
