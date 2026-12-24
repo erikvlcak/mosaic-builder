@@ -41,6 +41,17 @@ function equalWeights(n: number): number[] {
 }
 
 /**
+ * Whether all rows have the same size, and all columns. Dragging rounds the
+ * weights, so a third that was dragged away and back is 0.333333333333.
+ */
+export function hasEqualTracks(layout: GridLayout): boolean {
+  if (layout.kind !== "uniform") return false;
+  return [layout.colWeights, layout.rowWeights].every((weights) =>
+    weights.every((w) => Math.abs(w - 1 / weights.length) < 1e-9),
+  );
+}
+
+/**
  * Why pairwise: track-drag math touches only the two tracks adjacent to the
  * dragged gutter line. Other tracks' weights are unchanged, which keeps
  * interactions composable (drag one gutter doesn't reflow the whole figure).

@@ -84,6 +84,7 @@ import {
   setTrackWeightAction,
   resizePanelFreeformAction,
   resetToUniformGridAction,
+  setLettersEnabled,
   relinkPoolImage,
   removeFromPool,
   resetToState,
@@ -1629,6 +1630,11 @@ export const DocumentView = memo(function DocumentView({
                 onUnmerge: unmerge,
                 onDuplicate: duplicate,
                 onDeleteAnnotations: removeAnnotations,
+                onOpenStyle: setOpenStylePopover,
+                onHideLetters: () => {
+                  dispatch(setLettersEnabled(false));
+                  setSelectedAnnotationIds(emptySelection());
+                },
               }}
               onClose={closeMenu}
               onSettle={settleEdits}

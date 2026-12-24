@@ -44,7 +44,39 @@ describe("NumberField", () => {
     fireEvent.change(input, { target: { value: "" } });
     for (const c of onChange.mock.calls) expect(Number.isNaN(c[0])).toBe(false);
   });
+
+  it("leaves a number below the minimum alone while it is typed", () => {
+    render(<ControlledNumber />);
+    const input = screen.getByLabelText<HTMLInputElement>("Length");
+    for (const typed of ["", "0", "0.5"]) {
+      fireEvent.change(input, { target: { value: typed } });
+      expect(input.value).toBe(typed);
+    }
+    expect(screen.getByText("Now 0.5")).toBeTruthy();
+    fireEvent.change(input, { target: { value: "0" } });
+    fireEvent.blur(input);
+    expect(input.value).toBe("0.001");
+  });
+
+  it("shows a value that changes while it has the focus", () => {
+    render(<ControlledNumber />);
+    const input = screen.getByLabelText<HTMLInputElement>("Length");
+    fireEvent.change(input, { target: { value: "0" } });
+    fireEvent.click(screen.getByText("Undo"));
+    expect(input.value).toBe("100");
+  });
 });
+
+function ControlledNumber(): JSX.Element {
+  const [v, setV] = useState(100);
+  return (
+    <>
+      <NumberField label="Length" value={v} min={0.001} onChange={setV} />
+      <span>Now {v}</span>
+      <button onClick={() => setV(100)}>Undo</button>
+    </>
+  );
+}
 
 function ControlledText({
   onChange,

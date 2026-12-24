@@ -181,7 +181,7 @@ function DuplicateItem({ ids, env }: CommandProps): JSX.Element {
   return <MenuItem label="Duplicate" onSelect={() => env.onDuplicate(ids)} />;
 }
 
-function DeleteItem({
+export function DeleteItem({
   label,
   ids,
   env,

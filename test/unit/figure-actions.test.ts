@@ -1807,6 +1807,14 @@ describe("RESET_TO_UNIFORM_GRID", () => {
     const s1 = figureReducer(s0, resetToUniformGridAction());
     expect(s1).toBe(s0);
   });
+
+  it("is a ===-no-op for thirds dragged away and back", () => {
+    let s = figureReducer(initialFigureState(), resizeGrid(1, 3));
+    for (const weight of [0.5, 1 / 3]) {
+      s = figureReducer(s, setTrackWeightAction("col", 0, weight));
+    }
+    expect(figureReducer(s, resetToUniformGridAction())).toBe(s);
+  });
 });
 
 describe("layout housekeeping across grid mutations", () => {

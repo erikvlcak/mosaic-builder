@@ -6,6 +6,8 @@ import type { FigureState } from "../../model/figure-state";
 import type { CellCoord } from "../../model/merge";
 import { SeveralMenu, SymbolMenu, TextMenu } from "./AnnotationMenus";
 import { ContextMenu } from "./ContextMenu";
+import { GutterMenu } from "./GutterMenu";
+import { LetterMenu } from "./LetterMenu";
 import {
   EmptyPanelMenu,
   GapMenu,
@@ -13,6 +15,7 @@ import {
   ImageMenu,
 } from "./PanelMenus";
 import { PaneMenu } from "./PaneMenu";
+import { ScaleBarMenu } from "./ScaleBarMenu";
 
 /** What the menus read and call. */
 export interface MenuEnv {
@@ -40,6 +43,9 @@ export interface MenuEnv {
   onUnmerge: (panelId: string) => void;
   onDuplicate: (annotationIds: readonly string[]) => void;
   onDeleteAnnotations: (annotationIds: readonly string[]) => void;
+  /** Opens a popover of the toolbar's STYLE group. */
+  onOpenStyle: (popover: "letters" | "scalebar") => void;
+  onHideLetters: () => void;
 }
 
 interface Props {
@@ -131,8 +137,22 @@ function contentFor(
         ),
       };
     case "gutter":
-    case "scalebar":
+      return { label: "Gutter", items: <GutterMenu env={env} /> };
+    case "scalebar": {
+      const anno = env.state.annotations.find(
+        (a) => a.id === target.annotationId,
+      );
+      if (anno?.kind !== "scalebar") return null;
+      return {
+        label: "Scale bar",
+        items: <ScaleBarMenu anno={anno} env={env} />,
+      };
+    }
     case "letter":
+      return {
+        label: "Letter",
+        items: <LetterMenu panelId={target.panelId} env={env} />,
+      };
     case "tray-image":
       return null;
     default: {

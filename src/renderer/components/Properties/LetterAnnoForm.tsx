@@ -31,6 +31,37 @@ type LetterOverrideStyle = NonNullable<LetterOverride["style"]>;
 type StyleField = keyof LetterOverrideStyle;
 type StylePatch = { [K in StyleField]?: LetterOverrideStyle[K] | undefined };
 
+/** Without words the letter is automatic again; its own style stays. */
+export function withLetterText(
+  override: LetterOverride | undefined,
+  text: string,
+): LetterOverride {
+  const next: LetterOverride = {};
+  if (text !== "") next.text = text;
+  if (override?.style !== undefined) next.style = override.style;
+  return next;
+}
+
+/**
+ * `undefined` removes a field (i.e. switches it back to "use global"). The
+ * reducer's `normalizeOverride` collapses an empty override to a delete, so
+ * removing the last field drops the entry.
+ */
+export function withLetterStyle(
+  override: LetterOverride | undefined,
+  patch: StylePatch,
+): LetterOverride {
+  const style = Object.fromEntries(
+    Object.entries({ ...override?.style, ...patch }).filter(
+      ([, value]) => value !== undefined,
+    ),
+  ) as LetterOverrideStyle;
+  const next: LetterOverride = {};
+  if (override?.text !== undefined) next.text = override.text;
+  if (Object.keys(style).length > 0) next.style = style;
+  return next;
+}
+
 interface Props {
   panelId: string;
   /** Current override (may be undefined if the letter is fully derived). */
@@ -58,32 +89,17 @@ export function LetterAnnoForm({
   const overrideText = override?.text;
 
   /**
-   * Build a fresh override that updates the given style fields, then dispatch.
-   * `undefined` removes a key (i.e. switches that field back to "use global").
    * Fields that change together must come in one call: each call starts from
-   * the rendered override, so a second one would undo the first. The reducer's
-   * `normalizeOverride` collapses an empty override to a delete, so a
-   * fully-cleared form drops the entry.
+   * the rendered override, so a second one would undo the first.
    */
   function patchStyle(patch: StylePatch, immediate = false): void {
-    const nextStyle = Object.fromEntries(
-      Object.entries({ ...overrideStyle, ...patch }).filter(
-        ([, value]) => value !== undefined,
-      ),
-    ) as LetterOverrideStyle;
-    const next: LetterOverride = {};
-    if (overrideText !== undefined) next.text = overrideText;
-    if (Object.keys(nextStyle).length > 0) next.style = nextStyle;
-    dispatch(setLetterOverride(panelId, next));
+    dispatch(setLetterOverride(panelId, withLetterStyle(override, patch)));
     commit.markDirty();
     if (immediate) commit.flush();
   }
 
   function patchText(s: string): void {
-    const next: LetterOverride = {};
-    if (s !== "") next.text = s;
-    if (overrideStyle !== undefined) next.style = overrideStyle;
-    dispatch(setLetterOverride(panelId, next));
+    dispatch(setLetterOverride(panelId, withLetterText(override, s)));
     commit.markDirty();
   }
 

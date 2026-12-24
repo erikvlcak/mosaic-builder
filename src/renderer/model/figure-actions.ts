@@ -24,6 +24,7 @@ import type { Annotation, AnnotationKind } from "./annotations";
 import type { Corner as AnnoCorner, GlobalAnnoStyle } from "./global-style";
 import { relocateImageBoundAnnotations } from "./relocate-anno";
 import {
+  hasEqualTracks,
   setTrackWeight,
   uniformLayoutFor,
   resizePanelFreeform,
@@ -1198,16 +1199,8 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
     }
 
     case "RESET_TO_UNIFORM_GRID": {
-      const fresh = uniformLayoutFor(s.rows, s.cols);
-      if (
-        s.layout.kind === "uniform" &&
-        fresh.kind === "uniform" &&
-        arraysEqual(s.layout.colWeights, fresh.colWeights) &&
-        arraysEqual(s.layout.rowWeights, fresh.rowWeights)
-      ) {
-        return s;
-      }
-      return { ...s, layout: fresh };
+      if (hasEqualTracks(s.layout)) return s;
+      return { ...s, layout: uniformLayoutFor(s.rows, s.cols) };
     }
 
     default: {
@@ -1217,12 +1210,6 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
       return s;
     }
   }
-}
-
-function arraysEqual(a: readonly number[], b: readonly number[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
 }
 
 function omitKey<T>(map: Record<string, T>, key: string): Record<string, T> {
