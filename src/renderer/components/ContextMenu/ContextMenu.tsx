@@ -1,0 +1,238 @@
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type FocusEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  type SyntheticEvent,
+} from "react";
+import { createPortal } from "react-dom";
+import { useDocumentActive } from "../../tabs/DocumentActiveContext";
+import { controlForKey, isTextEntry } from "./menu-keys";
+import { placeMenu } from "./place-menu";
+
+interface Menu {
+  /** Makes an instant change its own undo step, apart from a pending edit. */
+  run: (action: () => void) => void;
+  close: () => void;
+}
+
+const MenuContext = createContext<Menu | null>(null);
+
+/** For what is inside a `ContextMenu`. */
+export function useMenu(): Menu {
+  const menu = useContext(MenuContext);
+  if (menu === null) throw new Error("useMenu needs a ContextMenu around it");
+  return menu;
+}
+
+interface Props {
+  /** The point it opens at, in window coordinates. */
+  x: number;
+  y: number;
+  /** Accessible name of the menu. */
+  label: string;
+  onClose: () => void;
+  /** Turns what is pending into an undo step; does nothing when all is saved. */
+  onSettle?: () => void;
+  children: ReactNode;
+}
+
+/**
+ * The menu of a right-click (right-click menu, design D1). It lives in the
+ * page body, because the canvas pane, the tray and the tab strip clip.
+ *
+ * The layer around it takes the press that closes the menu, so that press does
+ * nothing else (D9). It has to be gone on `pointerdown`: a right press's
+ * `contextmenu` follows at once, and must land on what is below for the menu
+ * to move there (D29).
+ */
+export function ContextMenu({
+  x,
+  y,
+  label,
+  onClose,
+  onSettle,
+  children,
+}: Props): JSX.Element {
+  const layerRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const focusedRef = useRef<Element | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const onSettleRef = useRef(onSettle);
+  onSettleRef.current = onSettle;
+  const documentActive = useDocumentActive();
+  const [place, setPlace] = useState(() =>
+    placeMenu({ x, y, width: 0, height: 0, ...windowSize() }),
+  );
+
+  const menu = useMemo(() => {
+    const settle = (): void => onSettleRef.current?.();
+    return {
+      settle,
+      run: (action: () => void): void => {
+        settle();
+        action();
+        settle();
+      },
+      close: (): void => {
+        settle();
+        onCloseRef.current();
+      },
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const layer = layerRef.current;
+    const el = menuRef.current;
+    if (layer === null || el === null) return;
+    const measure = (): void => {
+      const borders = el.offsetHeight - el.clientHeight;
+      const next = placeMenu({
+        x,
+        y,
+        width: el.offsetWidth,
+        height: el.scrollHeight + borders,
+        ...windowSize(),
+      });
+      setPlace((now) =>
+        now.left === next.left &&
+        now.top === next.top &&
+        now.maxHeight === next.maxHeight
+          ? now
+          : next,
+      );
+    };
+    measure();
+    // The layer is as large as the window, so it reports the window's size.
+    const observer = new ResizeObserver(measure);
+    observer.observe(layer);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [x, y]);
+
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (el === null) return;
+    const before = document.activeElement;
+    el.focus({ preventScroll: true });
+    // React swallows the `change` a color input fires when its picker closes,
+    // and that is the end of a visit to the picker (D23).
+    el.addEventListener("change", menu.settle);
+    return () => {
+      el.removeEventListener("change", menu.settle);
+      // Not a moment later: a text field that a command opens takes the focus
+      // in the next frame, and loses its text when it loses the focus.
+      if (
+        before instanceof HTMLElement &&
+        el.contains(document.activeElement)
+      ) {
+        before.focus({ preventScroll: true });
+      }
+    };
+  }, [menu]);
+
+  useLayoutEffect(() => {
+    // A change can take the focused control away, and the menu's keys with it.
+    // Between two controls the page has the focus too: taking it there would
+    // keep a click from reaching the field it is on.
+    if (
+      document.activeElement === document.body &&
+      focusedRef.current?.isConnected === false
+    ) {
+      menuRef.current?.focus({ preventScroll: true });
+    }
+  });
+
+  useLayoutEffect(() => {
+    if (!documentActive) menu.close();
+  }, [documentActive, menu]);
+
+  function onLayerPointerDown(e: PointerEvent): void {
+    e.stopPropagation();
+    if (e.target !== e.currentTarget) return;
+    // The layer is gone before the rest of the press, which would otherwise
+    // move the focus to what is below, or start to drag it.
+    e.preventDefault();
+    menu.close();
+  }
+
+  function onContextMenu(e: MouseEvent): void {
+    e.stopPropagation();
+    if (!isTextEntry(e.target)) e.preventDefault();
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>): void {
+    e.stopPropagation();
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "Escape" || (e.key === "Enter" && isTextEntry(e.target))) {
+      // Otherwise the rest of this Enter presses the button that gets the
+      // focus back.
+      e.preventDefault();
+      menu.close();
+      return;
+    }
+    const next = controlForKey(e.currentTarget, e);
+    if (next === null) return;
+    e.preventDefault();
+    next.focus();
+    if (next instanceof HTMLInputElement) next.select();
+  }
+
+  function onBlur(e: FocusEvent<HTMLDivElement>): void {
+    if (e.currentTarget.contains(e.relatedTarget)) menu.settle();
+  }
+
+  function onChange(e: FormEvent): void {
+    // The listener above hears a select's `change` before React's handlers
+    // have changed anything.
+    if (e.nativeEvent.type === "change") menu.settle();
+  }
+
+  // React events bubble through a portal to the component that renders it.
+  return createPortal(
+    <div
+      ref={layerRef}
+      className="context-menu-layer"
+      onPointerDown={onLayerPointerDown}
+      onClick={stop}
+      onDoubleClick={stop}
+      onContextMenu={onContextMenu}
+    >
+      <div
+        ref={menuRef}
+        className="menu context-menu"
+        role="menu"
+        aria-label={label}
+        data-context-menu
+        tabIndex={-1}
+        style={place}
+        onKeyDown={onKeyDown}
+        onFocus={(e) => {
+          focusedRef.current = e.target;
+        }}
+        onBlur={onBlur}
+        onChange={onChange}
+      >
+        <MenuContext.Provider value={menu}>{children}</MenuContext.Provider>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function windowSize(): { windowWidth: number; windowHeight: number } {
+  return { windowWidth: window.innerWidth, windowHeight: window.innerHeight };
+}
+
+function stop(e: SyntheticEvent): void {
+  e.stopPropagation();
+}
