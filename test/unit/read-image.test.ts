@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
@@ -132,6 +132,13 @@ describe("probeImage", () => {
 });
 
 describe("makeWorkingCopy", () => {
+  it("says which file it was made from", async () => {
+    const file = await saved("stamped.png", flat(30, 20).png());
+    const { size, mtimeMs } = await stat(file);
+    const copy = await makeWorkingCopy(file, PNG);
+    expect(copy.stamp).toEqual({ bytes: size, mtimeMs });
+  });
+
   it.each([
     ["wide", 3000, 1500, 2048, 1024],
     ["tall", 1000, 4000, 512, 2048],

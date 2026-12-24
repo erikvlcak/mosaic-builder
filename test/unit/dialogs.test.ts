@@ -24,6 +24,34 @@ function callOpts(callIndex = 0): SaveOpts {
   return args[0] as SaveOpts;
 }
 
+describe("pickExportPath", () => {
+  it.each([
+    ["png", "PNG", "PNG image", ["png"]],
+    ["jpeg", "JPEG", "JPEG image", ["jpg", "jpeg"]],
+    ["tiff", "TIFF", "TIFF image", ["tif", "tiff"]],
+    ["pdf", "PDF", "PDF document", ["pdf"]],
+  ] as const)(
+    "offers only %s files",
+    async (format, title, name, extensions) => {
+      showSaveDialog.mockResolvedValueOnce({
+        canceled: false,
+        filePath: "/tmp/x",
+      });
+      const { pickExportPath } = await import("../../src/main/dialogs");
+      const picked = await pickExportPath(format, {
+        parentWindow: null,
+        defaultName: "figure",
+      });
+      expect(picked).toEqual({ canceled: false, filePath: "/tmp/x" });
+      expect(callOpts()).toEqual({
+        title: `Export figure as ${title}`,
+        defaultPath: "figure",
+        filters: [{ name, extensions }],
+      });
+    },
+  );
+});
+
 describe("pickPngSavePath", () => {
   it("forwards filters and returns canonical shape", async () => {
     showSaveDialog.mockResolvedValueOnce({

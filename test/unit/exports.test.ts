@@ -1,0 +1,438 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { checkOriginals } from "../../src/main/export/check-originals";
+import type { ExportProcess } from "../../src/main/export/export-host";
+import type {
+  ExportCommand,
+  ExportReport,
+} from "../../src/main/export/export-protocol";
+import {
+  createExports,
+  type StartOptions,
+} from "../../src/main/export/exports";
+import { ImageRefusedError } from "../../src/main/images/refused";
+import type {
+  ExportOriginal,
+  ExportRequest,
+  ImageHeader,
+} from "../../src/preload/api";
+
+const HEADER: ImageHeader = { width: 5, height: 4, bitDepth: 8, pages: 1 };
+
+let root: string;
+let out: string;
+let temp: string;
+let original: ExportOriginal;
+
+beforeAll(async () => {
+  root = await mkdtemp(path.join(tmpdir(), "mosaic-exports-"));
+});
+
+afterAll(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+beforeEach(async () => {
+  out = path.join(root, "out");
+  temp = path.join(root, "temp");
+  for (const folder of [out, temp]) {
+    await rm(folder, { recursive: true, force: true });
+    await mkdir(folder);
+  }
+  const filePath = path.join(root, "a.png");
+  await writeFile(filePath, "original");
+  const { size, mtimeMs } = await stat(filePath);
+  original = {
+    imageId: "a",
+    filePath,
+    mime: "image/png",
+    width: HEADER.width,
+    height: HEADER.height,
+    stamp: { bytes: size, mtimeMs },
+  };
+});
+
+const probe = vi.fn(() => Promise.resolve(HEADER));
+
+describe("checkOriginals", () => {
+  const check = (stamp = original.stamp, filePath = original.filePath) =>
+    checkOriginals([{ ...original, filePath, stamp }], probe);
+
+  it("finds nothing when the file is the one that was read", async () => {
+    expect(await check()).toEqual({ missing: [], changed: [] });
+  });
+
+  it.each(["width", "height"] as const)(
+    "finds another %s than the editor has, also in the same file",
+    async (side) => {
+      original[side] += 1;
+      expect(await check()).toEqual({
+        missing: [],
+        changed: [{ imageId: "a", header: HEADER }],
+      });
+    },
+  );
+
+  it("finds a file that is gone", async () => {
+    expect(await check(original.stamp, path.join(root, "gone.png"))).toEqual({
+      missing: ["a"],
+      changed: [],
+    });
+  });
+
+  it.each([
+    ["size", { bytes: 1, mtimeMs: 0 }],
+    ["modification time", { bytes: 0, mtimeMs: 1 }],
+  ])("finds a changed %s and says what the file holds now", async (_n, by) => {
+    const { bytes, mtimeMs } = original.stamp;
+    const before = { bytes: bytes + by.bytes, mtimeMs: mtimeMs + by.mtimeMs };
+    expect(await check(before)).toEqual({
+      missing: [],
+      changed: [{ imageId: "a", header: HEADER }],
+    });
+  });
+
+  it("has no header for a changed file that can't be read any more", async () => {
+    probe.mockRejectedValueOnce(new ImageRefusedError("refused", "damaged"));
+    expect(await check({ bytes: 0, mtimeMs: 0 })).toEqual({
+      missing: [],
+      changed: [{ imageId: "a", header: null }],
+    });
+  });
+});
+
+/** An export process that writes `content` as the finished file. */
+class FakeProcess implements ExportProcess {
+  readonly got: ExportCommand[] = [];
+  /** Off: the test answers itself. */
+  answers = true;
+  killed = false;
+  private report: (r: ExportReport) => void = () => {};
+  private exit: () => void = () => {};
+
+  postMessage(command: ExportCommand): void {
+    this.got.push(command);
+    if (!this.answers) return;
+    void (async () => {
+      if (command.kind === "finish") await writeFile(this.outPath, "finished");
+      this.report({ kind: "done" });
+    })();
+  }
+  onMessage(cb: (r: ExportReport) => void): void {
+    this.report = cb;
+  }
+  onExit(cb: () => void): void {
+    this.exit = cb;
+  }
+  onSpawn(): void {}
+  kill(): boolean {
+    this.killed = true;
+    setImmediate(() => this.exit());
+    return true;
+  }
+
+  say(r: ExportReport): void {
+    this.report(r);
+  }
+  get job() {
+    const [start] = this.got;
+    if (start?.kind !== "start") throw new Error("not started");
+    return start.job;
+  }
+  private get outPath(): string {
+    return this.job.outPath;
+  }
+}
+
+describe("createExports", () => {
+  function setUp() {
+    const child = new FakeProcess();
+    const fork = vi.fn(() => child);
+    const figureExports = createExports({ fork, probe, tempDir: temp });
+    return { child, fork, figureExports };
+  }
+
+  function request(change: Partial<ExportRequest> = {}): ExportRequest {
+    return {
+      format: "png",
+      depth: 8,
+      quality: 90,
+      layout: { width: 10, height: 10, base: [255, 255, 255], pictures: [] },
+      originals: [original],
+      defaultName: "figure.png",
+      ...change,
+    };
+  }
+
+  const target = () => path.join(out, "figure.png");
+
+  function options(change: Partial<StartOptions> = {}): StartOptions {
+    return {
+      pickPath: () => Promise.resolve({ canceled: false, filePath: target() }),
+      onProgress: () => {},
+      ...change,
+    };
+  }
+
+  async function started(
+    figureExports: ReturnType<typeof createExports>,
+    opts = options(),
+  ): Promise<string> {
+    const result = await figureExports.start(request(), opts);
+    if (!result.ok) throw new Error(result.reason);
+    return result.exportId;
+  }
+
+  const files = async () => [await readdir(out), await readdir(temp)];
+
+  it("gives the file its name only once it is complete", async () => {
+    const { child, figureExports } = setUp();
+    const onProgress = vi.fn();
+    const id = await started(figureExports, options({ onProgress }));
+    child.say({ kind: "progress", share: 0.4 });
+    expect(onProgress).toHaveBeenCalledWith(id, 0.4);
+    expect(await readdir(out)).toEqual([path.basename(child.job.outPath)]);
+    expect(child.job.outPath).not.toBe(target());
+    expect(figureExports.hasFiles()).toBe(true);
+
+    expect(await figureExports.finish(id)).toEqual({
+      ok: true,
+      filePath: target(),
+      bytesWritten: "finished".length,
+    });
+    expect(await readFile(target(), "utf8")).toBe("finished");
+    expect(await files()).toEqual([["figure.png"], []]);
+    expect(child.killed).toBe(true);
+    expect(figureExports.hasFiles()).toBe(false);
+  });
+
+  it("refuses a second export until the first is over (B20)", async () => {
+    const { figureExports } = setUp();
+    const busy = { ok: false, reason: "busy" };
+    let choose: (r: { canceled: boolean; filePath: string }) => void = () => {};
+    const first = figureExports.start(
+      request(),
+      options({
+        pickPath: () =>
+          new Promise((resolve) => {
+            choose = resolve;
+          }),
+      }),
+    );
+    // Already while the first one's dialog is open.
+    expect(await figureExports.start(request(), options())).toEqual(busy);
+    await vi.waitFor(() => {
+      choose({ canceled: false, filePath: target() });
+      expect(figureExports.hasFiles()).toBe(true);
+    });
+    const result = await first;
+    if (!result.ok) throw new Error(result.reason);
+    expect(await figureExports.start(request(), options())).toEqual(busy);
+    await figureExports.finish(result.exportId);
+    expect(await started(figureExports)).not.toBe(result.exportId);
+  });
+
+  it("leaves no file after Cancel, and frees the slot (B14, B20)", async () => {
+    const { child, figureExports } = setUp();
+    child.answers = false;
+    const id = await started(figureExports);
+    const overlay = figureExports.addOverlay(id, {
+      x: 0,
+      y: 0,
+      width: 1,
+      height: 1,
+      rgba: new Uint8Array(4),
+    });
+    const finished = figureExports.finish(id);
+    await figureExports.cancel(id);
+    expect(child.killed).toBe(true);
+    expect(await overlay).toBe(false);
+    expect(await finished).toEqual({ ok: false, reason: "canceled" });
+    expect(await files()).toEqual([[], []]);
+    await started(figureExports);
+  });
+
+  it("is cancelled only when the files it was preparing are gone", async () => {
+    const { fork, figureExports } = setUp();
+    const hadFiles: boolean[] = [];
+    let canceled: Promise<void> = Promise.resolve();
+    // The second check is the last step before the files are made, and those
+    // take several turns of the event loop.
+    probe.mockResolvedValueOnce(HEADER).mockImplementationOnce(() => {
+      setImmediate(() => {
+        hadFiles.push(figureExports.hasFiles());
+        canceled = figureExports.cancel().then(() => {
+          hadFiles.push(figureExports.hasFiles());
+        });
+      });
+      return Promise.resolve(HEADER);
+    });
+    expect(await figureExports.start(request(), options())).toEqual({
+      ok: false,
+      reason: "canceled",
+    });
+    await canceled;
+    expect(hadFiles).toEqual([true, false]);
+    expect(fork).not.toHaveBeenCalled();
+    expect(await files()).toEqual([[], []]);
+  });
+
+  it("does not cancel another export by an old id", async () => {
+    const { child, figureExports } = setUp();
+    await started(figureExports);
+    await figureExports.cancel("old");
+    expect(child.killed).toBe(false);
+    await figureExports.cancel();
+    expect(child.killed).toBe(true);
+  });
+
+  it("keeps the file that was there when the export fails", async () => {
+    const { child, figureExports } = setUp();
+    await writeFile(target(), "before");
+    child.answers = false;
+    const id = await started(figureExports);
+    const finished = figureExports.finish(id);
+    child.say({ kind: "failed", message: "the disk is full" });
+    expect(await finished).toEqual({
+      ok: false,
+      reason: "write-failed",
+      message: "the disk is full",
+    });
+    expect(await readFile(target(), "utf8")).toBe("before");
+    expect(await files()).toEqual([["figure.png"], []]);
+  });
+
+  it("says at once that the file that is there can't be replaced", async () => {
+    const { fork, figureExports } = setUp();
+    await writeFile(target(), "before");
+    await chmod(target(), 0o444);
+    expect(await figureExports.start(request(), options())).toEqual({
+      ok: false,
+      reason: "failed",
+      message: "figure.png can't be replaced",
+    });
+    expect(fork).not.toHaveBeenCalled();
+    expect(await files()).toEqual([["figure.png"], []]);
+  });
+
+  it("says so too when that only shows in the end", async () => {
+    const { figureExports } = setUp();
+    const id = await started(figureExports);
+    await mkdir(target());
+    expect(await figureExports.finish(id)).toMatchObject({
+      ok: false,
+      message: "figure.png can't be replaced",
+    });
+    expect(await files()).toEqual([["figure.png"], []]);
+  });
+
+  it("asks for no path and starts nothing when an original changed", async () => {
+    const { fork, figureExports } = setUp();
+    await writeFile(original.filePath, "changed since");
+    const pickPath = vi.fn(options().pickPath);
+    expect(
+      await figureExports.start(request(), options({ pickPath })),
+    ).toMatchObject({
+      reason: "originals",
+      missing: [],
+      changed: [{ imageId: "a", header: HEADER }],
+    });
+    expect(pickPath).not.toHaveBeenCalled();
+    expect(fork).not.toHaveBeenCalled();
+  });
+
+  it("checks the originals again after the dialog", async () => {
+    const { fork, figureExports } = setUp();
+    const result = await figureExports.start(
+      request(),
+      options({
+        pickPath: async () => {
+          await rm(original.filePath);
+          return { canceled: false, filePath: target() };
+        },
+      }),
+    );
+    expect(result).toMatchObject({ reason: "originals", missing: ["a"] });
+    expect(fork).not.toHaveBeenCalled();
+    expect(await files()).toEqual([[], []]);
+  });
+
+  it("starts nothing when the dialog is cancelled, or the window closes under it", async () => {
+    const { fork, figureExports } = setUp();
+    const canceled = { ok: false, reason: "canceled" };
+    const none = () => Promise.resolve({ canceled: true, filePath: undefined });
+    expect(
+      await figureExports.start(request(), options({ pickPath: none })),
+    ).toEqual(canceled);
+    const closing = async () => {
+      await figureExports.cancel();
+      return { canceled: false, filePath: target() };
+    };
+    expect(
+      await figureExports.start(request(), options({ pickPath: closing })),
+    ).toEqual(canceled);
+    expect(fork).not.toHaveBeenCalled();
+    expect(await files()).toEqual([[], []]);
+  });
+
+  it("asks for no path once the page that started it is gone", async () => {
+    const { figureExports } = setUp();
+    const pickPath = vi.fn(options().pickPath);
+    const result = figureExports.start(request(), options({ pickPath }));
+    await figureExports.cancel();
+    expect(await result).toEqual({ ok: false, reason: "canceled" });
+    expect(pickPath).not.toHaveBeenCalled();
+  });
+
+  it("makes no file once cancelled, which quitting would not wait for", async () => {
+    const { figureExports } = setUp();
+    const pickPath = async () => {
+      await figureExports.cancel();
+      // Making a file here would fail, and so give another result.
+      return { canceled: false, filePath: path.join(out, "no/a.png") };
+    };
+    expect(await figureExports.start(request(), options({ pickPath }))).toEqual(
+      { ok: false, reason: "canceled" },
+    );
+  });
+
+  it.each([
+    ["another extension", () => path.join(out, "figure.txt"), /end in \.png/],
+    [
+      "a folder it can't write to",
+      () => path.join(out, "no/a.png"),
+      /^the folder can't be written to$/,
+    ],
+  ])("says what is wrong with %s", async (_name, filePath, message) => {
+    const { fork, figureExports } = setUp();
+    const pickPath = () =>
+      Promise.resolve({ canceled: false, filePath: filePath() });
+    expect(
+      await figureExports.start(request(), options({ pickPath })),
+    ).toMatchObject({
+      reason: "failed",
+      message: expect.stringMatching(message) as string,
+    });
+    expect(fork).not.toHaveBeenCalled();
+    await started(figureExports);
+  });
+});

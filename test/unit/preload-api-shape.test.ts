@@ -8,6 +8,10 @@ describe("preload API contract", () => {
     expect(API_CHANNELS.exportJpeg).toBe("mosaic:export-jpeg");
     expect(API_CHANNELS.exportTiff).toBe("mosaic:export-tiff");
     expect(API_CHANNELS.exportPdf).toBe("mosaic:export-pdf");
+    expect(API_CHANNELS.startExport).toBe("mosaic:start-export");
+    expect(API_CHANNELS.addExportOverlay).toBe("mosaic:add-export-overlay");
+    expect(API_CHANNELS.finishExport).toBe("mosaic:finish-export");
+    expect(API_CHANNELS.cancelExport).toBe("mosaic:cancel-export");
     expect(API_CHANNELS.openImages).toBe("mosaic:open-images");
     expect(API_CHANNELS.loadWorkingCopy).toBe("mosaic:load-working-copy");
     expect(API_CHANNELS.projectSave).toBe("mosaic:project-save");
@@ -31,6 +35,12 @@ describe("preload API contract", () => {
         Promise.resolve({ ok: true, filePath: "/tmp/x.tif", bytesWritten: 0 }),
       exportPdf: () =>
         Promise.resolve({ ok: true, filePath: "/tmp/x.pdf", bytesWritten: 0 }),
+      startExport: () => Promise.resolve({ ok: true, exportId: "1" }),
+      addExportOverlay: () => Promise.resolve(true),
+      finishExport: () =>
+        Promise.resolve({ ok: true, filePath: "/tmp/x.png", bytesWritten: 0 }),
+      cancelExport: () => {},
+      onExportProgress: () => () => {},
       openImages: () => Promise.resolve({ canceled: true }),
       loadWorkingCopy: () =>
         Promise.resolve({ ok: false, reason: "missing", message: "" }),
@@ -49,6 +59,11 @@ describe("preload API contract", () => {
     expect(typeof fake.exportJpeg).toBe("function");
     expect(typeof fake.exportTiff).toBe("function");
     expect(typeof fake.exportPdf).toBe("function");
+    expect(typeof fake.startExport).toBe("function");
+    expect(typeof fake.addExportOverlay).toBe("function");
+    expect(typeof fake.finishExport).toBe("function");
+    expect(typeof fake.cancelExport).toBe("function");
+    expect(typeof fake.onExportProgress).toBe("function");
     expect(typeof fake.openImages).toBe("function");
     expect(typeof fake.loadWorkingCopy).toBe("function");
     expect(typeof fake.saveProject).toBe("function");

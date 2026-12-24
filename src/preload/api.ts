@@ -3,6 +3,7 @@
  * Imported as a type by the renderer (no runtime code crosses the boundary).
  */
 
+import type { ExportDepth } from "../renderer/model/export-size";
 import type { PanelCrop, Rotation } from "../renderer/model/panels";
 import type { Calibration } from "../renderer/model/pool";
 import type { MosaicFile } from "../renderer/model/schema";
@@ -13,6 +14,10 @@ export const API_CHANNELS = {
   exportJpeg: "mosaic:export-jpeg",
   exportTiff: "mosaic:export-tiff",
   exportPdf: "mosaic:export-pdf",
+  startExport: "mosaic:start-export",
+  addExportOverlay: "mosaic:add-export-overlay",
+  finishExport: "mosaic:finish-export",
+  cancelExport: "mosaic:cancel-export",
   openImages: "mosaic:open-images",
   loadWorkingCopy: "mosaic:load-working-copy",
   projectSave: "mosaic:project-save",
@@ -52,6 +57,9 @@ export type MenuEvent = (typeof MENU_EVENTS)[keyof typeof MENU_EVENTS];
 
 /** Window ▸ <tab name>: carries the tab id, so it isn't a `MenuEvent`. */
 export const SELECT_TAB_CHANNEL = "menu:select-tab";
+
+/** Main→renderer, with an `ExportProgress`. */
+export const EXPORT_PROGRESS_CHANNEL = "export:progress";
 
 /**
  * What main knows about each open tab: enough to build the Window menu and
@@ -103,12 +111,20 @@ export interface ImageHeader {
   calibration?: Calibration;
 }
 
+/** Tells whether a file is still the one that was read. */
+export interface FileStamp {
+  bytes: number;
+  mtimeMs: number;
+}
+
 /** The small picture the editor draws from (large images design D2). */
 export interface WorkingCopyDto {
   width: number;
   height: number;
   /** 8-bit, four channels, `width * height * 4` bytes. */
   rgba: Uint8Array;
+  /** The file it was read from, as it was just before. */
+  stamp: FileStamp;
 }
 
 export type WorkingCopyResult =
@@ -182,6 +198,52 @@ export interface ExportLayout {
   pictures: ExportPicture[];
 }
 
+/** A placed image's file as the editor knows it. */
+export interface ExportOriginal {
+  imageId: string;
+  filePath: string;
+  mime: OpenImagesMime;
+  width: number;
+  height: number;
+  stamp: FileStamp;
+}
+
+export interface ExportRequest {
+  format: ExportFormat;
+  depth: ExportDepth;
+  /** 1–100, for JPEG only. */
+  quality: number;
+  layout: ExportLayout;
+  originals: ExportOriginal[];
+  /** Suggested file name for the save dialog. */
+  defaultName: string;
+}
+
+export interface ChangedOriginal {
+  imageId: string;
+  /** What the file holds now. Null when it can't be read any more. */
+  header: ImageHeader | null;
+}
+
+export type StartExportResult =
+  | { ok: true; exportId: string }
+  /** `busy`: an export of this or another tab is still running. */
+  | { ok: false; reason: "busy" | "canceled" }
+  | {
+      ok: false;
+      reason: "originals";
+      /** Ids of images whose file is gone. */
+      missing: string[];
+      changed: ChangedOriginal[];
+    }
+  | { ok: false; reason: "failed"; message: string };
+
+export interface ExportProgress {
+  exportId: string;
+  /** 0–1 */
+  share: number;
+}
+
 export interface SaveProjectInput {
   /**
    * Already-built MosaicFile from the renderer (currently always v2; v1 is
@@ -239,6 +301,18 @@ export interface MosaicApi {
   exportJpeg(bytes: Uint8Array, defaultName: string): Promise<ExportResult>;
   exportTiff(bytes: Uint8Array, defaultName: string): Promise<ExportResult>;
   exportPdf(bytes: Uint8Array, defaultName: string): Promise<ExportResult>;
+  /**
+   * Checks the originals, asks where to save and starts to paint them. Then
+   * come any overlays, one after another, and `finishExport`.
+   */
+  startExport(request: ExportRequest): Promise<StartExportResult>;
+  /** False once the export has failed or was cancelled. */
+  addExportOverlay(exportId: string, overlay: ExportOverlay): Promise<boolean>;
+  /** Resolves once the file has its final name, or with why there is none. */
+  finishExport(exportId: string): Promise<ExportResult>;
+  /** `finishExport` then gives `canceled`. */
+  cancelExport(exportId: string): void;
+  onExportProgress(handler: (progress: ExportProgress) => void): () => void;
   openImages(): Promise<OpenImagesResult>;
   /** Reads one image from disk; calls are answered in order. Never rejects. */
   loadWorkingCopy(

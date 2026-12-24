@@ -1,4 +1,6 @@
 import { dialog, type BrowserWindow } from "electron";
+import type { ExportFormat } from "../preload/api";
+import { EXPORT_EXTENSIONS } from "./export/exports";
 
 export interface PickPathInput {
   parentWindow: BrowserWindow | null;
@@ -75,6 +77,23 @@ export async function pickPdfSavePath(
     input.defaultName,
     [{ name: "PDF document", extensions: ["pdf"] }],
   );
+}
+
+const FILE_KINDS: Record<ExportFormat, { title: string; name: string }> = {
+  png: { title: "PNG", name: "PNG image" },
+  jpeg: { title: "JPEG", name: "JPEG image" },
+  tiff: { title: "TIFF", name: "TIFF image" },
+  pdf: { title: "PDF", name: "PDF document" },
+};
+
+export async function pickExportPath(
+  format: ExportFormat,
+  { parentWindow, defaultName }: PickPathInput,
+): Promise<PickPathResult> {
+  const { title, name } = FILE_KINDS[format];
+  return showSave(parentWindow, `Export figure as ${title}`, defaultName, [
+    { name, extensions: [...EXPORT_EXTENSIONS[format]] },
+  ]);
 }
 
 export async function pickMosaicSavePath(

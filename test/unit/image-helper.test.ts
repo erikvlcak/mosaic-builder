@@ -60,7 +60,12 @@ function header(width: number): ImageHeader {
   return { width, height: 1, bitDepth: 8, pages: 1 };
 }
 
-const COPY: WorkingCopyDto = { width: 1, height: 1, rgba: new Uint8Array(4) };
+const COPY: WorkingCopyDto = {
+  width: 1,
+  height: 1,
+  rgba: new Uint8Array(4),
+  stamp: { bytes: 1, mtimeMs: 1 },
+};
 
 /** Lets everything that is ready to run do so. */
 const settle = () => new Promise((resolve) => setImmediate(resolve));

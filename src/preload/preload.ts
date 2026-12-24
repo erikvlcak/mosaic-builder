@@ -2,8 +2,10 @@ import { contextBridge, ipcRenderer } from "electron";
 import {
   API_CHANNELS,
   APP_EVENTS,
+  EXPORT_PROGRESS_CHANNEL,
   SELECT_TAB_CHANNEL,
   type DiscardChoice,
+  type ExportProgress,
   type ExportResult,
   type LoadProjectResult,
   type MenuEvent,
@@ -12,6 +14,7 @@ import {
   type OpenImagesResult,
   type SaveProjectInput,
   type SaveProjectResult,
+  type StartExportResult,
   type TabSummary,
   type WorkingCopyResult,
 } from "./api";
@@ -42,6 +45,35 @@ const api: MosaicApi = {
       bytes,
       defaultName,
     ) as Promise<ExportResult>,
+  startExport: (request) =>
+    ipcRenderer.invoke(
+      API_CHANNELS.startExport,
+      request,
+    ) as Promise<StartExportResult>,
+  addExportOverlay: (exportId, overlay) =>
+    ipcRenderer.invoke(
+      API_CHANNELS.addExportOverlay,
+      exportId,
+      overlay,
+    ) as Promise<boolean>,
+  finishExport: (exportId) =>
+    ipcRenderer.invoke(
+      API_CHANNELS.finishExport,
+      exportId,
+    ) as Promise<ExportResult>,
+  cancelExport: (exportId) => {
+    ipcRenderer.send(API_CHANNELS.cancelExport, exportId);
+  },
+  onExportProgress(handler) {
+    const listener = (
+      _e: Electron.IpcRendererEvent,
+      progress: ExportProgress,
+    ): void => handler(progress);
+    ipcRenderer.on(EXPORT_PROGRESS_CHANNEL, listener);
+    return () => {
+      ipcRenderer.off(EXPORT_PROGRESS_CHANNEL, listener);
+    };
+  },
   openImages: () =>
     ipcRenderer.invoke(API_CHANNELS.openImages) as Promise<OpenImagesResult>,
   loadWorkingCopy: (filePath: string, mime: OpenImagesMime) =>

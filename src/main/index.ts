@@ -5,10 +5,15 @@ import { installMenu } from "./menu";
 import {
   API_CHANNELS,
   APP_EVENTS,
+  EXPORT_PROGRESS_CHANNEL,
   type DiscardChoice,
+  type ExportOverlay,
+  type ExportProgress,
+  type ExportRequest,
   type TabSummary,
 } from "../preload/api";
 import {
+  pickExportPath,
   pickJpegSavePath,
   pickMosaicOpenPath,
   pickMosaicSavePath,
@@ -18,6 +23,8 @@ import {
   type PickPathInput,
   type PickPathResult,
 } from "./dialogs";
+import type { ExportProcess } from "./export/export-host";
+import { createExports } from "./export/exports";
 import { writeBytesToPath, writePngFile } from "./fs-write";
 import {
   createImageHelper,
@@ -48,6 +55,23 @@ function forkImageHelper(): HelperProcess {
 }
 
 const imageHelper = createImageHelper(forkImageHelper);
+
+function forkExportHelper(): ExportProcess {
+  const child = utilityProcess.fork(path.join(__dirname, "export-helper.js"));
+  return {
+    postMessage: (c) => child.postMessage(c),
+    onMessage: (cb) => child.on("message", cb),
+    onSpawn: (cb) => child.once("spawn", cb),
+    onExit: (cb) => child.on("exit", cb),
+    kill: () => child.kill(),
+  };
+}
+
+const figureExports = createExports({
+  fork: forkExportHelper,
+  probe: (filePath, mime) => imageHelper.probe(filePath, mime),
+  tempDir: app.getPath("temp"),
+});
 
 // The open tabs each window last pushed (api.syncTabs), keyed by window id.
 // The window `close` handler holds the close while any of them is dirty.
@@ -131,7 +155,14 @@ function createWindow(): void {
     tabsByWindow.delete(windowId);
   });
 
+  // Nobody is left to finish an export, or to cancel it, once the page that
+  // started it is gone (large images, design D21). `did-navigate` is Reload.
+  const cancelExport = (): void => void figureExports.cancel();
+  mainWindow.webContents.on("render-process-gone", cancelExport);
+  mainWindow.webContents.on("did-navigate", cancelExport);
+
   mainWindow.on("closed", () => {
+    cancelExport();
     mainWindow = null;
     tabsByWindow.delete(windowId);
     allowClose = false;
@@ -208,6 +239,35 @@ function registerIpc(): void {
     (event, bytes: Uint8Array, defaultName: string) =>
       handleExport(event, bytes, defaultName, pickPdfSavePath, [".pdf"]),
   );
+
+  ipcMain.handle(API_CHANNELS.startExport, (event, request: ExportRequest) =>
+    figureExports.start(request, {
+      pickPath: () =>
+        pickExportPath(request.format, {
+          parentWindow: BrowserWindow.fromWebContents(event.sender),
+          defaultName: request.defaultName,
+        }),
+      onProgress: (exportId, share) => {
+        if (event.sender.isDestroyed()) return;
+        const progress: ExportProgress = { exportId, share };
+        event.sender.send(EXPORT_PROGRESS_CHANNEL, progress);
+      },
+    }),
+  );
+
+  ipcMain.handle(
+    API_CHANNELS.addExportOverlay,
+    (_event, exportId: string, overlay: ExportOverlay) =>
+      figureExports.addOverlay(exportId, overlay),
+  );
+
+  ipcMain.handle(API_CHANNELS.finishExport, (_event, exportId: string) =>
+    figureExports.finish(exportId),
+  );
+
+  ipcMain.on(API_CHANNELS.cancelExport, (_event, exportId: string) => {
+    void figureExports.cancel(exportId);
+  });
 
   ipcMain.handle(API_CHANNELS.openImages, async (event) => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
@@ -310,6 +370,13 @@ app
 
 app.on("before-quit", () => {
   quitting = true;
+});
+
+// Quitting ends the export process, but only main can remove its files.
+app.on("will-quit", (event) => {
+  if (!figureExports.hasFiles()) return;
+  event.preventDefault();
+  void figureExports.cancel().finally(() => app.quit());
 });
 
 app.on("window-all-closed", () => {

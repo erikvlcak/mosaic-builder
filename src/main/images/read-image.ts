@@ -1,6 +1,7 @@
 import { access } from "node:fs/promises";
 import sharp, { type Metadata, type Sharp } from "sharp";
 import type { ImageHeader, WorkingCopyDto } from "../../preload/api";
+import { fileStamp } from "../file-stamp";
 import type { ImageMime } from "../mime";
 import { ImageRefusedError } from "./refused";
 import { calibrationFromTags, readTiffTags, type TiffTags } from "./tiff-tags";
@@ -64,6 +65,7 @@ export function makeWorkingCopy(
   mime: ImageMime,
 ): Promise<WorkingCopyDto> {
   return refusing(filePath, async () => {
+    const stamp = await fileStamp(filePath);
     const { image } = await openImage(filePath, mime);
     const copy = await image
       .resize(WORKING_COPY_MAX_PX, WORKING_COPY_MAX_PX, {
@@ -78,13 +80,14 @@ export function makeWorkingCopy(
       height: copy.info.height,
       // sharp's types name a generic Buffer that this @types/node lacks.
       rgba: copy.data as Buffer,
+      stamp,
     };
   });
 }
 
 /**
- * Both readers come through here, so they refuse the same files: a project can
- * name an image that was never probed, or that was replaced since.
+ * Every reader comes through here, so they all refuse the same files: a project
+ * can name an image that was never probed, or that was replaced since.
  */
 export async function openImage(
   filePath: string,

@@ -120,7 +120,12 @@ const settled = () =>
 
 const COPY: WorkingCopyResult = {
   ok: true,
-  copy: { width: 20, height: 10, rgba: new Uint8Array(800) },
+  copy: {
+    width: 20,
+    height: 10,
+    rgba: new Uint8Array(800),
+    stamp: { bytes: 1, mtimeMs: 1 },
+  },
 };
 
 /** Answers a load and returns the bitmap made from it, if any. */

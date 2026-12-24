@@ -11,7 +11,12 @@ function answer(load: MosaicApi["loadWorkingCopy"] | undefined) {
 
 const copy: WorkingCopyResult = {
   ok: true,
-  copy: { width: 1, height: 2, rgba: new Uint8Array(8) },
+  copy: {
+    width: 1,
+    height: 2,
+    rgba: new Uint8Array(8),
+    stamp: { bytes: 1, mtimeMs: 1 },
+  },
 };
 
 beforeEach(() => {
@@ -42,7 +47,12 @@ describe("loadCopy", () => {
     const load = vi.fn<MosaicApi["loadWorkingCopy"]>(() =>
       Promise.resolve({
         ok: true,
-        copy: { width: 1, height: 2, rgba: larger.subarray(3, 11) },
+        copy: {
+          width: 1,
+          height: 2,
+          rgba: larger.subarray(3, 11),
+          stamp: { bytes: 1, mtimeMs: 1 },
+        },
       }),
     );
     answer(load);
@@ -77,7 +87,12 @@ describe("loadCopy", () => {
       () =>
         Promise.resolve({
           ok: true,
-          copy: { width: 2, height: 2, rgba: new Uint8Array(8) },
+          copy: {
+            width: 2,
+            height: 2,
+            rgba: new Uint8Array(8),
+            stamp: { bytes: 1, mtimeMs: 1 },
+          },
         }),
     ],
     ["the bitmap can't be made", () => Promise.resolve(copy)],

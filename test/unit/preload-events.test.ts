@@ -53,6 +53,15 @@ describe("preload bridge", () => {
     );
   });
 
+  it("passes an export's progress on until unsubscribed", () => {
+    const handler = vi.fn();
+    const unsubscribe = exposed!.onExportProgress(handler);
+    listeners.get("export:progress")!({}, { exportId: "1", share: 0.4 });
+    expect(handler).toHaveBeenCalledWith({ exportId: "1", share: 0.4 });
+    unsubscribe();
+    expect(listeners.has("export:progress")).toBe(false);
+  });
+
   it("names the document in the unsaved-changes prompt (B13)", () => {
     void exposed!.confirmDiscard("cells.mosaic");
     expect(invoke).toHaveBeenCalledWith(
