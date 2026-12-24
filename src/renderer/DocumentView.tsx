@@ -120,7 +120,8 @@ import {
 } from "./interaction/useFrameGestures";
 import { resolveEscape } from "./interaction/resolve";
 import { ZoomControls } from "./components/Toolbar/ZoomControls";
-import { computeCanvasDims, placedPoolImages } from "./model/canvas-dims";
+import { placedPoolImages } from "./model/canvas-dims";
+import { computeExportScale } from "./render/export-scale";
 import type { EffectiveTheme } from "./theme/theme";
 import { basename } from "./basename";
 import { DocumentActiveContext } from "./tabs/DocumentActiveContext";
@@ -246,9 +247,8 @@ export const DocumentView = memo(function DocumentView({
   const wrapperRef = useRef<HTMLDivElement | null>(null);
 
   // sourceScale drives BOTH the editor backing store and the zoom % mapping.
-  // Match computeExportScale: the larger per-axis ratio, floored at 1. The
-  // model stays a fixed FIGURE_PX_W × FIGURE_PX_H — only the backing store and
-  // the on-screen CSS box scale, so exports stay byte-identical.
+  // The model stays a fixed FIGURE_PX_W × FIGURE_PX_H — only the backing store
+  // and the on-screen CSS box scale.
   //
   // Sized from PLACED images only — an image sitting in the tray must not
   // grow the canvas (the user reads that as it "expanding for no reason").
@@ -258,14 +258,24 @@ export const DocumentView = memo(function DocumentView({
         .map((p) => p.imageId)
         .filter((x): x is string => x !== undefined),
     );
-    const dims = computeCanvasDims(
+    return computeExportScale(
       placedPoolImages(state.pool, placed),
-      state.rows,
-      state.cols,
-      state.gutterPx,
+      {
+        rows: state.rows,
+        cols: state.cols,
+        gutterPx: state.gutterPx,
+        outerGutter: state.outerGutter,
+      },
+      { widthPx: FIGURE_PX_W, heightPx: FIGURE_PX_H },
     );
-    return Math.max(1, dims.widthPx / FIGURE_PX_W, dims.heightPx / FIGURE_PX_H);
-  }, [state.pool, state.panels, state.rows, state.cols, state.gutterPx]);
+  }, [
+    state.pool,
+    state.panels,
+    state.rows,
+    state.cols,
+    state.gutterPx,
+    state.outerGutter,
+  ]);
 
   const zoom = useCanvasZoom({
     scrollRef: scrollRef as React.RefObject<HTMLElement>,
@@ -773,9 +783,6 @@ export const DocumentView = memo(function DocumentView({
     figure,
     pool: imagesByIdMemo,
     poolList: state.pool,
-    rows: state.rows,
-    cols: state.cols,
-    gutterPx: state.gutterPx,
     settings: exportSettings,
     imageStatus,
     stamps,

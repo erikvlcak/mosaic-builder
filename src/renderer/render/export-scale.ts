@@ -1,17 +1,19 @@
 import type { ImagePoolItem } from "../model/pool";
-import { computeCanvasDims } from "../model/canvas-dims";
+import type { FigureCanvas, FigureGrid } from "../model/types";
+import { computeGridLayout } from "./coords";
 
 /**
- * Compute a uniform scale factor `s` such that rendering an editor-sized
- * figure (figureW × figureH) into a `(figureW·s × figureH·s)` canvas
- * preserves every source image's full pixel resolution inside its panel
- * rect. The factor matches the larger of the per-axis ratios produced by
- * `computeCanvasDims`, so source pixels are at least 1:1 on the dominant
- * axis and over-provisioned on the other.
+ * The scale at which the largest image, per axis, maps 1:1 onto a single cell
+ * at fit:contain. So no image loses source pixels in an evenly divided grid,
+ * and a merged panel only has room to spare. A track the user has dragged
+ * narrower than the others does reduce its images.
  *
- * Returns 1 (no-op) when no placed image exceeds what the editor canvas
- * already provides — exporting a figure with only small images stays at
- * editor resolution.
+ * It is measured against the cells `computeGridLayout` gives, because the
+ * gutters are scaled along with them: a sum of image and gutter px would leave
+ * the cells too small.
+ *
+ * Returns 1 when every image already fits: a figure with only small images
+ * exports at editor size.
  *
  * `images` must be the PLACED subset of the pool (see placedPoolImages) —
  * an unplaced tray image contributes no pixels to the export and must not
@@ -19,14 +21,27 @@ import { computeCanvasDims } from "../model/canvas-dims";
  */
 export function computeExportScale(
   images: readonly ImagePoolItem[],
-  rows: number,
-  cols: number,
-  gutterPx: number,
-  editorW: number,
-  editorH: number,
+  {
+    rows,
+    cols,
+    gutterPx,
+    outerGutter = true,
+  }: Pick<FigureGrid, "rows" | "cols" | "gutterPx" | "outerGutter">,
+  { widthPx, heightPx }: Pick<FigureCanvas, "widthPx" | "heightPx">,
 ): number {
-  const dims = computeCanvasDims(images, rows, cols, gutterPx);
-  const sx = dims.widthPx / editorW;
-  const sy = dims.heightPx / editorH;
-  return Math.max(1, sx, sy);
+  const { cellW, cellH } = computeGridLayout(
+    widthPx,
+    heightPx,
+    rows,
+    cols,
+    gutterPx,
+    outerGutter,
+  );
+  // Gutters wider than the figure would make the cells 0 or negative.
+  const w = Math.max(1, cellW);
+  const h = Math.max(1, cellH);
+  return images.reduce(
+    (scale, { width, height }) => Math.max(scale, width / w, height / h),
+    1,
+  );
 }
