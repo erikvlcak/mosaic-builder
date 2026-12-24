@@ -4,15 +4,14 @@
  * annotation layer covers all of these, so the answer to a click comes from
  * `DocumentView`, not from the element drawn there.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { App } from "../../src/renderer/App";
+import { describe, it, expect, vi } from "vitest";
+import { fireEvent, screen } from "@testing-library/react";
 import {
   initialFigureState,
   type FigureState,
 } from "../../src/renderer/model/figure-state";
-import { toMosaicFile } from "../../src/renderer/model/serialize";
-import type { LoadProjectResult, MosaicApi } from "../../src/preload/api";
+import type { MosaicApi } from "../../src/preload/api";
+import { openInApp, stubBrowser } from "../helpers/app";
 
 /**
  * 2 × 2 with 12 px gutters, all around as well. The columns lie at 12–203 and
@@ -29,37 +28,7 @@ const UNEVEN: FigureState = {
 
 const openImages = vi.fn<MosaicApi["openImages"]>();
 
-async function open(state: FigureState): Promise<void> {
-  const project: LoadProjectResult = {
-    ok: true,
-    filePath: "/figs/a.mosaic",
-    file: toMosaicFile({
-      state,
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      appVersion: "0.0.0",
-    }),
-    images: [],
-    missing: [],
-  };
-  let openMenu: ((ev: "menu:open") => void) | undefined;
-  const api: Partial<MosaicApi> = {
-    onMenuEvent: (cb) => {
-      openMenu = cb;
-      return () => {};
-    },
-    onAppEvent: () => () => {},
-    onSelectTab: () => () => {},
-    syncTabs: () => {},
-    loadProject: () => Promise.resolve(project),
-    openImages,
-  };
-  vi.stubGlobal("api", api);
-  render(<App />);
-  await act(async () => {
-    openMenu?.("menu:open");
-    await new Promise((done) => setTimeout(done));
-  });
-}
+const open = (state: FigureState) => openInApp(state, { openImages });
 
 /** At a point in figure px: the figure is shown at its own size, at (0, 0). */
 function click(clientX: number, clientY: number, shiftKey = false): void {
@@ -68,25 +37,7 @@ function click(clientX: number, clientY: number, shiftKey = false): void {
   fireEvent.pointerUp(strip(), { button: 0, clientX, clientY, shiftKey });
 }
 
-beforeEach(() => {
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe(): void {}
-      disconnect(): void {}
-    },
-  );
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-  // jsdom has no pointer events and no pointer capture.
-  vi.stubGlobal("PointerEvent", MouseEvent);
-  Object.assign(Element.prototype, { hasPointerCapture: () => false });
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  Reflect.deleteProperty(Element.prototype, "hasPointerCapture");
-});
+stubBrowser();
 
 describe("a click on an empty panel, a hidden one or a gap", () => {
   const [a, b, c, d] = UNEVEN.panels as [

@@ -7,14 +7,12 @@ import {
   menuHitsAt,
   onGutterStrip,
   type GridHit,
-  type HitFigure,
 } from "../../src/renderer/interaction/figure-hit";
 import type { MenuHits } from "../../src/renderer/interaction/intents";
 import type {
   ScaleBarAnnotation,
   SymbolAnnotation,
 } from "../../src/renderer/model/annotations";
-import { deriveFigure } from "../../src/renderer/model/figure-derivations";
 import {
   initialFigureState,
   type FigureState,
@@ -31,27 +29,14 @@ import {
 } from "../../src/renderer/model/grid-layout";
 import { DEFAULT_TRANSFORM, type Panel } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
-import { computePanelRects } from "../../src/renderer/render/coords";
+import { hitFigure } from "../helpers/figures";
 
+/** The size of what `hitFigure` gives. */
 const W = 800;
 const H = 600;
 
 function panel(id: string, row: number, col: number, more?: Partial<Panel>) {
   return { id, row, col, rowSpan: 1, colSpan: 1, ...more };
-}
-
-function hitFigure(state: FigureState): HitFigure {
-  const figure = deriveFigure(state, {
-    canvas: { widthPx: W, heightPx: H, background: "#FFFFFF" },
-  });
-  const rects = computePanelRects(figure);
-  return {
-    figure,
-    panelRectsById: new Map(
-      figure.panels.map((p, i) => [p.panelId!, rects[i]!]),
-    ),
-    imagesById: new Map(state.pool.map((image) => [image.id, image])),
-  };
 }
 
 /** 400 × 300 px at 1 px per µm. */

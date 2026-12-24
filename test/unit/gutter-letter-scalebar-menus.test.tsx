@@ -1,11 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { App } from "../../src/renderer/App";
-import {
-  DocumentMenu,
-  type MenuEnv,
-} from "../../src/renderer/components/ContextMenu/DocumentMenu";
+import { act, fireEvent, screen } from "@testing-library/react";
 import type { MenuTarget } from "../../src/renderer/interaction/intents";
 import type { ScaleBarAnnotation } from "../../src/renderer/model/annotations";
 import {
@@ -14,9 +9,9 @@ import {
 } from "../../src/renderer/model/figure-state";
 import { DEFAULT_TRANSFORM, type Panel } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
-import { toMosaicFile } from "../../src/renderer/model/serialize";
-import { useHistoryReducer } from "../../src/renderer/state/use-history-reducer";
-import type { MosaicApi } from "../../src/preload/api";
+import { openInApp, stubBrowser } from "../helpers/app";
+import { image } from "../helpers/figures";
+import { isGray, item, menu, openMenuOf, renderMenu } from "../helpers/menus";
 
 // Read once on import, for the glyph of the Delete key.
 vi.hoisted(() =>
@@ -27,13 +22,7 @@ const BLANK = initialFigureState();
 const [A, ...REST] = BLANK.panels as [Panel, ...Panel[]];
 
 const IMAGE: ImagePoolItem = {
-  id: "img1",
-  filename: "img1.png",
-  filePath: "/figs/img1.png",
-  mime: "image/png",
-  width: 200,
-  height: 100,
-  bitDepth: 8,
+  ...image("img1"),
   calibration: { unit: "um", pixelsPerUnit: 2, source: "manual" },
 };
 const BAR: ScaleBarAnnotation = {
@@ -56,8 +45,6 @@ const WITH_BAR: FigureState = {
   annotations: [BAR],
 };
 
-const menu = () => screen.queryByRole("menu");
-const item = (name: string) => screen.getByRole("menuitem", { name });
 const inMenu = (name: string) =>
   menu()!.querySelector<HTMLInputElement>(`[aria-label="${name}"]`)!;
 const press = (name: string) => fireEvent.click(inMenu(name));
@@ -68,52 +55,25 @@ function edit(name: string, ...values: string[]): void {
   for (const value of values) input(name, value);
   fireEvent.change(inMenu(name));
 }
-const isGray = (el: Element) => el.getAttribute("aria-disabled") === "true";
 
 describe("the items and their undo steps", () => {
   let state: FigureState;
   const onClose = vi.fn();
   const onCalibrate = vi.fn();
 
-  function Page({
-    target,
-    start,
-    hasPicture,
-  }: {
-    target: MenuTarget;
-    start: FigureState;
-    hasPicture: boolean;
-  }) {
-    const [now, dispatch, history] = useHistoryReducer(start);
-    state = now;
-    return (
-      <>
-        <button type="button" onClick={history.undo}>
-          Undo
-        </button>
-        <DocumentMenu
-          menu={{ target, x: 0, y: 0, fx: 0, fy: 0 }}
-          env={
-            {
-              state,
-              dispatch,
-              hasPicture: () => hasPicture,
-              onCalibrate,
-            } as Partial<MenuEnv> as MenuEnv
-          }
-          onClose={onClose}
-          onSettle={history.commit}
-        />
-      </>
-    );
-  }
   const undo = () => fireEvent.click(screen.getByText("Undo"));
 
   const GUTTER: MenuTarget = { kind: "gutter" };
   const SCALE_BAR: MenuTarget = { kind: "scalebar", annotationId: BAR.id };
   const LETTER: MenuTarget = { kind: "letter", panelId: A.id };
   const open = (target: MenuTarget, start = BLANK, hasPicture = true) =>
-    render(<Page target={target} start={start} hasPicture={hasPicture} />);
+    renderMenu({
+      target,
+      start,
+      env: { hasPicture: () => hasPicture, onCalibrate },
+      onClose,
+      onState: (now) => (state = now),
+    });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -331,88 +291,24 @@ describe("the items and their undo steps", () => {
 });
 
 describe("in the app", () => {
-  beforeEach(async () => {
-    let sendMenuEvent: ((ev: "menu:open") => void) | undefined;
-    const api: Partial<MosaicApi> = {
-      onMenuEvent: (cb) => {
-        sendMenuEvent = cb;
-        return () => {};
-      },
-      onAppEvent: () => () => {},
-      onSelectTab: () => () => {},
-      syncTabs: () => {},
-      loadProject: () =>
-        Promise.resolve({
-          ok: true,
-          filePath: "/figs/a.mosaic",
-          file: toMosaicFile({
-            state: WITH_BAR,
-            canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-            appVersion: "0.0.0",
-          }),
-          images: [
-            {
-              imageId: IMAGE.id,
-              filePath: IMAGE.filePath,
-              mime: "image/png" as const,
-            },
-          ],
-          missing: [],
-        }),
-      loadWorkingCopy: () =>
-        Promise.resolve({
-          ok: true,
-          copy: {
-            width: 20,
-            height: 10,
-            rgba: new Uint8Array(800),
-            stamp: { bytes: 1, mtimeMs: 1 },
-          },
-        }),
-    };
-    vi.stubGlobal("api", api);
-    vi.stubGlobal("ImageData", class {});
-    vi.stubGlobal("createImageBitmap", () =>
-      Promise.resolve({ width: 20, height: 10, close: () => {} }),
-    );
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-    // jsdom has no pointer events.
-    vi.stubGlobal("PointerEvent", MouseEvent);
-    render(<App />);
-    await act(async () => {
-      sendMenuEvent?.("menu:open");
-      await new Promise((done) => setTimeout(done, 5));
-    });
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-  });
+  stubBrowser();
+  beforeEach(() => openInApp(WITH_BAR));
 
   const LETTER_A = `anno-hit-letter:${A.id}`;
   const bars = () => screen.queryAllByTestId("anno-hit-b1");
   const undo = () => fireEvent.click(screen.getByTestId("undo-btn"));
-  /** The figure is shown at its own size at (0, 0). */
-  function openMenu(testId: string): void {
-    const el = screen.getByTestId(testId);
-    fireEvent.contextMenu(el, {
-      clientX: parseFloat(el.style.left) + 2,
-      clientY: parseFloat(el.style.top) + 2,
-    });
-  }
-
   it.each([
     ["anno-hit-b1", "Style for all scale bars…", "Scale bar style"],
     [LETTER_A, "Style for all letters…", "Letter style"],
   ])("from %s, %s opens the toolbar's popover", (testId, name, popover) => {
-    openMenu(testId);
+    openMenuOf(testId);
     fireEvent.click(item(name));
     expect(menu()).toBeNull();
     expect(screen.getByRole("dialog", { name: popover })).toBeTruthy();
   });
 
   it("Recalibrate… opens calibration and adds no second bar", () => {
-    openMenu("anno-hit-b1");
+    openMenuOf("anno-hit-b1");
     fireEvent.click(item("Recalibrate…"));
     const canvas = screen.getByTestId("calibration-canvas");
     fireEvent.click(canvas, { clientX: 10, clientY: 10 });
@@ -424,7 +320,7 @@ describe("in the app", () => {
   });
 
   it("Delete removes the bar the menu is about", () => {
-    openMenu("anno-hit-b1");
+    openMenuOf("anno-hit-b1");
     fireEvent.click(item("Delete"));
     expect(bars()).toHaveLength(0);
     undo();
@@ -434,7 +330,7 @@ describe("in the app", () => {
   it("Hide all letters hides them and leaves none selected", () => {
     const letters = () => screen.queryAllByTestId(/^anno-hit-letter/);
     const sidebar = () => screen.queryByRole("button", { name: /^Reset to g/ });
-    openMenu(LETTER_A);
+    openMenuOf(LETTER_A);
     expect(sidebar()).not.toBeNull();
     fireEvent.click(item("Hide all letters"));
     expect(menu()).toBeNull();

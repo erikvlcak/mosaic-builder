@@ -1,15 +1,9 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { useReducer } from "react";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { App } from "../../src/renderer/App";
-import {
-  DocumentMenu,
-  type MenuEnv,
-} from "../../src/renderer/components/ContextMenu/DocumentMenu";
+import { describe, it, expect, vi } from "vitest";
+import { fireEvent, screen, within } from "@testing-library/react";
+import type { MenuEnv } from "../../src/renderer/components/ContextMenu/DocumentMenu";
 import type { MenuTarget } from "../../src/renderer/interaction/intents";
 import {
-  figureReducer,
   initialFigureState,
   type FigureState,
 } from "../../src/renderer/model/figure-state";
@@ -19,8 +13,9 @@ import {
   type PanelTransform,
 } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
-import { toMosaicFile } from "../../src/renderer/model/serialize";
-import type { LoadProjectResult, MosaicApi } from "../../src/preload/api";
+import { openInApp, stubBrowser } from "../helpers/app";
+import { image } from "../helpers/figures";
+import { isGray, item, menu, renderMenu } from "../helpers/menus";
 
 // Read once on import: a Mac shows ⌫ for the key that removes.
 vi.hoisted(() =>
@@ -29,15 +24,7 @@ vi.hoisted(() =>
 
 const RESET_TOOLTIP = "Reset framing, rotation, flips, fit and crop";
 
-const IMAGE_ITEM: ImagePoolItem = {
-  id: "img1",
-  filename: "img1.png",
-  filePath: "/figs/img1.png",
-  mime: "image/png",
-  width: 200,
-  height: 100,
-  bitDepth: 8,
-};
+const IMAGE_ITEM = image("img1");
 const CALIBRATED: ImagePoolItem = {
   ...IMAGE_ITEM,
   calibration: { unit: "um", pixelsPerUnit: 2, source: "manual" },
@@ -59,10 +46,7 @@ function figureWith(
   return { ...BLANK, pool: [item], panels: [placed, B, C, D] };
 }
 
-const menu = () => screen.queryByRole("menu");
-const item = (name: string) => screen.getByRole("menuitem", { name });
 const button = (name: string) => screen.getByRole("button", { name });
-const isGray = (el: Element) => el.getAttribute("aria-disabled") === "true";
 
 /** The menu's lines: a row as `label: a | b`, a divider as `—`. */
 const lines = () =>
@@ -80,45 +64,25 @@ const lines = () =>
 describe("the items", () => {
   let state: FigureState;
 
-  function Menu({
-    target,
-    initial,
-    env,
-  }: {
-    target: MenuTarget;
-    initial: FigureState;
-    env: Partial<MenuEnv>;
-  }): JSX.Element {
-    const [now, dispatch] = useReducer(figureReducer, initial);
-    state = now;
-    const nothing = (): void => {};
-    return (
-      <DocumentMenu
-        menu={{ target, x: 0, y: 0, fx: 30, fy: 40 }}
-        env={
-          {
-            state: now,
-            dispatch,
-            framedPanelId: null,
-            canFrame: () => true,
-            hasPicture: () => true,
-            mergeSelection: [],
-            ...env,
-          } as MenuEnv
-        }
-        onClose={nothing}
-        onSettle={nothing}
-      />
-    );
-  }
-
   const IMAGE: MenuTarget = { kind: "image", panelId: A.id };
   const EMPTY: MenuTarget = { kind: "empty-panel", panelId: B.id };
   const open = (
     target: MenuTarget,
     initial = figureWith(),
     env: Partial<MenuEnv> = {},
-  ) => render(<Menu target={target} initial={initial} env={env} />);
+  ) =>
+    renderMenu({
+      target,
+      start: initial,
+      env: {
+        framedPanelId: null,
+        canFrame: () => true,
+        hasPicture: () => true,
+        mergeSelection: [],
+        ...env,
+      },
+      onState: (now) => (state = now),
+    });
   const transform = () => state.panels[0]!.transform!;
 
   it("an image's, with the keys that do the same", () => {
@@ -289,67 +253,10 @@ describe("in the app", () => {
       (el) => el.dataset.testid,
     );
 
-  async function start(state: FigureState): Promise<void> {
-    const project: LoadProjectResult = {
-      ok: true,
-      filePath: "/figs/a.mosaic",
-      file: toMosaicFile({
-        state,
-        canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-        appVersion: "0.0.0",
-      }),
-      images: state.pool.map(({ id, filePath }) => ({
-        imageId: id,
-        filePath,
-        mime: "image/png" as const,
-      })),
-      missing: [],
-    };
-    let sendMenuEvent: ((ev: "menu:open") => void) | undefined;
-    const api: Partial<MosaicApi> = {
-      onMenuEvent: (cb) => {
-        sendMenuEvent = cb;
-        return () => {};
-      },
-      onAppEvent: () => () => {},
-      onSelectTab: () => () => {},
-      syncTabs: () => {},
-      loadProject: () => Promise.resolve(project),
-      loadWorkingCopy: () =>
-        Promise.resolve({
-          ok: true,
-          copy: {
-            width: 20,
-            height: 10,
-            rgba: new Uint8Array(800),
-            stamp: { bytes: 1, mtimeMs: 1 },
-          },
-        }),
-    };
-    vi.stubGlobal("api", api);
-    render(<App />);
-    await act(async () => {
-      sendMenuEvent?.("menu:open");
-      await new Promise((done) => setTimeout(done, 5));
-    });
-  }
-
-  beforeEach(() => {
-    vi.stubGlobal("ImageData", class {});
-    vi.stubGlobal("createImageBitmap", () =>
-      Promise.resolve({ width: 20, height: 10, close: () => {} }),
-    );
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-    // jsdom has no pointer events.
-    vi.stubGlobal("PointerEvent", MouseEvent);
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-  });
+  stubBrowser();
 
   it("Text opens the field at the clicked point, Symbol places there", async () => {
-    await start(figureWith());
+    await openInApp(figureWith());
     openMenu(ON_IMAGE);
     fireEvent.click(inMenu("Text"));
     expect(menu()).toBeNull();
@@ -367,7 +274,7 @@ describe("in the app", () => {
   });
 
   it("in Frame mode, the field in the image's middle takes the mouse", async () => {
-    await start(figureWith({ zoom: 4 }));
+    await openInApp(figureWith({ zoom: 4 }));
     openMenu(ON_IMAGE);
     fireEvent.click(item("Adjust framing"));
     expect(isFraming()).toBe(true);
@@ -399,7 +306,7 @@ describe("in the app", () => {
   });
 
   it("Scale bar calibrates first when it has to, in a step of its own", async () => {
-    await start(figureWith());
+    await openInApp(figureWith());
     openMenu(ON_IMAGE);
     fireEvent.click(inMenu("Scale bar"));
     expect(annotations()).toHaveLength(0);
@@ -423,7 +330,7 @@ describe("in the app", () => {
   });
 
   it("merges and unmerges, and leaves no old panel selected", async () => {
-    await start(figureWith());
+    await openInApp(figureWith());
     for (const at of ["0-0", "0-1"]) {
       fireEvent.click(panel(at)!, { shiftKey: true });
     }
@@ -442,7 +349,7 @@ describe("in the app", () => {
   });
 
   it("hides, shows, deletes and restores a panel", async () => {
-    await start(figureWith());
+    await openInApp(figureWith());
     const isHidden = () => panel("1-0")!.dataset.hidden;
     const choose = (name: string) => {
       openMenu(ON_C);
@@ -459,7 +366,7 @@ describe("in the app", () => {
   });
 
   it("the sidebar's Reset says all it resets", async () => {
-    await start(figureWith());
+    await openInApp(figureWith());
     fireEvent.click(panel("0-0")!);
     expect(button("Reset").title).toBe(`${RESET_TOOLTIP} (0)`);
   });

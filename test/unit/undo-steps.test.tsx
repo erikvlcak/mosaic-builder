@@ -2,7 +2,6 @@
 import type { Dispatch } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { App } from "../../src/renderer/App";
 import { LetterAnnoForm } from "../../src/renderer/components/Properties/LetterAnnoForm";
 import { MultiAnnoForm } from "../../src/renderer/components/Properties/MultiAnnoForm";
 import { ScalebarAnnoForm } from "../../src/renderer/components/Properties/ScalebarAnnoForm";
@@ -23,25 +22,9 @@ import {
   type FigureState,
 } from "../../src/renderer/model/figure-state";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
-import { toMosaicFile } from "../../src/renderer/model/serialize";
 import { useHistoryReducer } from "../../src/renderer/state/use-history-reducer";
-import type { LoadProjectResult, MosaicApi } from "../../src/preload/api";
-
-function label(id: string, x: number, y: number): TextAnnotation {
-  return {
-    id,
-    kind: "text",
-    z: 1,
-    x,
-    y,
-    text: "hello",
-    font: "Arial",
-    sizePt: 12,
-    bold: false,
-    italic: false,
-    color: "#000000",
-  };
-}
+import { openInApp, stubBrowser } from "../helpers/app";
+import { image, label } from "../helpers/figures";
 
 const SYMBOL: SymbolAnnotation = {
   id: "s1",
@@ -296,77 +279,17 @@ describe("a sidebar change that is complete at once is its own undo step", () =>
 });
 
 describe("a gutter edit or a drag on the canvas is one undo step", () => {
+  stubBrowser();
   beforeEach(async () => {
     const blank = initialFigureState();
-    const project: LoadProjectResult = {
-      ok: true,
-      filePath: "/figs/a.mosaic",
-      file: toMosaicFile({
-        state: {
-          ...blank,
-          pool: [
-            {
-              id: "img1",
-              filename: "a.png",
-              filePath: "/figs/a.png",
-              mime: "image/png",
-              width: 200,
-              height: 100,
-              bitDepth: 8,
-            },
-          ],
-          panels: blank.panels.map((p, i) =>
-            i === 0
-              ? { ...p, imageId: "img1", transform: DEFAULT_TRANSFORM }
-              : p,
-          ),
-          annotations: [label("t1", 100, 100), label("t2", 100, 200), SYMBOL],
-        },
-        canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-        appVersion: "0.0.0",
-      }),
-      images: [{ imageId: "img1", filePath: "/figs/a.png", mime: "image/png" }],
-      missing: [],
-    };
-    let openMenu: ((ev: "menu:open") => void) | undefined;
-    const api: Partial<MosaicApi> = {
-      onMenuEvent: (cb) => {
-        openMenu = cb;
-        return () => {};
-      },
-      onAppEvent: () => () => {},
-      onSelectTab: () => () => {},
-      syncTabs: () => {},
-      loadProject: () => Promise.resolve(project),
-      loadWorkingCopy: () => new Promise(() => {}),
-    };
-    vi.stubGlobal("api", api);
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe(): void {}
-        disconnect(): void {}
-      },
-    );
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-    // jsdom has no pointer events and no pointer capture.
-    vi.stubGlobal("PointerEvent", MouseEvent);
-    Object.assign(Element.prototype, {
-      setPointerCapture: () => {},
-      hasPointerCapture: () => false,
+    await openInApp({
+      ...blank,
+      pool: [image("img1")],
+      panels: blank.panels.map((p, i) =>
+        i === 0 ? { ...p, imageId: "img1", transform: DEFAULT_TRANSFORM } : p,
+      ),
+      annotations: [label("t1", 100, 100), label("t2", 100, 200), SYMBOL],
     });
-    render(<App />);
-    await act(async () => {
-      openMenu?.("menu:open");
-      await new Promise((done) => setTimeout(done));
-    });
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    Reflect.deleteProperty(Element.prototype, "setPointerCapture");
-    Reflect.deleteProperty(Element.prototype, "hasPointerCapture");
   });
 
   const at = (testId: string) => {

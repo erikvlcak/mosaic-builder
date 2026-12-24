@@ -4,29 +4,15 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { App } from "../../src/renderer/App";
 import { initialFigureState } from "../../src/renderer/model/figure-state";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
-import type { ImagePoolItem } from "../../src/renderer/model/pool";
-import { toMosaicFile } from "../../src/renderer/model/serialize";
-import type {
-  DiscardChoice,
-  LoadProjectResult,
-  MenuEvent,
-  MosaicApi,
-} from "../../src/preload/api";
+import type { DiscardChoice, MosaicApi } from "../../src/preload/api";
+import { projectOf, stubApi, stubBrowser } from "../helpers/app";
+import { image } from "../helpers/figures";
+import { isGray, item, menu } from "../helpers/menus";
 
 // Read once on import, and the keys in the menu are written the Mac's way.
 vi.hoisted(() =>
   Object.defineProperty(navigator, "userAgent", { value: "Macintosh" }),
 );
-
-const image = (id: string): ImagePoolItem => ({
-  id,
-  filename: `${id}.png`,
-  filePath: `/figs/${id}.png`,
-  mime: "image/png",
-  width: 200,
-  height: 100,
-  bitDepth: 8,
-});
 
 /** Two rows and columns: an image, a hidden panel, and two empty ones. */
 const BLANK = initialFigureState();
@@ -41,29 +27,13 @@ const STATE = {
   }),
 };
 
-function project(filePath: string): LoadProjectResult {
-  return {
-    ok: true,
-    filePath,
-    file: toMosaicFile({
-      state: STATE,
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      appVersion: "0.0.0",
-    }),
-    images: STATE.pool.map(({ id, filePath }) => ({
-      imageId: id,
-      filePath,
-      mime: "image/png" as const,
-    })),
-    missing: [],
-  };
-}
-
 const saveProject = vi.fn<MosaicApi["saveProject"]>();
 const confirmDiscard = vi.fn<MosaicApi["confirmDiscard"]>();
 const loadProject = vi.fn<MosaicApi["loadProject"]>();
 const scrolledTo = vi.fn<(el: Element) => void>();
-let send: (ev: MenuEvent) => Promise<void>;
+let send: ReturnType<typeof stubApi>;
+
+stubBrowser();
 
 beforeEach(() => {
   saveProject
@@ -72,43 +42,10 @@ beforeEach(() => {
   confirmDiscard.mockReset().mockResolvedValue("cancel");
   loadProject
     .mockReset()
-    .mockResolvedValueOnce(project("/figs/a.mosaic"))
-    .mockResolvedValueOnce(project("/figs/b.mosaic"));
+    .mockResolvedValueOnce(projectOf(STATE, "/figs/a.mosaic"))
+    .mockResolvedValueOnce(projectOf(STATE, "/figs/b.mosaic"));
   scrolledTo.mockReset();
-  let sendMenuEvent: ((ev: MenuEvent) => void) | undefined;
-  send = (ev) =>
-    act(async () => {
-      sendMenuEvent?.(ev);
-      await new Promise((done) => setTimeout(done, 5));
-    });
-  const api: Partial<MosaicApi> = {
-    onMenuEvent: (cb) => {
-      sendMenuEvent = cb;
-      return () => {};
-    },
-    onAppEvent: () => () => {},
-    onSelectTab: () => () => {},
-    syncTabs: () => {},
-    loadProject,
-    saveProject,
-    confirmDiscard,
-    loadWorkingCopy: () =>
-      Promise.resolve({
-        ok: true,
-        copy: {
-          width: 20,
-          height: 10,
-          rgba: new Uint8Array(800),
-          stamp: { bytes: 1, mtimeMs: 1 },
-        },
-      }),
-  };
-  vi.stubGlobal("api", api);
-  vi.stubGlobal("ImageData", class {});
-  vi.stubGlobal("createImageBitmap", () =>
-    Promise.resolve({ width: 20, height: 10, close: () => {} }),
-  );
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  send = stubApi({ loadProject, saveProject, confirmDiscard });
   // jsdom doesn't scroll.
   Element.prototype.scrollIntoView = function (this: Element) {
     scrolledTo(this);
@@ -116,8 +53,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
   Reflect.deleteProperty(Element.prototype, "scrollIntoView");
 });
 
@@ -141,11 +76,7 @@ const selected = () =>
     ),
   ).map((el) => el.dataset.testid);
 
-const menu = () => screen.queryByRole("menu");
 const items = () => screen.getAllByRole("menuitem").map((el) => el.textContent);
-const item = (name: string) => screen.getByRole("menuitem", { name });
-const isGray = (name: string) =>
-  item(name).getAttribute("aria-disabled") === "true";
 /** False when the page has taken the event for itself. */
 const rightClick = (el: Element) =>
   fireEvent.contextMenu(el, { button: 2, clientX: 30, clientY: 40 });
@@ -177,8 +108,8 @@ describe("the menu of a tray image", () => {
     expect(["0-1", "1-0", "1-1"].map(isOccupied)).toEqual([false, true, false]);
     choose(thumb("img3"), "Place in first empty panel");
     rightClick(thumb("img4"));
-    expect(isGray("Place in first empty panel")).toBe(true);
-    expect(isGray("Remove from tray")).toBe(false);
+    expect(isGray(item("Place in first empty panel"))).toBe(true);
+    expect(isGray(item("Remove from tray"))).toBe(false);
   });
 
   it("removes from the tray, and from the panel back into the tray", () => {
@@ -191,11 +122,7 @@ describe("the menu of a tray image", () => {
   it("Show in figure selects the panel alone and scrolls to it, in this tab", async () => {
     await send("menu:open");
     const letter = `letter:${STATE.panels[2]!.id}`;
-    // jsdom has no PointerEvent, and its stand-in no button.
-    fireEvent(
-      find(`anno-hit-${letter}`)!,
-      new MouseEvent("pointerdown", { bubbles: true }),
-    );
+    fireEvent.pointerDown(find(`anno-hit-${letter}`)!);
     expect(selected()).toEqual([`anno-selection-chrome-${letter}`]);
     choose(thumb("img1"), "Show in figure");
     expect(selected()).toEqual(["panel-0-0"]);
@@ -286,7 +213,7 @@ describe("the menu of a tab", () => {
     expect(tabNames()).toEqual(["a.mosaic"]);
     expect(activeTab()).toContain("a.mosaic");
     rightClick(tab(/a\.mosaic/));
-    expect(isGray("Close others")).toBe(true);
+    expect(isGray(item("Close others"))).toBe(true);
   });
 
   it("closes when the tabs are switched, which its own keys don't do", async () => {

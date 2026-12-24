@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   act,
   fireEvent,
@@ -11,47 +11,21 @@ import {
 import { App } from "../../src/renderer/App";
 import { useDocumentMenu } from "../../src/renderer/hooks/useDocumentMenu";
 import type { MenuTarget } from "../../src/renderer/interaction/intents";
-import type { TextAnnotation } from "../../src/renderer/model/annotations";
-import { deriveFigure } from "../../src/renderer/model/figure-derivations";
 import { serializeDrag } from "../../src/renderer/dnd/drag-payload";
 import {
   initialFigureState,
   type FigureState,
 } from "../../src/renderer/model/figure-state";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
-import type { ImagePoolItem } from "../../src/renderer/model/pool";
-import { toMosaicFile } from "../../src/renderer/model/serialize";
-import { computePanelRects } from "../../src/renderer/render/coords";
-import type { LoadProjectResult, MosaicApi } from "../../src/preload/api";
+import type { MosaicApi } from "../../src/preload/api";
+import { openInApp, projectOf, stubApi, stubBrowser } from "../helpers/app";
+import { hitFigure, image, label } from "../helpers/figures";
+import { item } from "../helpers/menus";
 
 // Read once on import: only a Mac takes Ctrl+click for a right-click.
 vi.hoisted(() =>
   Object.defineProperty(navigator, "userAgent", { value: "Macintosh" }),
 );
-
-const image = (id: string): ImagePoolItem => ({
-  id,
-  filename: `${id}.png`,
-  filePath: `/figs/${id}.png`,
-  mime: "image/png",
-  width: 200,
-  height: 100,
-  bitDepth: 8,
-});
-
-const label = (id: string, y: number): TextAnnotation => ({
-  id,
-  kind: "text",
-  z: 5,
-  x: 100,
-  y,
-  text: "hello",
-  font: "Arial",
-  sizePt: 12,
-  bold: false,
-  italic: false,
-  color: "#000000",
-});
 
 const BLANK = initialFigureState();
 const [A, B, C] = BLANK.panels as [
@@ -73,82 +47,16 @@ const STATE: FigureState = {
     B,
     C,
   ],
-  annotations: [label("t1", 100), label("t2", 200)],
+  annotations: [label("t1", 100, 100), label("t2", 100, 200)],
 };
 
-const PROJECT: LoadProjectResult = {
-  ok: true,
-  filePath: "/figs/a.mosaic",
-  file: toMosaicFile({
-    state: STATE,
-    canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-    appVersion: "0.0.0",
-  }),
-  images: STATE.pool.map(({ id, filePath }) => ({
-    imageId: id,
-    filePath,
-    mime: "image/png" as const,
-  })),
-  missing: [],
-};
+stubBrowser();
 
 const openImages = vi.fn<MosaicApi["openImages"]>();
-let openProject: () => Promise<void>;
-
 beforeEach(() => {
   openImages.mockReset().mockResolvedValue({ canceled: true });
-  let sendMenuEvent: ((ev: "menu:open") => void) | undefined;
-  const api: Partial<MosaicApi> = {
-    onMenuEvent: (cb) => {
-      sendMenuEvent = cb;
-      return () => {};
-    },
-    onAppEvent: () => () => {},
-    onSelectTab: () => () => {},
-    syncTabs: () => {},
-    loadProject: () => Promise.resolve(PROJECT),
-    openImages,
-    loadWorkingCopy: () =>
-      Promise.resolve({
-        ok: true,
-        copy: {
-          width: 20,
-          height: 10,
-          rgba: new Uint8Array(800),
-          stamp: { bytes: 1, mtimeMs: 1 },
-        },
-      }),
-  };
-  openProject = () =>
-    act(async () => {
-      sendMenuEvent?.("menu:open");
-      await new Promise((done) => setTimeout(done, 5));
-    });
-  vi.stubGlobal("api", api);
-  vi.stubGlobal("ImageData", class {});
-  vi.stubGlobal("createImageBitmap", () =>
-    Promise.resolve({ width: 20, height: 10, close: () => {} }),
-  );
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-  // jsdom has no pointer events and no pointer capture.
-  vi.stubGlobal(
-    "PointerEvent",
-    class extends MouseEvent {
-      pointerId = 1;
-    },
-  );
-  Object.assign(Element.prototype, {
-    setPointerCapture: () => {},
-    hasPointerCapture: () => false,
-  });
 });
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  Reflect.deleteProperty(Element.prototype, "setPointerCapture");
-  Reflect.deleteProperty(Element.prototype, "hasPointerCapture");
-});
+const openFigure = () => openInApp(STATE, { openImages });
 
 type Point = [clientX: number, clientY: number];
 interface Press {
@@ -181,7 +89,6 @@ const shiftF10 = (el: Element = document.body) =>
   fireEvent.keyDown(el, { key: "F10", shiftKey: true });
 
 const menu = () => screen.queryByRole("menu", { name: "Canvas" });
-const item = (name: string) => screen.getByRole("menuitem", { name });
 const thumb = () => screen.getByTestId("thumb-img2");
 const isArmed = () => thumb().getAttribute("aria-pressed") === "true";
 const tool = (id: string) => screen.getByTestId(`anno-tool-${id}`);
@@ -214,10 +121,7 @@ function selectLabels(): void {
 }
 
 describe("a right-click on the canvas", () => {
-  beforeEach(async () => {
-    render(<App />);
-    await openProject();
-  });
+  beforeEach(openFigure);
 
   it("selects the object and nothing else", () => {
     fireEvent.click(panel("0-0"));
@@ -394,10 +298,7 @@ describe("a right-click on the canvas", () => {
 });
 
 describe("the menu around the figure", () => {
-  beforeEach(async () => {
-    render(<App />);
-    await openProject();
-  });
+  beforeEach(openFigure);
 
   it("zooms like the View menu and adds images", () => {
     const percent = () =>
@@ -446,10 +347,7 @@ describe("the menu around the figure", () => {
 });
 
 describe("Shift+F10", () => {
-  beforeEach(async () => {
-    render(<App />);
-    await openProject();
-  });
+  beforeEach(openFigure);
 
   it("opens the gray area's menu only when nothing is selected", () => {
     fireEvent.click(panel("0-0"));
@@ -490,10 +388,13 @@ describe("Shift+F10", () => {
 });
 
 it("a project loaded into the tab closes its menu", async () => {
+  const chooseInMenu = stubApi({
+    loadProject: () => Promise.resolve(projectOf(STATE)),
+  });
   render(<App />);
   beside();
   expect(menu()).not.toBeNull();
-  await openProject();
+  await chooseInMenu("menu:open");
   expect(screen.getByTestId("anno-hit-t1")).toBeTruthy();
   expect(menu()).toBeNull();
 });
@@ -513,31 +414,19 @@ describe("useDocumentMenu", () => {
     vi.spyOn(scroll, "clientWidth", "get").mockReturnValue(PANE.width);
     vi.spyOn(scroll, "clientHeight", "get").mockReturnValue(PANE.height);
     const wrapper = document.createElement("div");
-    const argsFor = (now: FigureState) => {
-      const figure = deriveFigure(now, {
-        canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      });
-      const rects = computePanelRects(figure);
-      return {
-        scrollRef: { current: scroll },
-        wrapperRef: { current: wrapper },
-        figurePxPerCssPx: 2,
-        state: now,
-        hit: {
-          figure,
-          panelRectsById: new Map(
-            figure.panels.map((p, i) => [p.panelId!, rects[i]!]),
-          ),
-          imagesById: new Map(now.pool.map((i) => [i.id, i])),
-        },
-        framedPanelId: null,
-        selection: NOTHING,
-        onSelect: () => {},
-        onBeforeOpen: () => {},
-        keysEnabled: true,
-        ...over,
-      };
-    };
+    const argsFor = (now: FigureState) => ({
+      scrollRef: { current: scroll },
+      wrapperRef: { current: wrapper },
+      figurePxPerCssPx: 2,
+      state: now,
+      hit: hitFigure(now),
+      framedPanelId: null,
+      selection: NOTHING,
+      onSelect: () => {},
+      onBeforeOpen: () => {},
+      keysEnabled: true,
+      ...over,
+    });
     const hook = renderHook(
       (now: FigureState) => useDocumentMenu(argsFor(now)),
       {
@@ -631,7 +520,10 @@ describe("useDocumentMenu", () => {
   });
 
   it("Shift+F10 stays inside the pane when the object is scrolled away", () => {
-    const wide = { ...STATE, annotations: [label("t1", 2), label("t2", 2)] };
+    const wide = {
+      ...STATE,
+      annotations: [label("t1", 100, 2), label("t2", 100, 2)],
+    };
     const selection = { ...NOTHING, annotationIds: new Set(["t1"]) };
     const { result } = open(wide, { selection });
     shiftF10();
@@ -651,7 +543,7 @@ describe("useDocumentMenu", () => {
     [
       "one of several labels",
       { kind: "annotations", annotationIds: ["t1", "t2"] },
-      { annotations: [label("t1", 100)] },
+      { annotations: [label("t1", 100, 100)] },
     ],
     ["letter", { kind: "letter", panelId: C.id }, { panels: [A, B] }],
     ["tray image", { kind: "tray-image", imageId: "img2" }, { pool: [] }],

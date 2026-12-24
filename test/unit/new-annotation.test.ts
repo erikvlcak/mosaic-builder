@@ -6,7 +6,6 @@ import {
   newSymbol,
   newText,
 } from "../../src/renderer/components/Annotations/new-annotation";
-import type { HitFigure } from "../../src/renderer/interaction/figure-hit";
 import type {
   Annotation,
   TextAnnotation,
@@ -20,14 +19,13 @@ import {
   rotatePanel90,
   updateAnnotation,
 } from "../../src/renderer/model/figure-actions";
-import { deriveFigure } from "../../src/renderer/model/figure-derivations";
 import {
   initialFigureState,
   type FigureState,
 } from "../../src/renderer/model/figure-state";
 import { uniformLayoutFor } from "../../src/renderer/model/grid-layout";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
-import { computePanelRects } from "../../src/renderer/render/coords";
+import { hitFigure } from "../helpers/figures";
 
 /**
  * Two 400 × 600 panels side by side, the right one empty. The 400 × 300 image
@@ -65,19 +63,6 @@ const STATE: FigureState = {
   ],
 };
 
-function hitFigure(state: FigureState): HitFigure {
-  const figure = deriveFigure(state, {
-    canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-  });
-  const rects = computePanelRects(figure);
-  return {
-    figure,
-    panelRectsById: new Map(
-      figure.panels.map((p, i) => [p.panelId!, rects[i]!]),
-    ),
-    imagesById: new Map(state.pool.map((image) => [image.id, image])),
-  };
-}
 const HIT = hitFigure(STATE);
 
 const TEXT_STYLE = initialDefaultTextStyle();

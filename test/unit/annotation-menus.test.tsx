@@ -1,11 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { App } from "../../src/renderer/App";
-import {
-  DocumentMenu,
-  type MenuEnv,
-} from "../../src/renderer/components/ContextMenu/DocumentMenu";
+import { act, fireEvent, screen } from "@testing-library/react";
 import type { MenuTarget } from "../../src/renderer/interaction/intents";
 import type {
   Annotation,
@@ -17,9 +12,9 @@ import {
   initialFigureState,
   type FigureState,
 } from "../../src/renderer/model/figure-state";
-import { toMosaicFile } from "../../src/renderer/model/serialize";
-import { useHistoryReducer } from "../../src/renderer/state/use-history-reducer";
-import type { MosaicApi } from "../../src/preload/api";
+import { openInApp, stubBrowser } from "../helpers/app";
+import * as figures from "../helpers/figures";
+import { item, menu, openMenuOf, renderMenu } from "../helpers/menus";
 
 // Read once on import, for the glyph of the Delete key.
 vi.hoisted(() =>
@@ -27,16 +22,7 @@ vi.hoisted(() =>
 );
 
 const label = (id: string, y = 100): TextAnnotation => ({
-  id,
-  kind: "text",
-  z: 5,
-  x: 100,
-  y,
-  text: "hello",
-  font: "Arial",
-  sizePt: 12,
-  bold: false,
-  italic: false,
+  ...figures.label(id, 100, y),
   color: "#ff0000",
 });
 
@@ -64,8 +50,6 @@ const bar = (id: string): ScaleBarAnnotation => ({
   lengthUnit: "um",
 });
 
-const menu = () => screen.queryByRole("menu");
-const item = (name: string) => screen.getByRole("menuitem", { name });
 const inMenu = (selector: string) =>
   menu()!.querySelector<HTMLInputElement>(selector)!;
 const words = () => inMenu("textarea");
@@ -90,32 +74,6 @@ describe("the items and their undo steps", () => {
   let annotations: readonly Annotation[];
   const shown = <A extends Annotation>(index = 0) => annotations[index] as A;
 
-  function Page({
-    start,
-    target,
-  }: {
-    start: Annotation[];
-    target: MenuTarget;
-  }) {
-    const [state, dispatch, history] = useHistoryReducer({
-      ...initialFigureState(),
-      annotations: start,
-    });
-    annotations = state.annotations;
-    return (
-      <>
-        <button type="button" onClick={history.undo}>
-          Undo
-        </button>
-        <DocumentMenu
-          menu={{ target, x: 0, y: 0, fx: 0, fy: 0 }}
-          env={{ state, dispatch } as MenuEnv}
-          onClose={() => {}}
-          onSettle={history.commit}
-        />
-      </>
-    );
-  }
   const undo = () => fireEvent.click(screen.getByText("Undo"));
 
   function open(...start: Annotation[]): void {
@@ -124,7 +82,11 @@ describe("the items and their undo steps", () => {
       start.length === 1
         ? { kind: first.kind, annotationId: first.id }
         : { kind: "annotations", annotationIds: start.map((a) => a.id) };
-    render(<Page start={start} target={target} />);
+    renderMenu({
+      target,
+      start: { ...initialFigureState(), annotations: start },
+      onState: (now) => ({ annotations } = now),
+    });
   }
 
   const COLOR = ["Color", "Color hex"];
@@ -246,50 +208,8 @@ describe("Duplicate and Delete in the app", () => {
     ],
   };
 
-  beforeEach(async () => {
-    let sendMenuEvent: ((ev: "menu:open") => void) | undefined;
-    const api: Partial<MosaicApi> = {
-      onMenuEvent: (cb) => {
-        sendMenuEvent = cb;
-        return () => {};
-      },
-      onAppEvent: () => () => {},
-      onSelectTab: () => () => {},
-      syncTabs: () => {},
-      loadProject: () =>
-        Promise.resolve({
-          ok: true,
-          filePath: "/figs/a.mosaic",
-          file: toMosaicFile({
-            state: STATE,
-            canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-            appVersion: "0.0.0",
-          }),
-          images: [],
-          missing: [],
-        }),
-    };
-    vi.stubGlobal("api", api);
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-    // jsdom has no pointer events and no pointer capture.
-    vi.stubGlobal("PointerEvent", MouseEvent);
-    Object.assign(Element.prototype, {
-      setPointerCapture: () => {},
-      hasPointerCapture: () => false,
-    });
-    render(<App />);
-    await act(async () => {
-      sendMenuEvent?.("menu:open");
-      await new Promise((done) => setTimeout(done, 5));
-    });
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    Reflect.deleteProperty(Element.prototype, "setPointerCapture");
-    Reflect.deleteProperty(Element.prototype, "hasPointerCapture");
-  });
+  stubBrowser();
+  beforeEach(() => openInApp(STATE));
 
   const hit = (id: string) => screen.getByTestId(`anno-hit-${id}`);
   const ids = (prefix: string) =>
@@ -307,13 +227,7 @@ describe("Duplicate and Delete in the app", () => {
       fireEvent.pointerUp(hit(id));
     });
   }
-  function openMenu(id: string): void {
-    const { left, top } = hit(id).style;
-    fireEvent.contextMenu(hit(id), {
-      clientX: parseFloat(left) + 2,
-      clientY: parseFloat(top) + 2,
-    });
-  }
+  const openMenu = (id: string) => openMenuOf(`anno-hit-${id}`);
 
   it("Duplicate copies the label as just typed, and selects the copy", () => {
     openMenu("t1");
