@@ -100,8 +100,8 @@ export function createEditorRenderer(
     const targetH = Math.round(figure.canvas.heightPx * combined);
     if (canvas.width !== targetW) canvas.width = targetW;
     if (canvas.height !== targetH) canvas.height = targetH;
-    // CSS size is owned by the wrapper <div> (App.tsx), driven by the view
-    // zoom. The renderer no longer sets canvas.style.* — doing so would fight
+    // CSS size is owned by the wrapper <div> (DocumentView.tsx), driven by the
+    // view zoom. The renderer no longer sets canvas.style.* — doing so would fight
     // the zoom's CSS box.
     const ctx = canvas.getContext("2d");
     if (ctx === null) return;

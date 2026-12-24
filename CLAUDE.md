@@ -63,13 +63,22 @@ src/renderer/  React 18 UI. No Node access; all OS work goes through `window.api
 ```
 
 **`src/preload/api.ts` is the single source of truth for the IPC contract.**
-Both main and renderer import it as types only — channel strings live in the
-exported `API_CHANNELS` / `MENU_EVENTS` constants. Add a feature touching
-IPC? Update `api.ts` first, then both sides.
+The renderer imports it as types only. Every channel string is a constant
+there: `API_CHANNELS`, `MENU_EVENTS` and `APP_EVENTS`, plus
+`SELECT_TAB_CHANNEL` and `EXPORT_PROGRESS_CHANNEL`, whose messages carry data.
+Add a feature touching IPC? Update `api.ts` first, then both sides.
 
 ### Renderer architecture
 
-The renderer is built around a **single immutable `FigureState` reducer**
+`App.tsx` is only a shell: top bar, tab strip, theme, toasts and the one
+subscription to menu and app events. Each open figure is a
+**`DocumentView.tsx`** with its own reducer, undo history, zoom, selection and
+tool. **All of them stay mounted**; background tabs are `display: none` (see
+"Background tabs" below). `tabs/useTabs.ts` owns the tab list and every tab
+command, and reaches a document through the `DocumentHandle` it registers.
+`tabs/tab-model.ts` has the pure rules (names, neighbours, shortcuts).
+
+A document is built around a **single immutable `FigureState` reducer**
 plus **derived figure → canvas rendering**.
 
 ```
@@ -112,12 +121,14 @@ Key modules (all under `src/renderer/`):
   so it works against the editor's HTMLCanvas, the export OffscreenCanvas,
   AND a recorder fake in tests. Don't add to `DrawCtx` casually; the
   surface area is intentional. `drawFigureOverlay` draws only what an export
-  puts on top of its pictures: empty panels and annotations.
+  puts on top of its panels: the annotations.
 
 - **`render/editor-renderer.ts`** paints the working copies into the
   on-screen canvas at DPR scale. **`render/export-layout.ts`** tells main
-  where each original goes in an exported file. Its numbers must mirror
-  `drawPanelImage`, or the file no longer matches the editor.
+  where each panel goes in an exported file, in the editor's paint order,
+  because old free layouts can overlap. Its numbers must mirror
+  `drawPanelImage` and `drawPlaceholder`, or the file no longer matches the
+  editor.
 
 - **`state/use-history-reducer.ts`** — wraps `figureReducer` with undo/redo.
   **Transient actions (`SET_PANEL_TRANSFORM`, `UPDATE_ANNOTATION`,
@@ -165,8 +176,9 @@ Key modules (all under `src/renderer/`):
   originals, asks for a path, and gives the file its name only when it is
   complete. Each export has a process of its own, and **Cancel is ending that
   process**. Its files are removed once it is gone.
-- In that process, `run-export.ts` paints the originals one at a time
-  (`paint-picture.ts`) into an uncompressed TIFF on disk (`figure-file.ts`).
+- In that process, `run-export.ts` paints the panels one at a time, pictures
+  from their originals (`paint-picture.ts`), into an uncompressed TIFF on disk
+  (`figure-file.ts`).
   That file is the TIFF export; `encode.ts` makes the other formats from it.
   Nothing may hold the whole figure in memory.
 - **`sharp` changes 16-bit values** in `composite`, `flatten` and `resize`
@@ -209,6 +221,15 @@ components own no gestures: `FrameChrome` (scrim + chip + zoom readout),
 no Electron zoom roles, no in-page keydown binding). Placement tools are
 one-shot stamps (auto-return to Select; `Shift`+place keeps them armed).
 
+### Background tabs
+
+A hidden document must not react to input meant for the visible one. **Every
+`window` or `document` listener below a document has to go quiet while its tab
+is in the background.** Components read `useDocumentActive()`
+(`tabs/DocumentActiveContext.tsx`); hooks that `DocumentView` calls itself take
+an `enabled` flag. Anything portalled out of a document needs the same check,
+because `display: none` doesn't hide it.
+
 ### UI vs domain state
 
 `PanelInteraction` (`model/panel-interaction.ts`) is **UI-only** — it
@@ -220,11 +241,11 @@ into `FigureState`.
 
 ### Persistence (`.mosaic` files)
 
-- `model/schema.ts` defines `MosaicFileV1` and a hand-rolled validator
-  returning `Result<T>`. **Do not add `zod`** — schema is small and tightly
-  coupled to error messages.
+- `model/schema.ts` defines every version of `MosaicFile` and a hand-rolled
+  validator returning `Result<T>`. **Do not add `zod`** — schema is small and
+  tightly coupled to error messages.
 - `model/serialize.ts` translates between runtime `FigureState` (+ canvas)
-  and on-disk `MosaicFileV1`. Computes posix `relPath` for pool images
+  and on-disk `MosaicFile`. Computes posix `relPath` for pool images
   when the .mosaic file shares a root with the image; otherwise stores
   absolute `filePath`.
 - `main/project-io.ts` owns disk I/O. Loader returns `images` (where each
@@ -258,6 +279,9 @@ into `FigureState`.
   the var starts with `_`. The reducer's `default` branch uses a
   `const _exhaustive: never = a` guard — preserve this when adding
   `FigureAction` variants.
-- **Editor canvas is fixed-size; export-time scaling preserves source pixels.**
-  See `docs/superpowers/specs/2026-05-04-full-resolution-canvas-design.md` for
-  the rationale.
+- **Editor canvas is fixed-size; an export is scaled up to keep every source
+  pixel**, unless that passes 268 million pixels or 65,500 px on a side: then
+  it is scaled down, and the app says so. Only a TIFF's "Full resolution"
+  passes that limit, up to 4 GB (`model/export-size.ts`). See
+  `docs/superpowers/specs/2026-05-04-full-resolution-canvas-design.md` for the
+  rationale.

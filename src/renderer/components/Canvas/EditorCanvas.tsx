@@ -65,8 +65,8 @@ export function EditorCanvas({
       ref={canvasRef}
       data-testid="editor-canvas"
       style={{
-        // Fill the zoom-sized wrapper (App sizes it to zoom.cssW × cssH). The
-        // backing store stays at figure-px × editorScale × dpr for crisp,
+        // Fill the zoom-sized wrapper (DocumentView sizes it to zoom.cssW ×
+        // cssH). The backing store stays at figure-px × editorScale × dpr for crisp,
         // export-faithful pixels; this CSS size is only the DISPLAY size, so
         // the browser scales that full-res bitmap down to the on-screen box.
         // Without this the canvas would render at its intrinsic backing size

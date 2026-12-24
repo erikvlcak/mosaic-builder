@@ -37,10 +37,10 @@ interface Props {
   cssW: number;
   cssH: number;
   onDrop: (e: DropEvent) => void;
-  /** Hover panel during drag (lifted to App so the ghost layer can read it). */
+  /** Hover panel during drag, held in `DocumentView` for the ghost layer. */
   hoverPanelId: string | null;
   onHoverPanelChange: (panelId: string | null) => void;
-  /** Drag source (lifted to App for the same reason). */
+  /** Drag source, held there for the same reason. */
   dragSource: DragPayload | null;
   onDragSourceChange: (src: DragPayload | null) => void;
   /** Per-cell merge selection. Shift-click toggles. */
@@ -518,10 +518,11 @@ function GridCellsImpl({
 }
 
 /**
- * Memoized so an App re-render that leaves GridCells's props untouched (e.g.
- * a Frame-mode transform dispatch, or the rAF-coalesced drop-hover commit
- * that only changes `hoverPanelId`) skips this subtree's reconciliation.
- * Every callback prop is `useCallback`-stable in App and the data props are
+ * Memoized so a `DocumentView` re-render that leaves GridCells's props
+ * untouched (e.g. a Frame-mode transform dispatch, or the rAF-coalesced
+ * drop-hover commit that only changes `hoverPanelId`) skips this subtree's
+ * reconciliation.
+ * Every callback prop is `useCallback`-stable there and the data props are
  * state values, so shallow comparison is correct here.
  */
 export const GridCells = React.memo(GridCellsImpl);

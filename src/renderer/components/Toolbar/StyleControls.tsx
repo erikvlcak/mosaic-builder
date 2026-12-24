@@ -13,7 +13,7 @@ interface Props {
   state: FigureState;
   dispatch: Dispatch<FigureAction>;
   commit: FieldCommit;
-  /** Which STYLE popover is open. App owns it, so one opens at a time. */
+  /** Which STYLE popover is open. The parent owns it, so one opens at a time. */
   open: StylePopoverId | null;
   onOpenChange: (next: StylePopoverId | null) => void;
   /** See ScalebarStylePopover's `onCornerAll`. */
