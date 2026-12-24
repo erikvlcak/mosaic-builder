@@ -6,8 +6,8 @@
  *   - Spans are positive and stay within the grid.
  *
  * Coverage is **not** required: a hole (cell covered by no panel) is a
- * valid state that arises from `DELETE_PANEL`. Hole cells render
- * transparently (PNG/TIFF) or as gutter fill (JPEG/PDF) and can be
+ * valid state that arises from `DELETE_PANEL`. Hole cells show the
+ * gutter colour, in the editor and in every export format, and can be
  * restored via `RESTORE_PANEL_AT`. Use `assertPanelsValid` for the
  * relaxed check; the legacy `assertPanelsCoverGrid` still asserts a
  * full partition where appropriate (grid-resize / merge outputs).
@@ -195,9 +195,9 @@ export function assertPanelsValid(
 }
 
 /**
- * Return every (row, col) in the grid that no panel covers. Used by the
- * renderer to paint hole cells (gutter fill / transparent) and by
- * GridCells to render the click-to-restore affordance.
+ * Return every (row, col) in the grid that no panel covers. Used by
+ * GridCells to render the click-to-restore affordance; hole cells need no
+ * painting, because the gutter colour already fills the whole figure.
  *
  * Output is row-major; deterministic and stable.
  */
