@@ -24,15 +24,16 @@
  * reach these handlers. This layer only owns object-local gestures.
  */
 
-import { useEffect, useRef, useState } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import type { Dispatch } from "react";
 import type { Figure } from "../../model/types";
-import type {
-  Annotation,
-  TextAnnotation,
-  ScaleBarAnnotation,
-  SymbolAnnotation,
-} from "../../model/annotations";
+import type { SymbolAnnotation } from "../../model/annotations";
 import type { FigureAction } from "../../model/figure-actions";
 import {
   addAnnotation,
@@ -56,9 +57,7 @@ import {
 } from "../../state/anno-selection";
 import {
   MIN_HIT_PX,
-  anchorFromFigure,
   annotationRect,
-  imageContextAt,
   isUserAnno,
   letterRects,
   panelAt,
@@ -68,6 +67,18 @@ import {
 } from "../../interaction/figure-hit";
 import { useSpaceHeld } from "../../interaction/InteractionContext";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
+import {
+  movePatch,
+  newAnnoId,
+  newScaleBar,
+  newSymbol,
+  newText,
+} from "./new-annotation";
+
+export interface AnnotationLayerHandle {
+  /** Opens the inline text field at a point in figure px, without a tool. */
+  openTextAt: (fx: number, fy: number) => void;
+}
 
 interface Props {
   activeTool: Tool;
@@ -248,25 +259,21 @@ interface PendingScalebar {
 }
 
 interface PendingText {
+  /**
+   * The label's id, from the moment the field opens. Its blur and a tool
+   * change can both commit in one render, and the reducer drops the second
+   * only when the id is the same.
+   */
+  id: string;
   /** Figure-px coordinates of the new text annotation. */
   fx: number;
   fy: number;
-  /** New annotation id pre-allocated so the same id is used in dispatch. */
-  id: string;
-  /** CSS px (for input positioning). */
-  cssX: number;
-  cssY: number;
-  /** Shift was held at the placing click — keep the tool armed after commit. */
+  /**
+   * Leave the tool as it is after commit: Shift was held at the placing
+   * click, or no tool placed it.
+   */
   keepArmed: boolean;
 }
-
-const DEFAULT_SYMBOL_SIZE = 60;
-
-// Default z-values for new annotations: scalebar always on top so it can't be hidden;
-// text mid-stack so it overlays symbols; symbols at bottom as backdrop.
-const Z_TEXT = 5;
-const Z_SYMBOL = 1;
-const Z_SCALEBAR = 10;
 
 // Minimum symbol side length (figure-px) when resizing via corner handles.
 // Symbols are center-anchored — half-extents any smaller render visually
@@ -284,10 +291,6 @@ const CLICK_DRAG_MIN_PX = 4;
 
 // How long the scalebar error banner stays visible (ms).
 const SCALEBAR_ERROR_TTL_MS = 2500;
-
-function newAnnoId(): string {
-  return crypto.randomUUID();
-}
 
 /**
  * Decompose `cssW × cssH` minus a set of axis-aligned holes into a list
@@ -354,34 +357,40 @@ function carveBackdropStrips(
   return out;
 }
 
-export function AnnotationInteractionLayer({
-  activeTool,
-  defaultSymbolStyle,
-  defaultTextStyle,
-  defaultScalebarStyle,
-  onDefaultScalebarStyleChange,
-  figure,
-  panelRectsById,
-  imagesById,
-  cssW,
-  cssH,
-  figurePxW,
-  figurePxH,
-  selectedAnnotationIds,
-  onSelectionChange,
-  onEditingChange,
-  dispatch,
-  onCommit,
-  onTrayDrop,
-  onTrayDragHoverChange,
-  onPanelDoubleClick,
-  gridHitAt,
-  onPanelClick,
-  onPanelShiftClick,
-  onHoleClick,
-  onToolAutoReturn,
-  onRequestCalibration,
-}: Props): JSX.Element {
+export const AnnotationInteractionLayer = forwardRef<
+  AnnotationLayerHandle,
+  Props
+>(function AnnotationInteractionLayer(
+  {
+    activeTool,
+    defaultSymbolStyle,
+    defaultTextStyle,
+    defaultScalebarStyle,
+    onDefaultScalebarStyleChange,
+    figure,
+    panelRectsById,
+    imagesById,
+    cssW,
+    cssH,
+    figurePxW,
+    figurePxH,
+    selectedAnnotationIds,
+    onSelectionChange,
+    onEditingChange,
+    dispatch,
+    onCommit,
+    onTrayDrop,
+    onTrayDragHoverChange,
+    onPanelDoubleClick,
+    gridHitAt,
+    onPanelClick,
+    onPanelShiftClick,
+    onHoleClick,
+    onToolAutoReturn,
+    onRequestCalibration,
+  },
+  handle,
+): JSX.Element {
   // Single-select id (null when 0 or > 1 selected). Reused throughout
   // chrome/handles/effects so existing single-select code paths are
   // untouched when the user has exactly one annotation selected.
@@ -476,6 +485,15 @@ export function AnnotationInteractionLayer({
   }, [pendingScalebar, documentActive]);
 
   const hit: HitFigure = { figure, panelRectsById, imagesById };
+  useImperativeHandle(
+    handle,
+    () => ({
+      openTextAt: (fx, fy) =>
+        setPendingText({ id: newAnnoId(), fx, fy, keepArmed: true }),
+    }),
+    [],
+  );
+
   const cssToFigX = figurePxW / cssW;
   const cssToFigY = figurePxH / cssH;
   const figToCssX = cssW / figurePxW;
@@ -547,8 +565,6 @@ export function AnnotationInteractionLayer({
         id: newAnnoId(),
         fx: c.fx,
         fy: c.fy,
-        cssX: c.cssX,
-        cssY: c.cssY,
         keepArmed: e.shiftKey,
       });
       return;
@@ -598,30 +614,7 @@ export function AnnotationInteractionLayer({
       // Click-to-place: drop a symbol at this point using the picker's
       // current style. No drag-to-size — the four corner handles + rotation
       // handle take over after selection.
-      const ann: SymbolAnnotation = {
-        id: newAnnoId(),
-        kind: "symbol",
-        z: Z_SYMBOL,
-        symbolId: defaultSymbolStyle.symbolId,
-        x: c.fx,
-        y: c.fy,
-        sizePx: DEFAULT_SYMBOL_SIZE,
-        rotationDeg: 0,
-        color: defaultSymbolStyle.color,
-        strokeWidthPx: defaultSymbolStyle.strokeWidthPx,
-        fillMode: defaultSymbolStyle.fillMode,
-        strokeStyle: defaultSymbolStyle.strokeStyle,
-      };
-      const imgCtx = imageContextAt(c.fx, c.fy, hit);
-      if (imgCtx !== null && imgCtx.panel.panelId !== undefined) {
-        const anchor = anchorFromFigure(c.fx, c.fy, imgCtx);
-        if (anchor !== null) {
-          ann.imageId = imgCtx.imageId;
-          ann.panelId = imgCtx.panel.panelId;
-          ann.anchor = anchor;
-        }
-      }
-      dispatch(addAnnotation(ann));
+      dispatch(addAnnotation(newSymbol(c.fx, c.fy, defaultSymbolStyle, hit)));
       // One-shot stamp: the tool returns to Select after placing (no
       // auto-select of the new symbol). Shift+click keeps it armed for
       // stamping several in a row.
@@ -851,51 +844,6 @@ export function AnnotationInteractionLayer({
     return out;
   }
 
-  /**
-   * Compute a (kind-specific) move patch for a single anno snapshot, given
-   * a translation `(dx, dy)` from the snapshot's drag-time origin. Returns
-   * `null` for kinds that don't translate via x/y (scalebar). Re-anchors
-   * image-bound annos against `figure` so a later image swap doesn't
-   * teleport the anno back to its pre-drag position.
-   */
-  function computeMovePatch(
-    start: UserAnno,
-    dx: number,
-    dy: number,
-  ): Partial<Annotation> | null {
-    switch (start.kind) {
-      case "text": {
-        const nx = start.x + dx;
-        const ny = start.y + dy;
-        const patch: Partial<TextAnnotation> = { x: nx, y: ny };
-        if (start.imageId !== undefined) {
-          const ctx = imageContextAt(nx, ny, hit);
-          if (ctx !== null && ctx.imageId === start.imageId) {
-            const a = anchorFromFigure(nx, ny, ctx);
-            if (a !== null) patch.anchor = a;
-          }
-        }
-        return patch;
-      }
-      case "symbol": {
-        const nx = start.x + dx;
-        const ny = start.y + dy;
-        const patch: Partial<SymbolAnnotation> = { x: nx, y: ny };
-        if (start.imageId !== undefined) {
-          const ctx = imageContextAt(nx, ny, hit);
-          if (ctx !== null && ctx.imageId === start.imageId) {
-            const anchor = anchorFromFigure(nx, ny, ctx);
-            if (anchor !== null) patch.anchor = anchor;
-          }
-        }
-        return patch;
-      }
-      case "scalebar":
-        // Scale bars are positioned via panel + corner; drag is a no-op.
-        return null;
-    }
-  }
-
   function onHitPointerMove(e: React.PointerEvent<HTMLDivElement>): void {
     if (drag === null || drag.kind !== "move" || drag.pointerId !== e.pointerId)
       return;
@@ -939,16 +887,16 @@ export function AnnotationInteractionLayer({
     if (drag.bulkSnapshots !== undefined) {
       // Bulk drag: dispatch one UPDATE_ANNOTATION per selected anno using
       // its own snapshot. Per-anno re-anchoring still happens inside
-      // computeMovePatch — each anno may sit on a different image/panel.
+      // movePatch — each anno may sit on a different image/panel.
       for (const [id, snapshot] of drag.bulkSnapshots) {
-        const patch = computeMovePatch(snapshot, dx, dy);
+        const patch = movePatch(snapshot, dx, dy, hit);
         if (patch !== null) dispatch(updateAnnotation(id, patch));
       }
       return;
     }
     const start = drag.startAnno;
     if (start === undefined || drag.movingId === undefined) return;
-    const patch = computeMovePatch(start, dx, dy);
+    const patch = movePatch(start, dx, dy, hit);
     if (patch !== null) {
       dispatch(updateAnnotation(drag.movingId, patch));
     }
@@ -1150,25 +1098,12 @@ export function AnnotationInteractionLayer({
     if (lengthValue !== defaultScalebarStyle.lengthValue) {
       onDefaultScalebarStyleChange({ ...defaultScalebarStyle, lengthValue });
     }
-    const ann: ScaleBarAnnotation = {
-      id: newAnnoId(),
-      kind: "scalebar",
-      z: Z_SCALEBAR,
-      panelId: pendingScalebar.panelId,
-      lengthValue,
-      lengthUnit: defaultScalebarStyle.lengthUnit,
-      cornerOverride: defaultScalebarStyle.cornerOverride,
-    };
-    // Bind to the image on this panel: scale bars are conceptually
-    // anchored to the calibration on the image, so when that image moves
-    // to another panel the scale bar follows it.
-    const panel = figure.panels.find(
-      (p) => p.panelId === pendingScalebar.panelId,
-    );
+    const { panelId } = pendingScalebar;
+    const panel = figure.panels.find((p) => p.panelId === panelId);
     if (panel?.kind === "image") {
-      ann.imageId = panel.imageId;
+      const style = { ...defaultScalebarStyle, lengthValue };
+      dispatch(addAnnotation(newScaleBar(panelId, panel.imageId, style)));
     }
-    dispatch(addAnnotation(ann));
     if (!pendingScalebar.keepArmed) onToolAutoReturn?.();
     setPendingScalebar(null);
   }
@@ -1184,34 +1119,8 @@ export function AnnotationInteractionLayer({
       setPendingText(null);
       return;
     }
-    const ann: TextAnnotation = {
-      id: pendingText.id,
-      kind: "text",
-      z: Z_TEXT,
-      x: pendingText.fx,
-      y: pendingText.fy,
-      text: trimmed,
-      font: defaultTextStyle.font,
-      sizePt: defaultTextStyle.sizePt,
-      bold: defaultTextStyle.bold,
-      italic: defaultTextStyle.italic,
-      color: defaultTextStyle.color,
-      ...(defaultTextStyle.bgColor !== undefined
-        ? { bgColor: defaultTextStyle.bgColor }
-        : {}),
-      ...(defaultTextStyle.halo === true ? { halo: true } : {}),
-    };
-    // If the click landed on an image-bearing panel, bind the annotation
-    // to that image so it follows the image when swapped to another panel.
-    const imgCtx = imageContextAt(pendingText.fx, pendingText.fy, hit);
-    if (imgCtx !== null && imgCtx.panel.panelId !== undefined) {
-      const anchor = anchorFromFigure(pendingText.fx, pendingText.fy, imgCtx);
-      if (anchor !== null) {
-        ann.imageId = imgCtx.imageId;
-        ann.panelId = imgCtx.panel.panelId;
-        ann.anchor = anchor;
-      }
-    }
+    const { id, fx, fy } = pendingText;
+    const ann = { ...newText(fx, fy, trimmed, defaultTextStyle, hit), id };
     dispatch(addAnnotation(ann));
     onSelectionChange(replaceSelection(ann.id));
     if (!pendingText.keepArmed) onToolAutoReturn?.();
@@ -1756,7 +1665,8 @@ export function AnnotationInteractionLayer({
       {/* Inline text-input for the "text" tool. The pointerdown handlers
           stop propagation so a click inside the input (to focus it, place
           the cursor, or select text) doesn't bubble up to onLayerPointerDown
-          and reset pendingText — which would unmount the input mid-typing.
+          and reset pendingText — which would unmount the input mid-typing. A
+          double-click selects a word, and must not frame the image below.
           Focus is set imperatively in a useEffect (autoFocus races the
           opening click and silently fails). */}
       {pendingText !== null && (
@@ -1769,6 +1679,7 @@ export function AnnotationInteractionLayer({
           onPointerDown={(e) => e.stopPropagation()}
           onPointerUp={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
           onBlur={() => commitPendingText(pendingTextValue)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -1782,8 +1693,10 @@ export function AnnotationInteractionLayer({
           placeholder="Type, then Enter"
           style={{
             position: "absolute",
-            left: pendingText.cssX,
-            top: pendingText.cssY,
+            left: pendingText.fx * figToCssX,
+            top: pendingText.fy * figToCssY,
+            // In select mode the layer itself lets the mouse through.
+            pointerEvents: "auto",
             // Match the eventual annotation's font/size so the user sees
             // the result roughly in place as they type.
             font: `${defaultTextStyle.italic ? "italic " : ""}${
@@ -1922,4 +1835,4 @@ export function AnnotationInteractionLayer({
       )}
     </div>
   );
-}
+});

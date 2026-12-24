@@ -15,6 +15,7 @@ import {
   setPanelTransform,
   setGlobalStyle,
   addAnnotation,
+  addAnnotations,
   updateAnnotation,
   setTrackWeightAction,
   resizePanelFreeformAction,
@@ -22,6 +23,7 @@ import {
 } from "../../src/renderer/model/figure-actions";
 import { TRANSIENT_ACTIONS } from "../../src/renderer/state/use-history-reducer";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
+import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 import type { TextAnnotation } from "../../src/renderer/model/annotations";
 
@@ -199,6 +201,25 @@ describe("transient actions coalesce until commit", () => {
     expect(result.current[0].annotations).toEqual([]);
   });
 
+  it("ADD_ANNOTATIONS adds several in one undo step", () => {
+    const { result } = renderHook(() =>
+      useHistoryReducer(initialFigureState()),
+    );
+    const style = initialDefaultTextStyle();
+    const label = { ...style, kind: "text" as const, z: 5, x: 0, y: 0 };
+    act(() =>
+      result.current[1](
+        addAnnotations([
+          { ...label, id: "a", text: "a" },
+          { ...label, id: "b", text: "b" },
+        ]),
+      ),
+    );
+    expect(result.current[0].annotations).toHaveLength(2);
+    act(() => result.current[2].undo());
+    expect(result.current[0].annotations).toEqual([]);
+  });
+
   it("SET_GLOBAL_STYLE is transient", () => {
     const { result } = renderHook(() =>
       useHistoryReducer(initialFigureState()),
@@ -319,6 +340,7 @@ describe("TRANSIENT_ACTIONS categorization is exhaustive", () => {
       SET_PANEL_CROP: "history",
       RESET_PANEL_CROP: "history",
       ADD_ANNOTATION: "history",
+      ADD_ANNOTATIONS: "history",
       // Drag-driven: dispatched on every pointermove while dragging/resizing
       // an annotation or typing in its inline editor; coalesced on commit().
       UPDATE_ANNOTATION: "transient",

@@ -10,11 +10,26 @@
  */
 
 import { describe, it, expect, vi, beforeAll } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
-import { AnnotationInteractionLayer } from "../../src/renderer/components/Annotations/AnnotationInteractionLayer";
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+} from "@testing-library/react";
+import { createRef } from "react";
+import {
+  AnnotationInteractionLayer,
+  type AnnotationLayerHandle,
+} from "../../src/renderer/components/Annotations/AnnotationInteractionLayer";
 import type { Figure } from "../../src/renderer/model/types";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
-import type { SymbolAnnotation } from "../../src/renderer/model/annotations";
+import type {
+  ScaleBarAnnotation,
+  SymbolAnnotation,
+  TextAnnotation,
+} from "../../src/renderer/model/annotations";
+import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import type { PanelRect } from "../../src/renderer/render/coords";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { initialDefaultSymbolStyle } from "../../src/renderer/model/default-symbol-style";
@@ -920,5 +935,153 @@ describe("AnnotationInteractionLayer: scale bar on uncalibrated panel", () => {
       clientY: 100,
     });
     expect(onRequestCalibration).toHaveBeenCalledWith("img-1", "p-1");
+  });
+});
+
+describe("AnnotationInteractionLayer: annotations on a calibrated image", () => {
+  // Shown at twice its size, so CSS px are 2 × figure px.
+  function renderLayer(activeTool: "select" | "scalebar") {
+    const layer = createRef<AnnotationLayerHandle>();
+    const dispatch = vi.fn();
+    const onSelectionChange = vi.fn();
+    const onToolAutoReturn = vi.fn();
+    const onDefaultScalebarStyleChange = vi.fn();
+    const onPanelDoubleClick = vi.fn();
+    render(
+      <AnnotationInteractionLayer
+        ref={layer}
+        activeTool={activeTool}
+        defaultSymbolStyle={DEFAULT_PICKER}
+        defaultTextStyle={DEFAULT_TEXT_PICKER}
+        defaultScalebarStyle={DEFAULT_SCALEBAR_PICKER}
+        onDefaultScalebarStyleChange={onDefaultScalebarStyleChange}
+        figure={{
+          ...FIG,
+          panels: [
+            {
+              panelId: "p-1",
+              row: 0,
+              col: 0,
+              kind: "image",
+              imageId: "img-1",
+              transform: DEFAULT_TRANSFORM,
+            },
+          ],
+        }}
+        panelRectsById={new Map([["p-1", { x: 0, y: 0, w: 200, h: 200 }]])}
+        imagesById={
+          new Map([
+            [
+              "img-1",
+              {
+                id: "img-1",
+                filename: "x.png",
+                filePath: "/tmp/x.png",
+                mime: "image/png",
+                width: 100,
+                height: 100,
+                bitDepth: 8,
+                calibration: { unit: "um", pixelsPerUnit: 1, source: "manual" },
+              },
+            ],
+          ])
+        }
+        cssW={400}
+        cssH={400}
+        figurePxW={200}
+        figurePxH={200}
+        selectedAnnotationIds={new Set()}
+        onSelectionChange={onSelectionChange}
+        dispatch={dispatch}
+        onToolAutoReturn={onToolAutoReturn}
+        onPanelDoubleClick={onPanelDoubleClick}
+      />,
+    );
+    return {
+      layer: layer.current!,
+      dispatch,
+      onSelectionChange,
+      onToolAutoReturn,
+      onDefaultScalebarStyleChange,
+      onPanelDoubleClick,
+    };
+  }
+
+  it("openTextAt opens the text field at the point, within the mouse's reach", async () => {
+    const { layer, onPanelDoubleClick } = renderLayer("select");
+    act(() => layer.openTextAt(50, 40));
+
+    const input = screen.getByTestId("anno-text-input");
+    const { left, top, pointerEvents } = getComputedStyle(input);
+    expect([left, top, pointerEvents]).toEqual(["100px", "80px", "auto"]);
+    await waitFor(() => expect(document.activeElement).toBe(input));
+
+    // Selecting a word in it must not open Frame mode on the image below.
+    fireEvent.doubleClick(input);
+    expect(onPanelDoubleClick).not.toHaveBeenCalled();
+  });
+
+  it("leaving that field adds the label to the image and leaves the tool alone", () => {
+    const { layer, dispatch, onSelectionChange, onToolAutoReturn } =
+      renderLayer("select");
+    act(() => layer.openTextAt(50, 40));
+    const input = screen.getByTestId("anno-text-input");
+    fireEvent.change(input, { target: { value: "Cell" } });
+    fireEvent.blur(input);
+
+    expect(dispatch.mock.calls).toEqual([
+      [
+        {
+          type: "ADD_ANNOTATION",
+          annotation: expect.objectContaining({
+            text: "Cell",
+            x: 50,
+            y: 40,
+            imageId: "img-1",
+            panelId: "p-1",
+            anchor: { imgU: 0.25, imgV: 0.2 },
+          }) as TextAnnotation,
+        },
+      ],
+    ]);
+    expect(onSelectionChange).toHaveBeenCalledOnce();
+    expect(onToolAutoReturn).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("anno-text-input")).toBeNull();
+  });
+
+  it("the scale tool's Add places a bar of the typed length on the image", () => {
+    const { dispatch, onToolAutoReturn, onDefaultScalebarStyleChange } =
+      renderLayer("scalebar");
+    fireEvent.pointerDown(screen.getByTestId("annotation-layer"), {
+      button: 0,
+      clientX: 100,
+      clientY: 100,
+    });
+    fireEvent.change(screen.getByTestId("anno-scalebar-length"), {
+      target: { value: "20" },
+    });
+    fireEvent.click(screen.getByTestId("anno-scalebar-add"));
+
+    expect(dispatch.mock.calls).toEqual([
+      [
+        {
+          type: "ADD_ANNOTATION",
+          annotation: expect.objectContaining({
+            kind: "scalebar",
+            panelId: "p-1",
+            imageId: "img-1",
+            lengthValue: 20,
+            lengthUnit: "um",
+            cornerOverride: "br",
+          }) as ScaleBarAnnotation,
+        },
+      ],
+    ]);
+    expect(onToolAutoReturn).toHaveBeenCalledOnce();
+    // The next bar starts with this length.
+    expect(onDefaultScalebarStyleChange).toHaveBeenCalledWith({
+      ...DEFAULT_SCALEBAR_PICKER,
+      lengthValue: 20,
+    });
   });
 });

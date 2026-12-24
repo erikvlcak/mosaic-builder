@@ -32,6 +32,7 @@ import {
   flipPanelV,
   resetPanelTransform,
   addAnnotation,
+  addAnnotations,
   updateAnnotation,
   removeAnnotation,
   bulkUpdateAnnos,
@@ -911,6 +912,22 @@ describe("figureReducer (M6 annotations)", () => {
     const s1 = figureReducer(s0, addAnnotation(textAnno("dup")));
     const s2 = figureReducer(s1, addAnnotation(textAnno("dup")));
     expect(s2).toBe(s1);
+  });
+
+  it("ADD_ANNOTATIONS adds the valid ones, in order", () => {
+    const s0 = initialFigureState();
+    const pid = panelIdAt(s0, 0, 0);
+    const [a, b] = [textAnno("a", pid), symbolAnno("b")];
+    const batch = [a, textAnno("lost", "ghost"), b, scalebarAnno("sb", pid), a];
+    const s1 = figureReducer(s0, addAnnotations(batch));
+    expect(s1.annotations).toEqual([a, b]);
+  });
+
+  it("ADD_ANNOTATIONS no-op when nothing is added", () => {
+    const s0 = initialFigureState();
+    const ghost = textAnno("lost", "ghost");
+    expect(figureReducer(s0, addAnnotations([ghost]))).toBe(s0);
+    expect(figureReducer(s0, addAnnotations([]))).toBe(s0);
   });
 
   it("UPDATE_ANNOTATION shallow-merges patch", () => {

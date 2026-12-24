@@ -72,6 +72,7 @@ export type FigureAction =
   | { type: "SET_PANEL_CROP"; panelId: string; crop: PanelCrop | null }
   | { type: "RESET_PANEL_CROP"; panelId: string }
   | { type: "ADD_ANNOTATION"; annotation: Annotation }
+  | { type: "ADD_ANNOTATIONS"; annotations: readonly Annotation[] }
   | {
       type: "UPDATE_ANNOTATION";
       annotationId: string;
@@ -217,6 +218,9 @@ export const addAnnotation = (annotation: Annotation): FigureAction => ({
   type: "ADD_ANNOTATION",
   annotation,
 });
+export const addAnnotations = (
+  annotations: readonly Annotation[],
+): FigureAction => ({ type: "ADD_ANNOTATIONS", annotations });
 export const updateAnnotation = (
   annotationId: string,
   patch: Partial<Annotation>,
@@ -389,6 +393,27 @@ function mapPanel(
     return updated;
   });
   return { panels: next, changed };
+}
+
+/** `s` with the annotation added, or `s` itself when it isn't valid there. */
+function withAnnotation(s: FigureState, ann: Annotation): FigureState {
+  // Dedup by id.
+  if (s.annotations.some((x) => x.id === ann.id)) return s;
+  // If anchored to a panel, that panel must exist.
+  if (ann.panelId !== undefined) {
+    const panel = findPanelById(s.panels, ann.panelId);
+    if (panel === undefined) return s;
+  }
+  // Scale bars require a panelId, an image on that panel, and a
+  // calibration on that image.
+  if (ann.kind === "scalebar") {
+    if (ann.panelId === undefined) return s;
+    const panel = findPanelById(s.panels, ann.panelId);
+    if (panel === undefined || panel.imageId === undefined) return s;
+    const img = s.pool.find((p) => p.id === panel.imageId);
+    if (img === undefined || img.calibration === undefined) return s;
+  }
+  return { ...s, annotations: [...s.annotations, ann] };
 }
 
 export function figureReducer(s: FigureState, a: FigureAction): FigureState {
@@ -823,26 +848,11 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
       return r.changed ? { ...s, panels: r.panels } : s;
     }
 
-    case "ADD_ANNOTATION": {
-      const ann = a.annotation;
-      // Dedup by id.
-      if (s.annotations.some((x) => x.id === ann.id)) return s;
-      // If anchored to a panel, that panel must exist.
-      if (ann.panelId !== undefined) {
-        const panel = findPanelById(s.panels, ann.panelId);
-        if (panel === undefined) return s;
-      }
-      // Scale bars require a panelId, an image on that panel, and a
-      // calibration on that image.
-      if (ann.kind === "scalebar") {
-        if (ann.panelId === undefined) return s;
-        const panel = findPanelById(s.panels, ann.panelId);
-        if (panel === undefined || panel.imageId === undefined) return s;
-        const img = s.pool.find((p) => p.id === panel.imageId);
-        if (img === undefined || img.calibration === undefined) return s;
-      }
-      return { ...s, annotations: [...s.annotations, ann] };
-    }
+    case "ADD_ANNOTATION":
+      return withAnnotation(s, a.annotation);
+
+    case "ADD_ANNOTATIONS":
+      return a.annotations.reduce(withAnnotation, s);
 
     case "UPDATE_ANNOTATION": {
       const idx = s.annotations.findIndex((x) => x.id === a.annotationId);
