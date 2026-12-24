@@ -11,15 +11,19 @@ export interface FieldCommit {
  * Wraps `history.commit` so that a burst of field edits collapses into one
  * undo entry. Call `markDirty()` on every change; call `flush()` from
  * `onBlur`/Escape so a quick blur commits without waiting for the timer.
+ * `commitPause` is for a pause in the typing, with the caret still in the field.
  */
 export function useFieldCommit(
   commit: () => void,
   debounceMs = 400,
+  commitPause = commit,
 ): FieldCommit {
   const dirtyRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const commitRef = useRef(commit);
   commitRef.current = commit;
+  const commitPauseRef = useRef(commitPause);
+  commitPauseRef.current = commitPause;
 
   const flush = useCallback(() => {
     if (timerRef.current !== null) {
@@ -36,9 +40,8 @@ export function useFieldCommit(
     if (timerRef.current !== null) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
-      if (!dirtyRef.current) return;
-      dirtyRef.current = false;
-      commitRef.current();
+      // Still dirty: `flush()` seals what a pause may leave open.
+      if (dirtyRef.current) commitPauseRef.current();
     }, debounceMs);
   }, [debounceMs]);
 

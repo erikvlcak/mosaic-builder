@@ -33,6 +33,41 @@ function startCombined(): Combined {
   return { state: s, history: { past: [], future: [] }, lastCommitted: s };
 }
 
+describe("combinedReducer — a label without words", () => {
+  const label = (id: string, text: string): TextAnnotation => ({
+    ...initialDefaultTextStyle(),
+    id,
+    kind: "text",
+    z: 1,
+    x: 0,
+    y: 0,
+    text,
+  });
+  // "old" comes from a file that has it like this.
+  function emptied(): Combined {
+    const s = {
+      ...initialFigureState(),
+      annotations: [label("t1", "hello"), label("old", "")],
+    };
+    const c = { state: s, history: { past: [], future: [] }, lastCommitted: s };
+    const action = updateAnnotation("t1", { text: "" });
+    return combinedReducer(c, { kind: "dispatch", action });
+  }
+  const ids = (c: Combined) => c.state.annotations.map((a) => a.id);
+
+  it("goes with the step that emptied it; an older one stays", () => {
+    const c = combinedReducer(emptied(), { kind: "commit" });
+    expect(ids(c)).toEqual(["old"]);
+    expect(c.history.past).toHaveLength(1);
+  });
+
+  it("goes when a command follows at once", () => {
+    const action = setOuterGutter(false);
+    const c = combinedReducer(emptied(), { kind: "dispatch", action });
+    expect(ids(c)).toEqual(["old"]);
+  });
+});
+
 describe("combinedReducer — an edit that ends where it began", () => {
   it("is no step when only the last digit of a number differs", () => {
     const s = { ...initialFigureState(), gutterPx: 0.3 };

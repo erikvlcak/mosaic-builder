@@ -478,7 +478,7 @@ export const DocumentView = memo(function DocumentView({
   const selectedImagePanel =
     focusedPanel?.imageId !== undefined ? focusedPanel : undefined;
 
-  const fieldCommit = useFieldCommit(history.commit, 400);
+  const fieldCommit = useFieldCommit(history.commit, 400, history.commitPause);
   // Stable across renders (useCallback in the hook); depend on this — not the
   // freshly-allocated `fieldCommit` object — in the target-change effect below.
   const flushFieldCommit = fieldCommit.flush;

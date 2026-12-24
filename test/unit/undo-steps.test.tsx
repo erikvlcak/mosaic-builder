@@ -76,13 +76,17 @@ describe("a sidebar change that is complete at once is its own undo step", () =>
 
   function Sidebar({ start, form }: { start: FigureState; form: Form }) {
     const [state, dispatch, history] = useHistoryReducer(start);
-    const commit = useFieldCommit(history.commit);
+    const commit = useFieldCommit(history.commit, 400, history.commitPause);
     return (
       <>
         <button type="button" onClick={history.undo}>
           Undo
         </button>
-        {form(state, dispatch, commit)}
+        <button type="button" onClick={history.redo}>
+          Redo
+        </button>
+        {(start.annotations.length === 0 || state.annotations.length > 0) &&
+          form(state, dispatch, commit)}
       </>
     );
   }
@@ -156,6 +160,10 @@ describe("a sidebar change that is complete at once is its own undo step", () =>
     enter("Color", "#ff0000");
   }
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("Bold on a label stays when its color is undone", () => {
     showLabel();
     fireEvent.click(button("Bold"));
@@ -165,6 +173,40 @@ describe("a sidebar change that is complete at once is its own undo step", () =>
     expect(pressed("Bold")).toBe("true");
     undo();
     expect(pressed("Bold")).toBe("false");
+  });
+
+  const text = () =>
+    screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Text" });
+  const write = (value: string) =>
+    fireEvent.input(text(), { target: { value } });
+
+  it("a label left without words is gone, in the step that emptied it", () => {
+    vi.useFakeTimers();
+    showLabel();
+    fireEvent.click(button("Bold"));
+    write(" ");
+    // A pause in the typing: the caret is still in the field.
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(text().value).toBe(" ");
+    fireEvent.blur(text());
+    expect(screen.queryByLabelText("Text")).toBeNull();
+    undo();
+    expect(text().value).toBe("hello");
+    expect(pressed("Bold")).toBe("true");
+    fireEvent.click(button("Redo"));
+    expect(screen.queryByLabelText("Text")).toBeNull();
+  });
+
+  it("a label can be emptied and written anew, in one step", () => {
+    vi.useFakeTimers();
+    showLabel();
+    write("");
+    act(() => void vi.advanceTimersByTime(1000));
+    write("bye");
+    fireEvent.blur(text());
+    expect(text().value).toBe("bye");
+    undo();
+    expect(text().value).toBe("hello");
   });
 
   it("removing a label's background stays when its color is undone", () => {
