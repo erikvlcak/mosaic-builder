@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { minAttribute } from "../Properties/inputs/NumberField";
+import type { ReactNode } from "react";
+import { NumberInput } from "../Properties/inputs/NumberField";
 import { useMenu } from "./ContextMenu";
 
 /*
@@ -145,9 +145,6 @@ export function MenuStepper({
   onChange,
 }: StepperProps): JSX.Element {
   const menu = useMenu();
-  // What is being typed. With a minimum of 4, the 1 of "12" would otherwise
-  // turn into a 4 under the caret, and the size into 42.
-  const [draft, setDraft] = useState<string | null>(null);
   const clamp = (n: number): number => Math.min(max, Math.max(min, n));
 
   function stepButton(name: string, sign: string, by: number): JSX.Element {
@@ -172,20 +169,13 @@ export function MenuStepper({
     <div className="menu-row" role="group" aria-label={label}>
       <span className="menu-label">{label}</span>
       {stepButton("Decrease", "−", -step)}
-      <input
-        type="number"
-        className="input"
-        aria-label={label}
-        value={draft ?? value}
-        {...minAttribute(min, step)}
+      <NumberInput
+        label={label}
+        value={value}
+        min={min}
         max={max}
         step={step}
-        onChange={(e) => {
-          const raw = e.currentTarget.value;
-          setDraft(raw);
-          if (raw !== "") onChange(clamp(Number(raw)));
-        }}
-        onBlur={() => setDraft(null)}
+        onChange={onChange}
       />
       {unit !== undefined && <span className="menu-unit">{unit}</span>}
       {stepButton("Increase", "+", step)}

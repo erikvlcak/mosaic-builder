@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { isSpinnerStep } from "../Properties/inputs/NumberField";
+import { useDraft } from "../Properties/inputs/useDraft";
 
 interface Props {
   rows: number;
@@ -38,6 +39,7 @@ export function GridControls({
   layoutKind,
   onResetUniform,
 }: Props): JSX.Element {
+  const [typedGutter, setTypedGutter] = useDraft(gutterPx);
   return (
     <div
       data-testid="grid-controls"
@@ -76,9 +78,16 @@ export function GridControls({
           className="input input-num"
           min={0}
           max={40}
-          value={gutterPx}
-          onChange={(e) => onChangeGutterPx(Number(e.target.value))}
-          onBlur={onGutterDone}
+          value={typedGutter ?? gutterPx}
+          onChange={(e) => {
+            const raw = e.currentTarget.value;
+            setTypedGutter(raw);
+            if (raw !== "") onChangeGutterPx(Number(raw));
+          }}
+          onBlur={() => {
+            setTypedGutter(null);
+            onGutterDone?.();
+          }}
           data-testid="gutter-px-input"
           aria-label="Gutter (pixels)"
           title="Gutter width in pixels"
@@ -145,14 +154,10 @@ function TrackCountInput({
   onChange: (count: number) => void;
   testId: string;
 }): JSX.Element {
-  // The count it was typed over: an Undo meanwhile replaces it.
-  const [draft, setDraft] = useState<{ raw: string; count: number } | null>(
-    null,
-  );
-  const typed = draft?.count === count ? draft.raw : null;
+  const [typed, setTyped] = useDraft(count);
 
   function apply(): void {
-    setDraft(null);
+    setTyped(null);
     if (typed !== null && typed !== "") onChange(Number(typed));
   }
 
@@ -165,12 +170,11 @@ function TrackCountInput({
       value={typed ?? count}
       onChange={(e) => {
         const raw = e.currentTarget.value;
-        // A step of the arrows is a plain Event.
-        if (e.nativeEvent instanceof InputEvent) {
-          setDraft({ raw, count });
-        } else {
-          setDraft(null);
+        if (isSpinnerStep(e)) {
+          setTyped(null);
           onChange(Number(raw));
+        } else {
+          setTyped(raw);
         }
       }}
       onKeyDown={(e) => {

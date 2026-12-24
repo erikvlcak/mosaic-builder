@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { useId, type ChangeEvent } from "react";
+import { useDraft } from "./useDraft";
 
 interface Props {
   label: string;
@@ -17,11 +18,13 @@ interface Props {
  * 0.001, one down from 100 would be 99.001. A minimum that isn't on a step is
  * for the caller alone to keep.
  */
-export function minAttribute(
-  min: number | undefined,
-  step: number,
-): { min?: number } {
+function minAttribute(min: number | undefined, step: number): { min?: number } {
   return min !== undefined && min % step === 0 ? { min } : {};
+}
+
+/** Whether the arrows of a number input made the change: a plain Event. */
+export function isSpinnerStep(e: ChangeEvent<HTMLInputElement>): boolean {
+  return !(e.nativeEvent instanceof InputEvent);
 }
 
 export function NumberField(props: Props): JSX.Element {
@@ -48,19 +51,16 @@ export function NumberInput({
   ...rest
 }: Props & { id?: string }): JSX.Element {
   const testId = rest["data-testid"];
-  // What is being typed, and the value it stands for. With a minimum of 0.001,
-  // the 0 of "0.5" would otherwise turn into 0.001 under the caret. Any other
-  // value came from outside, such as an Undo, and replaces it.
-  const [draft, setDraft] = useState<{ raw: string; value: number } | null>(
-    null,
-  );
+  // With a minimum of 0.001, the 0 of "0.5" would otherwise turn into 0.001
+  // under the caret.
+  const [typed, setTyped] = useDraft(value);
   return (
     <input
       id={id}
       aria-label={label}
       type="number"
       className="input"
-      value={draft?.value === value ? draft.raw : value}
+      value={typed ?? value}
       step={step}
       // EOPT (exactOptionalPropertyTypes) requires conditional spread for optional DOM attrs;
       // passing min={undefined} is a type error even though the DOM accepts it.
@@ -71,22 +71,21 @@ export function NumberInput({
       onChange={(e) => {
         const raw = e.currentTarget.value;
         if (raw === "") {
-          setDraft({ raw, value });
+          setTyped(raw);
           return;
         }
         const n = Number(raw);
         if (!Number.isFinite(n)) return;
-        // The browser stops at a `min` it knows. A step is a plain Event.
-        const isStep = !(e.nativeEvent instanceof InputEvent);
-        if (isStep && min !== undefined && n < min) return;
+        // The browser stops at a `min` it knows.
+        if (isSpinnerStep(e) && min !== undefined && n < min) return;
         let clamped = n;
         if (min !== undefined && clamped < min) clamped = min;
         if (max !== undefined && clamped > max) clamped = max;
-        setDraft({ raw, value: clamped });
+        setTyped(raw);
         onChange(clamped);
       }}
       onBlur={() => {
-        setDraft(null);
+        setTyped(null);
         onBlur?.();
       }}
     />
