@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { StrictMode } from "react";
 import { describe, it, expect } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import {
@@ -32,6 +33,24 @@ function startCombined(): Combined {
   const s = initialFigureState();
   return { state: s, history: { past: [], future: [] }, lastCommitted: s };
 }
+
+describe("useHistoryReducer — commit", () => {
+  it("gives the very state it leaves, also for a change made just before", () => {
+    const { result } = renderHook(
+      () => useHistoryReducer(initialFigureState()),
+      // The app runs in it, and it renders and reduces twice.
+      { wrapper: StrictMode },
+    );
+    let left: FigureState | undefined;
+    act(() => {
+      const [, dispatch, history] = result.current;
+      dispatch(setGutterPx(30));
+      left = history.commit();
+    });
+    expect(left?.gutterPx).toBe(30);
+    expect(result.current[0]).toBe(left);
+  });
+});
 
 describe("combinedReducer — a label without words", () => {
   const label = (id: string, text: string): TextAnnotation => ({
@@ -232,7 +251,7 @@ describe("transient actions coalesce until commit", () => {
       z: 1,
     };
     act(() => result.current[1](addAnnotation(seedAnno)));
-    act(() => result.current[2].commit());
+    act(() => void result.current[2].commit());
     // Three transient dispatches; no commit() between them.
     act(() => {
       result.current[1](updateAnnotation("t1", { text: "h" }));
@@ -308,7 +327,7 @@ describe("transient actions coalesce until commit", () => {
     };
     act(() => result.current[1](setGlobalStyle(variantA)));
     act(() => result.current[1](setGlobalStyle(variantB)));
-    act(() => result.current[2].commit());
+    act(() => void result.current[2].commit());
     expect(result.current[0].globalStyle.letters.sizePt).toBe(16);
     act(() => result.current[2].undo());
     // Both transient dispatches collapse into one history step.
@@ -323,7 +342,7 @@ describe("transient actions coalesce until commit", () => {
     );
     // Pre-existing committed history entry that must survive the drag.
     act(() => result.current[1](setOuterGutter(false)));
-    act(() => result.current[2].commit());
+    act(() => void result.current[2].commit());
     expect(result.current[0].outerGutter).toBe(false);
 
     // Simulate a track-handle drag: many pointermove-driven dispatches,
@@ -333,7 +352,7 @@ describe("transient actions coalesce until commit", () => {
       result.current[1](setTrackWeightAction("col", 0, 0.45));
       result.current[1](setTrackWeightAction("col", 0, 0.6));
     });
-    act(() => result.current[2].commit());
+    act(() => void result.current[2].commit());
 
     // Undo #1 backs out the whole drag in a single step, landing on the
     // pre-drag (but post-gutter) state.
@@ -352,7 +371,7 @@ describe("transient actions coalesce until commit", () => {
       useHistoryReducer(initialFigureState()),
     );
     act(() => result.current[1](setOuterGutter(false)));
-    act(() => result.current[2].commit());
+    act(() => void result.current[2].commit());
     const panelId = result.current[0].panels[0]!.id;
     const canvas = { widthPx: 400, heightPx: 400 };
 
@@ -367,7 +386,7 @@ describe("transient actions coalesce until commit", () => {
         resizePanelFreeformAction(panelId, "br", 30, 25, canvas),
       );
     });
-    act(() => result.current[2].commit());
+    act(() => void result.current[2].commit());
 
     act(() => result.current[2].undo());
     expect(result.current[0].layout).toEqual(initialFigureState().layout);

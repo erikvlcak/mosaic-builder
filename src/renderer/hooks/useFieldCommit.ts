@@ -3,8 +3,19 @@ import { useCallback, useEffect, useRef } from "react";
 export interface FieldCommit {
   /** Mark a pending edit; (re)starts the debounce window. */
   markDirty: (this: void) => void;
-  /** Flush any pending edit immediately. Safe no-op when clean. */
-  flush: (this: void) => void;
+  /**
+   * Flush any pending edit immediately. Safe no-op when clean. As an `onBlur`
+   * it gets the event, and a switch to another app is then only a pause.
+   */
+  flush: (this: void, blur?: { target: EventTarget }) => void;
+}
+
+/**
+ * The whole window lost the focus, but its caret stays in `field`: the user
+ * may be copying what goes there, so the edit isn't over.
+ */
+export function isWindowSwitch(field: EventTarget | null): boolean {
+  return !document.hasFocus() && document.activeElement === field;
 }
 
 /**
@@ -25,12 +36,17 @@ export function useFieldCommit(
   const commitPauseRef = useRef(commitPause);
   commitPauseRef.current = commitPause;
 
-  const flush = useCallback(() => {
+  const flush = useCallback((blur?: { target: EventTarget }) => {
     if (timerRef.current !== null) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
     if (!dirtyRef.current) return;
+    if (blur !== undefined && isWindowSwitch(blur.target)) {
+      // Still dirty, for when the field is left.
+      commitPauseRef.current();
+      return;
+    }
     dirtyRef.current = false;
     commitRef.current();
   }, []);

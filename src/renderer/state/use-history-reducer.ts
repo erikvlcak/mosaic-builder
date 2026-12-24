@@ -1,4 +1,4 @@
-import { useCallback, useReducer, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   emptyHistory,
   pushHistory,
@@ -36,8 +36,9 @@ interface HistoryControls {
    * Push the *current* state onto the undo stack. Call this on
    * `pointerup` after a drag-driven sequence of transient dispatches.
    * No-ops if the current state holds the same values as the last commit.
+   * Gives the state it leaves, which a save writes.
    */
-  commit: (this: void) => void;
+  commit: (this: void) => FigureState;
   /**
    * `commit` for a pause in the typing. It waits while a label has no words:
    * they may be about to be written anew.
@@ -146,22 +147,40 @@ export { combinedReducer };
 export function useHistoryReducer(
   initial: FigureState,
 ): [FigureState, (a: FigureAction) => void, HistoryControls] {
-  const [combined, dispatchCombined] = useReducer(combinedReducer, {
+  const [combined, setCombined] = useState<Combined>({
     state: initial,
-    history: emptyHistory<FigureState>(),
+    history: emptyHistory(),
     lastCommitted: initial,
   });
-
-  const dispatch = useCallback((a: FigureAction) => {
-    dispatchCombined({ kind: "dispatch", action: a });
+  // Not `useReducer`, which may reduce only in the next render: `commit` has to
+  // give the very object that will be shown, because "unsaved changes" compares
+  // references.
+  const latestRef = useRef(combined);
+  const dispatchCombined = useCallback((ca: CombinedAction): FigureState => {
+    latestRef.current = combinedReducer(latestRef.current, ca);
+    setCombined(latestRef.current);
+    return latestRef.current.state;
   }, []);
-  const undo = useCallback(() => dispatchCombined({ kind: "undo" }), []);
-  const redo = useCallback(() => dispatchCombined({ kind: "redo" }), []);
-  const commit = useCallback(() => dispatchCombined({ kind: "commit" }), []);
-  const commitPause = useCallback(
-    () => dispatchCombined({ kind: "commit", isPause: true }),
-    [],
+
+  const dispatch = useCallback(
+    (a: FigureAction): void => {
+      dispatchCombined({ kind: "dispatch", action: a });
+    },
+    [dispatchCombined],
   );
+  const undo = useCallback((): void => {
+    dispatchCombined({ kind: "undo" });
+  }, [dispatchCombined]);
+  const redo = useCallback((): void => {
+    dispatchCombined({ kind: "redo" });
+  }, [dispatchCombined]);
+  const commit = useCallback(
+    () => dispatchCombined({ kind: "commit" }),
+    [dispatchCombined],
+  );
+  const commitPause = useCallback((): void => {
+    dispatchCombined({ kind: "commit", isPause: true });
+  }, [dispatchCombined]);
 
   // Avoid stale-closure consumers reading canUndo/canRedo via refs.
   const ctrlRef = useRef<HistoryControls | null>(null);

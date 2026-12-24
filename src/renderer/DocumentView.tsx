@@ -334,11 +334,6 @@ export const DocumentView = memo(function DocumentView({
     projectPath === null &&
     state === createdStateRef.current;
   const docName = tabTitle({ untitledN, path: projectPath });
-  // Save happens synchronously against the current `state`, so it can mark
-  // clean immediately.
-  const markCleanNow = useCallback(() => {
-    setCleanState(stateRef.current);
-  }, []);
   useEffect(() => {
     // A project opened into a new tab loads while the tab mounts, and
     // StrictMode then runs this once more before the loaded state renders.
@@ -944,10 +939,11 @@ export const DocumentView = memo(function DocumentView({
     enabled: isActive,
   });
 
-  const settleEdits = (): void => {
+  /** Ends what is being edited, and gives the state without open edits. */
+  const settleEdits = useCallback((): FigureState => {
     flushFieldCommit();
-    history.commit();
-  };
+    return history.commit();
+  }, [flushFieldCommit, history]);
   const hit: HitFigure = {
     figure,
     panelRectsById: panelRectsByIdMemo,
@@ -1115,8 +1111,11 @@ export const DocumentView = memo(function DocumentView({
   // main for a path. The tab keeps its path until a save succeeds (D12, D14).
   const saveTo = useCallback(
     async (asNew: boolean): Promise<boolean> => {
+      // The caret can still be in a field: ⌘S doesn't take it away, nor does
+      // the dialog that asks for a path or about unsaved changes.
+      const written = settleEdits();
       const file = toMosaicFile({
-        state,
+        state: written,
         canvas: {
           widthPx: FIGURE_PX_W,
           heightPx: FIGURE_PX_H,
@@ -1140,11 +1139,12 @@ export const DocumentView = memo(function DocumentView({
         return false;
       }
       setProjectPath(r.filePath);
-      markCleanNow();
+      // Not the state of now: the user can have gone on during the write.
+      setCleanState(written);
       pushToast({ kind: "success", message: "Project saved" });
       return true;
     },
-    [state, projectPath, docName, pushToast, markCleanNow],
+    [settleEdits, projectPath, docName, pushToast],
   );
   const onSaveProject = useCallback(() => saveTo(false), [saveTo]);
 

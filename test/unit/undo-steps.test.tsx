@@ -192,6 +192,45 @@ describe("a sidebar change that is complete at once is its own undo step", () =>
     expect(text().value).toBe("hello");
   });
 
+  /** The whole window loses the focus: the caret stays in the field. */
+  function switchApp(): void {
+    text().focus();
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    fireEvent.blur(text());
+    hasFocus.mockRestore();
+  }
+
+  it("an emptied label waits while its new text is copied from another app", () => {
+    showLabel();
+    write("");
+    switchApp();
+    expect(text().value).toBe("");
+    write("bye");
+    fireEvent.blur(text());
+    undo();
+    expect(text().value).toBe("hello");
+  });
+
+  it("a label still empty when its field is left goes then, in one step", () => {
+    showLabel();
+    write("");
+    switchApp();
+    fireEvent.blur(text());
+    expect(screen.queryByLabelText("Text")).toBeNull();
+    undo();
+    expect(text().value).toBe("hello");
+  });
+
+  it("switching to another app makes what was typed a step", () => {
+    showLabel();
+    write("bye");
+    switchApp();
+    write("bye now");
+    fireEvent.blur(text());
+    undo();
+    expect(text().value).toBe("bye");
+  });
+
   it("removing a label's background stays when its color is undone", () => {
     showLabel();
     enter("Background", "#00ff00");

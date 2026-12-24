@@ -635,6 +635,48 @@ describe("undo steps", () => {
     fireEvent.pointerDown(layer());
     expect(log).toEqual(["a", "ab", "settle", "settle", "close"]);
   });
+
+  it("typing isn't over when the user switches to another app", () => {
+    const log = openLogged((l) => (
+      <MenuFields>
+        <TextField label="Text" value="A" onChange={noop} multiline />
+        <TextField label="Note" value="" onChange={noop} />
+        <ColorField label="Color" value="#000000" onChange={(c) => l.push(c)} />
+        <SelectField
+          label="Unit"
+          value="um"
+          options={[
+            { value: "um", label: "µm" },
+            { value: "nm", label: "nm" },
+          ]}
+          onChange={(u) => l.push(u)}
+        />
+      </MenuFields>
+    ));
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    // The browser fires it before the blur of a field that was typed in.
+    const change = (el: HTMLElement): void => {
+      act(() => el.focus());
+      log.length = 0;
+      act(() => {
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    };
+    const text = screen.getByLabelText("Text");
+    change(text);
+    fireEvent.blur(text);
+    expect(log).toEqual([]);
+    // The system's color panel can have the focus when it closes.
+    change(screen.getByLabelText("Color"));
+    expect(log).toEqual(["settle"]);
+    change(screen.getByLabelText("Unit"));
+    expect(log.at(-1)).toBe("settle");
+    hasFocus.mockReturnValue(true);
+    act(() => text.focus());
+    log.length = 0;
+    act(() => screen.getByLabelText("Note").focus());
+    expect(log).toEqual(["settle"]);
+  });
 });
 
 describe("MenuStepper", () => {

@@ -14,6 +14,7 @@ import {
   type SyntheticEvent,
 } from "react";
 import { createPortal } from "react-dom";
+import { isWindowSwitch } from "../../hooks/useFieldCommit";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 import { controlForKey, isNumberStep, isTextEntry } from "./menu-keys";
 import { placeMenu, type Box } from "./place-menu";
@@ -84,6 +85,12 @@ export function ContextMenu({
     const settle = (): void => onSettleRef.current?.();
     return {
       settle,
+      /** The end of a visit to a control, unless its caret is still there. */
+      settleChange: (e: Event): void => {
+        // Only for a text field: the color panel of a Mac has the focus itself.
+        if (isTextEntry(e.target) && isWindowSwitch(e.target)) return;
+        settle();
+      },
       run: (action: () => void): void => {
         settle();
         action();
@@ -133,9 +140,9 @@ export function ContextMenu({
     el.focus({ preventScroll: true });
     // React swallows the `change` a color input fires when its picker closes,
     // and that is the end of a visit to the picker (D23).
-    el.addEventListener("change", menu.settle);
+    el.addEventListener("change", menu.settleChange);
     return () => {
-      el.removeEventListener("change", menu.settle);
+      el.removeEventListener("change", menu.settleChange);
       // Not a moment later: a text field that a command opens takes the focus
       // in the next frame, and loses its text when it loses the focus.
       if (
@@ -204,7 +211,7 @@ export function ContextMenu({
   function onChange(e: FormEvent): void {
     // The listener above hears a select's `change` before React's handlers
     // have changed anything.
-    if (e.nativeEvent.type === "change") menu.settle();
+    if (e.nativeEvent.type === "change") menu.settleChange(e.nativeEvent);
   }
 
   // React events bubble through a portal to the component that renders it.
