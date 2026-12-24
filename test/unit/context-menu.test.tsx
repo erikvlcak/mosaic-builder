@@ -494,6 +494,21 @@ describe("keys", () => {
     },
   );
 
+  it("Shift+Enter is a new line where there can be one", () => {
+    openPage(
+      <Page>
+        <TextField label="Text" value="" onChange={noop} multiline />
+        <TextField label="Letter" value="" onChange={noop} />
+      </Page>,
+    );
+    screen.getByLabelText("Text").focus();
+    expect(press("Enter", { shiftKey: true })).toBe(true);
+    expect(isOpen()).toBe(true);
+    screen.getByLabelText("Letter").focus();
+    press("Enter", { shiftKey: true });
+    expect(isOpen()).toBe(false);
+  });
+
   it("Enter that ends an input method's word keeps the menu open", () => {
     openFullMenu();
     screen.getByLabelText("Text").focus();

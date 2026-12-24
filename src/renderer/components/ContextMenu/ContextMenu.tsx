@@ -173,7 +173,9 @@ export function ContextMenu({
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>): void {
     e.stopPropagation();
     if (e.nativeEvent.isComposing) return;
-    if (e.key === "Escape" || (e.key === "Enter" && isTextEntry(e.target))) {
+    const isNewLine = e.shiftKey && e.target instanceof HTMLTextAreaElement;
+    const isDone = e.key === "Enter" && isTextEntry(e.target) && !isNewLine;
+    if (e.key === "Escape" || isDone) {
       // Otherwise the rest of this Enter presses the button that gets the
       // focus back.
       e.preventDefault();
