@@ -7,6 +7,7 @@ import {
 } from "../../export/export-options";
 import type { ExportStatus } from "../../hooks/useFigureExport";
 import { PDF_DPI, TIFF_DPI } from "../../model/export-size";
+import { gigabytesRoundedUp } from "../../model/file-size";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 
 interface Props {
@@ -269,17 +270,12 @@ function TiffSizeChoice({
           label: "Full resolution",
           meta: canFullTiff
             ? `${pixelLabel(full)}, about ${(fullTiffBytes / 1e9).toFixed(1)} GB`
-            : `Full resolution would be ${roundedUp(fullTiffBytes)} GB. The limit is 4 GB.`,
+            : `Full resolution would be ${gigabytesRoundedUp(fullTiffBytes)} GB. The limit is 4 GB.`,
           disabled: !canFullTiff,
         },
       ]}
     />
   );
-}
-
-/** In GB. Up, so that a size just over the limit doesn't read as "4.0". */
-function roundedUp(bytes: number): string {
-  return (Math.ceil(bytes / 1e8) / 10).toFixed(1);
 }
 
 function Choice<T extends number | boolean>({

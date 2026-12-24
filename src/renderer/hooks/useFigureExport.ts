@@ -13,6 +13,7 @@ import {
   type ExportSettings,
 } from "../export/export-options";
 import { sendOverlay } from "../export/overlay-tiles";
+import { changedOnDisk, CHECK_NEW_SIZE } from "../image/changed-on-disk";
 import { oneMessage } from "../image/picked-files";
 import type { ImageLoadStatus } from "../image/working-copy-store";
 import { placedPoolImages } from "../model/canvas-dims";
@@ -65,8 +66,7 @@ const FORMATS: Record<ExportFormat, { label: string; defaultName: string }> = {
 const BUSY = "Another export is still running.";
 
 interface Run {
-  /** Null while main checks the originals and asks where to save. */
-  exportId: string | null;
+  exportId: string;
   canceled: boolean;
 }
 
@@ -122,7 +122,7 @@ export function useFigureExport({
     const run = runRef.current;
     if (run === null) return;
     run.canceled = true;
-    if (run.exportId !== null) window.api.cancelExport(run.exportId);
+    window.api.cancelExport(run.exportId);
   }, []);
   // Closing the tab cancels its export (large images, design D21).
   useEffect(() => cancel, [cancel]);
@@ -191,7 +191,9 @@ export function useFigureExport({
         message: `${label} export failed: ${message}`,
       });
     const size = format === "tiff" ? options.tiff : options.limited;
+    const { exportId } = run;
     const started = await window.api.startExport({
+      exportId,
       format,
       depth: format === "tiff" || format === "png" ? options.depth : 8,
       quality: Math.round(settings.jpegQuality * 100),
@@ -214,10 +216,6 @@ export function useFigureExport({
       return;
     }
 
-    const { exportId } = started;
-    run.exportId = exportId;
-    // Cancelled while main still had no id to cancel.
-    if (run.canceled) window.api.cancelExport(exportId);
     setStatus({ kind: "exporting", format: label, share: 0 });
     await sendOverlay(
       figure,
@@ -249,7 +247,7 @@ export function useFigureExport({
     const originals = readyOriginals();
     if (originals === null) return;
     const { label } = FORMATS[format];
-    const current: Run = { exportId: null, canceled: false };
+    const current: Run = { exportId: crypto.randomUUID(), canceled: false };
     runRef.current = current;
     setStatus({ kind: "exporting", format: label, share: null });
     const unsubscribe = window.api.onExportProgress(({ exportId, share }) => {
@@ -259,7 +257,7 @@ export function useFigureExport({
     try {
       await exportFigure(current, format, originals);
     } catch (err) {
-      if (current.exportId !== null) window.api.cancelExport(current.exportId);
+      window.api.cancelExport(current.exportId);
       const message = err instanceof Error ? err.message : String(err);
       pushToast({
         kind: "error",
@@ -279,10 +277,10 @@ function changedSentence(
   { filename, width, height }: ImagePoolItem,
   { header }: ChangedOriginal,
 ): string {
-  const changed = `${filename} changed on disk since you added it`;
+  const changed = changedOnDisk(filename);
   if (header === null) return `${changed} and can't be read any more.`;
   const reloaded = `${changed}. It has been reloaded. Check the figure, then export again.`;
   return header.width === width && header.height === height
     ? reloaded
-    : `${reloaded} Its size in pixels is different, so check the crop and scale bar.`;
+    : `${reloaded} ${CHECK_NEW_SIZE}`;
 }

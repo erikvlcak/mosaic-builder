@@ -5,12 +5,13 @@ import type {
   OpenDialogOptions,
   OpenDialogReturnValue,
 } from "electron";
-import type {
-  ImageHeader,
-  OpenedImageDto,
-  OpenImagesResult,
-} from "../preload/api";
-import { mimeFromExt, type ImageMime } from "./mime";
+import type { OpenedImageDto, OpenImagesResult } from "../preload/api";
+import {
+  gigabytesRoundedUp,
+  MAX_FILE_BYTES,
+} from "../renderer/model/file-size";
+import type { ProbeImage } from "./images/helper-host";
+import { mimeFromExt } from "./mime";
 
 /**
  * Decoupled from `electron.dialog` so tests can stub it. Production wires
@@ -24,12 +25,8 @@ export type ShowOpenDialog = (
 export interface PickAndProbeInput {
   parentWindow: BrowserWindow | null;
   showOpenDialog: ShowOpenDialog;
-  /** Rejects with the reason, as `ImageHelper.probe` does. */
-  probe: (filePath: string, mime: ImageMime) => Promise<ImageHeader>;
+  probe: ProbeImage;
 }
-
-/** "4 GB" as Finder counts it, not 4 GiB (large images design D3). */
-export const MAX_IMAGE_BYTES = 4_000_000_000;
 
 const FILTERS = [
   { name: "Images", extensions: ["png", "jpg", "jpeg", "tif", "tiff"] },
@@ -65,14 +62,14 @@ export async function pickAndProbeImages(
  */
 async function openOrRefuse(
   filePath: string,
-  probe: PickAndProbeInput["probe"],
+  probe: ProbeImage,
 ): Promise<OpenedImageDto | string | null> {
   const mime = mimeFromExt(filePath);
   if (mime === null) return null;
   const name = path.basename(filePath);
   const bytes = await fileSize(filePath);
-  if (bytes > MAX_IMAGE_BYTES) {
-    return `${name} is ${gigabytes(bytes)} GB. Mosaic Builder can open files up to 4 GB.`;
+  if (bytes > MAX_FILE_BYTES) {
+    return `${name} is ${gigabytesRoundedUp(bytes)} GB. Mosaic Builder can open files up to 4 GB.`;
   }
   try {
     const header = await probe(filePath, mime);
@@ -90,9 +87,4 @@ async function fileSize(filePath: string): Promise<number> {
   } catch {
     return 0;
   }
-}
-
-/** Rounded up, so that a file just over the limit doesn't read "4.0 GB". */
-function gigabytes(bytes: number): string {
-  return (Math.ceil(bytes / 100_000_000) / 10).toFixed(1);
 }

@@ -1,20 +1,20 @@
 import { statfsSync } from "node:fs";
 import path from "node:path";
-import type { ExportPicture } from "../../preload/api";
+import type { ExportLayout } from "../../preload/api";
 import { ImageRefusedError } from "../images/refused";
 import { encodeJpeg, encodePdf, encodePng } from "./encode";
 import type { ExportCommand, ExportJob, ExportReport } from "./export-protocol";
 import { FigureFile } from "./figure-file";
 import { paintPicture } from "./paint-picture";
 
-/** The part of an export spent on the pictures, the rest being the encoding. */
+/** The part of an export spent on the panels, the rest being the encoding. */
 const PAINTING_SHARE = { tiff: 1, jpeg: 0.8, png: 0.5, pdf: 0.5 } as const;
 /** With less than this free, a disk is what an export failed on. */
 const FULL_DISK_BYTES = 1 << 24;
 
 /**
  * What the export process does with main's commands. They are taken one at a
- * time, so an overlay that arrives early waits until the pictures under it are
+ * time, so an overlay that arrives early waits until the panels under it are
  * painted.
  */
 export function createExportRun(
@@ -73,22 +73,30 @@ async function paintAll(
   { format, layout, scratchDir }: ExportJob,
   report: (r: ExportReport) => void,
 ): Promise<void> {
-  const area = ({ clip }: ExportPicture) => clip.width * clip.height;
-  const total = layout.pictures.reduce((sum, p) => sum + area(p), 0);
+  const total = layout.panels.reduce((sum, p) => sum + pictureArea(p), 0);
   let painted = 0;
-  for (const picture of layout.pictures) {
+  for (const panel of layout.panels) {
+    if (panel.kind === "fill") {
+      figure.fillRect(panel.clip, panel.color);
+      continue;
+    }
     try {
-      await paintPicture(figure, picture, path.join(scratchDir, "part.tif"));
+      await paintPicture(figure, panel, path.join(scratchDir, "part.tif"));
     } catch (err) {
       if (!(err instanceof ImageRefusedError)) throw err;
-      const name = path.basename(picture.filePath);
+      const name = path.basename(panel.filePath);
       throw new Error(`${name} could not be opened: ${err.reason}`);
     }
-    painted += area(picture);
+    painted += pictureArea(panel);
     // Panels wholly off the figure have no area, and may be all there are.
     const done = total === 0 ? 1 : painted / total;
     report({ kind: "progress", share: done * PAINTING_SHARE[format] });
   }
+}
+
+/** Fills take next to no time, so they don't count as progress. */
+function pictureArea({ kind, clip }: ExportLayout["panels"][number]): number {
+  return kind === "picture" ? clip.width * clip.height : 0;
 }
 
 async function encode(

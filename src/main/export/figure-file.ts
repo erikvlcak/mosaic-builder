@@ -1,13 +1,13 @@
 import { closeSync, openSync, readSync, writeSync } from "node:fs";
-import type { ExportOverlay, PixelRect } from "../../preload/api";
+import type { ExportOverlay, PixelRect, Rgb } from "../../preload/api";
 import { TIFF_DPI, type ExportDepth } from "../../renderer/model/export-size";
 
 export interface FigureFileOptions {
   width: number;
   height: number;
   depth: ExportDepth;
-  /** 8-bit RGB the figure starts out filled with. */
-  base: readonly [number, number, number];
+  /** What the figure starts out filled with. */
+  base: Rgb;
 }
 
 type Samples = Uint8Array | Uint16Array;
@@ -18,7 +18,7 @@ const STRIP_BYTES = 1 << 20;
 /** What this file takes into memory at once. */
 const BLOCK_BYTES = 1 << 25;
 /** 0–255 spread over 0–65535, so that white stays white. */
-export const TO_16_BIT = 257;
+const TO_16_BIT = 257;
 
 const SHORT = 3;
 const LONG = 4;
@@ -37,7 +37,10 @@ export class FigureFile {
   readonly width: number;
   readonly height: number;
   readonly depth: ExportDepth;
-  readonly base: readonly [number, number, number];
+  /** From an 8-bit value to one of this file's. */
+  readonly sampleScale: number;
+  /** The base colour in this file's depth. */
+  readonly baseSamples: readonly number[];
   readonly bytesPerPixel: number;
   readonly rowBytes: number;
   private readonly fd: number;
@@ -50,14 +53,15 @@ export class FigureFile {
     this.width = width;
     this.height = height;
     this.depth = depth;
-    this.base = base;
+    this.sampleScale = depth === 16 ? TO_16_BIT : 1;
+    this.baseSamples = base.map((v) => v * this.sampleScale);
     this.bytesPerPixel = CHANNELS * (depth / 8);
     this.rowBytes = width * this.bytesPerPixel;
     const header = tiffHeader(width, height, depth, this.rowBytes);
     this.pixelsAt = header.length;
     this.fd = openSync(filePath, "w+");
     this.write(header, 0);
-    this.fill();
+    this.fillRect({ x: 0, y: 0, width, height }, base);
   }
 
   /** As many rows as fit in memory at once, at least one. */
@@ -90,9 +94,25 @@ export class FigureFile {
     }
   }
 
+  fillRect({ x, y, width, height }: PixelRect, color: Rgb): void {
+    if (width === 0 || height === 0) return;
+    const fitting = Math.floor(BLOCK_BYTES / (width * this.bytesPerPixel));
+    const rows = Math.min(height, Math.max(1, fitting));
+    const block = this.samples(width * rows);
+    for (let i = 0; i < block.length; i++) {
+      block[i] = color[i % CHANNELS]! * this.sampleScale;
+    }
+    for (let done = 0; done < height; done += rows) {
+      const left = Math.min(rows, height - done);
+      this.writeRect(
+        { x, y: y + done, width, height: left },
+        block.subarray(0, width * left * CHANNELS),
+      );
+    }
+  }
+
   /** Paints 8-bit RGBA over what is there, as a canvas would. */
   blend({ x, y, width, height, rgba }: ExportOverlay): void {
-    const scale = this.depth === 16 ? TO_16_BIT : 1;
     const line = this.samples(width);
     for (let row = 0; row < height; row++) {
       const from = row * width * 4;
@@ -103,7 +123,7 @@ export class FigureFile {
         const alpha = rgba[from + i * 4 + 3]! / 255;
         if (alpha === 0) continue;
         for (let c = 0; c < CHANNELS; c++) {
-          const over = rgba[from + i * 4 + c]! * scale;
+          const over = rgba[from + i * 4 + c]! * this.sampleScale;
           const under = line[i * CHANNELS + c]!;
           line[i * CHANNELS + c] = Math.round(
             over * alpha + under * (1 - alpha),
@@ -116,22 +136,6 @@ export class FigureFile {
 
   close(): void {
     closeSync(this.fd);
-  }
-
-  private fill(): void {
-    const rows = Math.min(this.blockRows, this.height);
-    const block = this.samples(this.width * rows);
-    const scale = this.depth === 16 ? TO_16_BIT : 1;
-    for (let i = 0; i < block.length; i++) {
-      block[i] = this.base[i % CHANNELS]! * scale;
-    }
-    for (let y = 0; y < this.height; y += rows) {
-      const left = Math.min(rows, this.height - y);
-      this.write(
-        bytesOf(block).subarray(0, left * this.rowBytes),
-        this.position(0, y),
-      );
-    }
   }
 
   private position(x: number, y: number): number {

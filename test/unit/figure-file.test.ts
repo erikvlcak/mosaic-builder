@@ -88,6 +88,18 @@ describe("FigureFile", () => {
     ]);
   });
 
+  it.each([8, 16] as const)("fills a rectangle in %i bits", (depth) => {
+    const figure = figureFile({ depth, base: [0, 0, 0] });
+    figure.fillRect({ x: 4, y: 1, width: 2, height: 2 }, [255, 1, 2]);
+    figure.fillRect({ x: 0, y: 0, width: 0, height: 4 }, [9, 9, 9]);
+    const rows = [0, 1, 2, 3].map((y) => [...figure.readRows(y, 1)]);
+    figure.close();
+    const color = [255, 1, 2].map((v) => v * (depth === 16 ? 257 : 1));
+    const blank = new Array<number>(18).fill(0);
+    const filled = [...blank.slice(0, 12), ...color, ...color];
+    expect(rows).toEqual([blank, filled, filled, blank]);
+  });
+
   it.each([8, 16] as const)("blends an overlay in %i bits", (depth) => {
     const figure = figureFile({ depth });
     const scaled = (...rgb: number[]) =>

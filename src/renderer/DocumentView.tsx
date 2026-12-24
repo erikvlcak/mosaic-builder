@@ -93,6 +93,7 @@ import {
   DEFAULT_EXPORT_SETTINGS,
   type ExportSettings,
 } from "./export/export-options";
+import { changedOnDisk, CHECK_NEW_SIZE } from "./image/changed-on-disk";
 import { importNotices, oneMessage, poolItemsFrom } from "./image/picked-files";
 import { dispatchDrop } from "./dnd/dispatch-drop";
 import { canMergeSelection } from "./model/merge";
@@ -178,7 +179,7 @@ export function DocumentView({
     reload: reloadPictures,
   } = useWorkingCopies(state.pool);
   // Drag-and-drop preview state (UI-only — not in FigureState, not undoable).
-  // Lifted to App so the GridCells outline and the DropGhostLayer share truth.
+  // Held here so the GridCells outline and the DropGhostLayer share truth.
   const [dragSource, setDragSource] = useState<DragPayload | null>(null);
   const [hoverPanelId, setHoverPanelId] = useState<string | null>(null);
   // `dragover` fires ~60×/s (and keeps firing on a stationary cursor). Each
@@ -1017,8 +1018,7 @@ export function DocumentView({
           kind: "info",
           message: oneMessage(
             project.changedSize.map(
-              (name) =>
-                `${name} changed on disk since you added it. Its size in pixels is different, so check the crop and scale bar.`,
+              (name) => `${changedOnDisk(name)}. ${CHECK_NEW_SIZE}`,
             ),
           ),
         });

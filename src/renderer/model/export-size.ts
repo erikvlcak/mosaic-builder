@@ -2,8 +2,6 @@
 export const MAX_EXPORT_PX = 268_000_000;
 /** JPEG can't hold a longer side, and one rule serves all four formats. */
 export const MAX_EXPORT_SIDE_PX = 65_500;
-/** "4 GB" as Finder counts it. A plain TIFF's offsets end at 4 GiB. */
-export const MAX_TIFF_BYTES = 4_000_000_000;
 
 export const TIFF_DPI = 300;
 /** Makes a typical ~1200 px figure 7.5" wide, a journal's full column. */

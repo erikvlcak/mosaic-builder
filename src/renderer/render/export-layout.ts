@@ -1,4 +1,4 @@
-import type { ExportLayout, ExportPicture, PixelRect } from "../../preload/api";
+import type { ExportLayout, PixelRect, Rgb } from "../../preload/api";
 import type { ExportSize } from "../model/export-size";
 import type { PanelTransform } from "../model/panels";
 import type { ImagePoolItem } from "../model/pool";
@@ -9,12 +9,13 @@ import {
   rotatedImageDims,
   type PanelRect,
 } from "./coords";
+import { PLACEHOLDER_FILL, PLACEHOLDER_STROKE } from "./draw-figure";
 import { visibleImageDims } from "./scalebar";
 
 /**
- * Says where each original goes in the exported file. The numbers mirror
- * `drawPanelImage`, so that the file matches the editor (large images, design
- * D10); only the resampling happens elsewhere.
+ * Says where each panel goes in the exported file. The numbers mirror
+ * `drawPanelImage` and `drawPlaceholder`, so that the file matches the editor
+ * (large images, design D10); only the resampling happens elsewhere.
  */
 export function exportLayout(
   figure: Figure,
@@ -22,14 +23,24 @@ export function exportLayout(
   size: ExportSize,
 ): ExportLayout {
   const rects = computePanelRects(figure);
-  const pictures: ExportPicture[] = [];
+  const panels: ExportLayout["panels"] = [];
   figure.panels.forEach((panel, i) => {
     const rect = rects[i];
-    if (panel.kind !== "image" || rect === undefined) return;
+    if (rect === undefined) return;
+    if (panel.kind === "placeholder") {
+      const border = wholePixels(rect, size);
+      const inside = wholePixels(withoutBorder(rect), size);
+      panels.push(
+        { kind: "fill", clip: border, color: flattened(PLACEHOLDER_STROKE) },
+        { kind: "fill", clip: inside, color: flattened(PLACEHOLDER_FILL) },
+      );
+      return;
+    }
     const item = pool.get(panel.imageId);
     if (item === undefined) return;
     const { transform } = panel;
-    pictures.push({
+    panels.push({
+      kind: "picture",
       filePath: item.filePath,
       mime: item.mime,
       clip: wholePixels(rect, size),
@@ -44,7 +55,17 @@ export function exportLayout(
     width: size.width,
     height: size.height,
     base: flattened(figure.canvas.background, figure.grid.gutterColor),
-    pictures,
+    panels,
+  };
+}
+
+/** The editor's border is 1 figure px wide. */
+function withoutBorder({ x, y, w, h }: PanelRect): PanelRect {
+  return {
+    x: x + 1,
+    y: y + 1,
+    w: Math.max(0, w - 2),
+    h: Math.max(0, h - 2),
   };
 }
 
@@ -91,7 +112,7 @@ function targetRect(
 }
 
 /** Paints the colours over white in order, because no exported file has alpha. */
-function flattened(...colors: Hex[]): [number, number, number] {
+function flattened(...colors: Hex[]): Rgb {
   let base = [255, 255, 255];
   for (const color of colors) {
     const alpha = color.length === 9 ? channel(color, 3) / 255 : 1;

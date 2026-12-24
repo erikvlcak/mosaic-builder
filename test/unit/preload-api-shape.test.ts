@@ -17,7 +17,7 @@ describe("preload API contract", () => {
   it("MosaicApi shape", () => {
     const fake: MosaicApi = {
       ping: () => Promise.resolve(123),
-      startExport: () => Promise.resolve({ ok: true, exportId: "1" }),
+      startExport: () => Promise.resolve({ ok: true }),
       addExportOverlay: () => Promise.resolve(true),
       finishExport: () =>
         Promise.resolve({ ok: true, filePath: "/tmp/x.png", bytesWritten: 0 }),

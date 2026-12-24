@@ -171,12 +171,14 @@ describe("createExports", () => {
     return { child, fork, figureExports };
   }
 
+  let lastId = 0;
   function request(change: Partial<ExportRequest> = {}): ExportRequest {
     return {
+      exportId: String(++lastId),
       format: "png",
       depth: 8,
       quality: 90,
-      layout: { width: 10, height: 10, base: [255, 255, 255], pictures: [] },
+      layout: { width: 10, height: 10, base: [255, 255, 255], panels: [] },
       originals: [original],
       defaultName: "figure.png",
       ...change,
@@ -197,9 +199,10 @@ describe("createExports", () => {
     figureExports: ReturnType<typeof createExports>,
     opts = options(),
   ): Promise<string> {
-    const result = await figureExports.start(request(), opts);
+    const own = request();
+    const result = await figureExports.start(own, opts);
     if (!result.ok) throw new Error(result.reason);
-    return result.exportId;
+    return own.exportId;
   }
 
   const files = async () => [await readdir(out), await readdir(temp)];
@@ -229,8 +232,9 @@ describe("createExports", () => {
     const { figureExports } = setUp();
     const busy = { ok: false, reason: "busy" };
     let choose: (r: { canceled: boolean; filePath: string }) => void = () => {};
+    const own = request();
     const first = figureExports.start(
-      request(),
+      own,
       options({
         pickPath: () =>
           new Promise((resolve) => {
@@ -247,8 +251,8 @@ describe("createExports", () => {
     const result = await first;
     if (!result.ok) throw new Error(result.reason);
     expect(await figureExports.start(request(), options())).toEqual(busy);
-    await figureExports.finish(result.exportId);
-    expect(await started(figureExports)).not.toBe(result.exportId);
+    await figureExports.finish(own.exportId);
+    await started(figureExports);
   });
 
   it("leaves no file after Cancel, and frees the slot (B14, B20)", async () => {
@@ -392,6 +396,34 @@ describe("createExports", () => {
     ).toEqual(canceled);
     expect(fork).not.toHaveBeenCalled();
     expect(await files()).toEqual([[], []]);
+  });
+
+  it("asks for no path once its tab has cancelled it during the checks (B20)", async () => {
+    const { figureExports } = setUp();
+    const pickPath = vi.fn(options().pickPath);
+    const own = request();
+    const result = figureExports.start(own, options({ pickPath }));
+    await figureExports.cancel(own.exportId);
+    expect(await result).toEqual({ ok: false, reason: "canceled" });
+    expect(pickPath).not.toHaveBeenCalled();
+    await started(figureExports);
+  });
+
+  it("does not report a missing original to a tab that has cancelled", async () => {
+    const { figureExports } = setUp();
+    await rm(original.filePath);
+    const own = request();
+    const result = figureExports.start(own, options());
+    await figureExports.cancel(own.exportId);
+    expect(await result).toEqual({ ok: false, reason: "canceled" });
+  });
+
+  it("keeps the renderer's id out of the file names", async () => {
+    const { child, figureExports } = setUp();
+    const own = request({ exportId: "../../elsewhere" });
+    await figureExports.start(own, options());
+    expect(path.dirname(child.job.outPath)).toBe(out);
+    await figureExports.cancel(own.exportId);
   });
 
   it("asks for no path once the page that started it is gone", async () => {

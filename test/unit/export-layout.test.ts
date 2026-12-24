@@ -12,6 +12,7 @@ import {
   sourceToFigure,
 } from "../../src/renderer/render/coords";
 import { exportLayout } from "../../src/renderer/render/export-layout";
+import { picturesOf } from "../helpers/export-pictures";
 
 const ITEM: ImagePoolItem = {
   id: "a",
@@ -58,8 +59,9 @@ function layoutAt(scale: number, figure = figureWith()) {
 
 describe("exportLayout", () => {
   it("lists the placed images that are in the pool, with their files", () => {
-    const { width, height, pictures } = layoutAt(2);
-    expect([width, height]).toEqual([1600, 1200]);
+    const layout = layoutAt(2);
+    const pictures = picturesOf(layout);
+    expect([layout.width, layout.height]).toEqual([1600, 1200]);
     expect(pictures).toHaveLength(1);
     expect(pictures[0]).toMatchObject({
       filePath: "/pics/a.tif",
@@ -70,12 +72,39 @@ describe("exportLayout", () => {
 
   it("clips to the panel in whole pixels, rounding its edges and not its size", () => {
     // The first of three columns is 7 to 264 figure px wide and 7 to 593 high.
-    expect(layoutAt(1.5).pictures[0]!.clip).toEqual({
+    expect(picturesOf(layoutAt(1.5))[0]!.clip).toEqual({
       x: 11,
       y: 11,
       width: 396 - 11,
       height: 890 - 11,
     });
+  });
+
+  it("paints an empty panel as the editor does: a box with a border of 1 figure px", () => {
+    // The second of three columns is 271 to 528 figure px wide.
+    const fills = layoutAt(2).panels.filter((p) => p.kind === "fill");
+    expect(fills).toEqual([
+      {
+        kind: "fill",
+        clip: { x: 542, y: 14, width: 514, height: 1172 },
+        color: [204, 204, 204],
+      },
+      {
+        kind: "fill",
+        clip: { x: 544, y: 16, width: 510, height: 1168 },
+        color: [238, 238, 238],
+      },
+    ]);
+  });
+
+  // The panels of an old free layout can overlap, and then the order shows.
+  it("keeps the panels in the editor's order, empty ones included", () => {
+    const figure = figureWith();
+    const [picture, empty] = figure.panels;
+    const kinds = () => layoutAt(1, figure).panels.map((p) => p.kind);
+    expect(kinds()).toEqual(["picture", "fill", "fill"]);
+    figure.panels = [empty!, picture!];
+    expect(kinds()).toEqual(["fill", "fill", "picture"]);
   });
 
   // Dragged corners of a free layout may leave the canvas. The image is three
@@ -113,7 +142,7 @@ describe("exportLayout", () => {
         kind: "free",
         rects: { p1: { ...corner, w: 300, h: 400 } },
       };
-      const picture = layoutAt(2, figure).pictures[0]!;
+      const picture = picturesOf(layoutAt(2, figure))[0]!;
       expect(picture.clip).toEqual(clip);
       expect(picture.target).toEqual({
         ...imageCorner,
@@ -143,7 +172,7 @@ describe("exportLayout", () => {
   ])("puts the image where the editor does: %s", (_name, transform) => {
     const figure = figureWith(transform);
     const scale = 2.5;
-    const { target } = layoutAt(scale, figure).pictures[0]!;
+    const { target } = picturesOf(layoutAt(scale, figure))[0]!;
     const rect = computePanelRects(figure)[0]!;
     const t = { ...DEFAULT_TRANSFORM, ...transform };
     const crop = t.crop ?? { x: 0, y: 0, w: 1, h: 1 };
@@ -162,10 +191,8 @@ describe("exportLayout", () => {
   });
 
   it("fills the panel when stretched, whatever the zoom", () => {
-    const { clip, target } = layoutAt(
-      1,
-      figureWith({ fit: "stretch", zoom: 4, rotation: 90 }),
-    ).pictures[0]!;
+    const figure = figureWith({ fit: "stretch", zoom: 4, rotation: 90 });
+    const { clip, target } = picturesOf(layoutAt(1, figure))[0]!;
     expect(target).toEqual(clip);
   });
 

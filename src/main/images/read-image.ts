@@ -36,6 +36,9 @@ const COMPRESSION_NAMES = new Map([
 interface OpenedImage {
   image: Sharp;
   metadata: Metadata;
+  /** The size it is decoded to, after a JPEG's or PNG's rotation tag. */
+  width: number;
+  height: number;
   /** Only a TIFF has them. */
   tags: TiffTags | undefined;
 }
@@ -45,10 +48,7 @@ export function probeImage(
   mime: ImageMime,
 ): Promise<ImageHeader> {
   return refusing(filePath, async () => {
-    const { metadata, tags } = await openImage(filePath, mime);
-    // `autoOrient` follows the rotation tag even when the option is off.
-    const { width, height } =
-      tags === undefined ? metadata.autoOrient : metadata;
+    const { metadata, width, height, tags } = await openImage(filePath, mime);
     const calibration = tags && calibrationFromTags(tags);
     return {
       width,
@@ -113,7 +113,9 @@ export async function openImage(
   if (metadata.depth !== "uchar" && metadata.depth !== "ushort") {
     throw new Error(`Unsupported sample type: ${metadata.depth}.`);
   }
-  return { image, metadata, tags };
+  // `metadata.autoOrient` follows the rotation tag even when the option is off.
+  const { width, height } = isTiff ? metadata : metadata.autoOrient;
+  return { image, metadata, width, height, tags };
 }
 
 /**

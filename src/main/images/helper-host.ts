@@ -19,9 +19,15 @@ export interface HelperProcess {
   onExit(cb: () => void): void;
 }
 
+/** Rejects with `ImageRefusedError`, which has the reason. */
+export type ProbeImage = (
+  filePath: string,
+  mime: ImageMime,
+) => Promise<ImageHeader>;
+
 /** Both reject with `ImageRefusedError`, also when the helper dies. */
 export interface ImageHelper {
-  probe(filePath: string, mime: ImageMime): Promise<ImageHeader>;
+  probe: ProbeImage;
   loadCopy(filePath: string, mime: ImageMime): Promise<WorkingCopyDto>;
 }
 

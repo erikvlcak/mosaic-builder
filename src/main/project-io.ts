@@ -3,13 +3,13 @@ import path from "node:path";
 import { validateMosaicFile, type MosaicFile } from "../renderer/model/schema";
 import { withRelPathsFor } from "../renderer/model/serialize";
 import type {
-  ImageHeader,
   MissingImageDto,
   ResolvedImageDto,
   SaveProjectInput,
   SaveProjectResult,
 } from "../preload/api";
-import { mimeFromExt, type ImageMime } from "./mime";
+import type { ProbeImage } from "./images/helper-host";
+import { mimeFromExt } from "./mime";
 
 export type LoadProjectResult =
   | { ok: false; error: string }
@@ -19,9 +19,6 @@ export type LoadProjectResult =
       images: ResolvedImageDto[];
       missing: MissingImageDto[];
     };
-
-/** Rejects with the reason, as `ImageHelper.probe` does. */
-type ProbeImage = (filePath: string, mime: ImageMime) => Promise<ImageHeader>;
 
 const ALLOWED_EXT = [".mosaic"];
 

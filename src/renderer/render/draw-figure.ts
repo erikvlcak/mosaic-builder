@@ -60,8 +60,8 @@ export interface DrawCtx {
   setLineDash(segments: number[]): void;
 }
 
-const PLACEHOLDER_FILL = "#EEEEEE";
-const PLACEHOLDER_STROKE = "#CCCCCC";
+export const PLACEHOLDER_FILL = "#EEEEEE";
+export const PLACEHOLDER_STROKE = "#CCCCCC";
 const PLACEHOLDER_LABEL = "#666666";
 const PLACEHOLDER_CAPTION = "#9AA0A8";
 const DRAG_HINT_TEXT = "Drag an image here or click to browse";
@@ -83,7 +83,8 @@ const PLACEHOLDER_CAPTION_DARK = "#7B8494";
 /**
  * Editor-only rendering hints. These affordances (e.g. the "Drag an image
  * here" caption on empty panels) MUST NOT appear in exports — exports are
- * figure content only, drawn by `drawFigureOverlay`, which takes none.
+ * figure content only, from `exportLayout` and `drawFigureOverlay`, which take
+ * none.
  */
 export interface DrawFigureOpts {
   /** Render editor-only affordances such as empty-panel drag captions. */
@@ -157,22 +158,16 @@ export function drawFigure(
 }
 
 /**
- * What an export adds on top of its pictures, which it reads from the
- * originals: empty panels and annotations. Everything else stays transparent.
- * It takes no hints or theme, so editor chrome can't get into a file.
+ * What an export adds on top of its panels: the annotations. Everything else
+ * stays transparent. The panels are painted elsewhere, from `exportLayout`,
+ * because their order matters where they overlap.
  */
 export function drawFigureOverlay(
   ctx: DrawCtx,
   figure: Figure,
   pool: Map<string, ImagePoolItem>,
 ): void {
-  const rects = computePanelRects(figure);
-  figure.panels.forEach((panel, i) => {
-    const rect = rects[i];
-    if (panel.kind === "image" || rect === undefined) return;
-    drawPlaceholder(ctx, rect, panel.label, null);
-  });
-  drawAnnotationLayer(ctx, figure, rects, pool);
+  drawAnnotationLayer(ctx, figure, computePanelRects(figure), pool);
 }
 
 function drawAnnotationLayer(

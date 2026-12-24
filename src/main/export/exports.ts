@@ -6,11 +6,10 @@ import type {
   ExportOverlay,
   ExportRequest,
   ExportResult,
-  ImageHeader,
   StartExportResult,
 } from "../../preload/api";
 import type { PickPathResult } from "../dialogs";
-import type { ImageMime } from "../mime";
+import type { ProbeImage } from "../images/helper-host";
 import { checkOriginals } from "./check-originals";
 import {
   runExportProcess,
@@ -27,7 +26,7 @@ export const EXPORT_EXTENSIONS: Record<ExportFormat, readonly string[]> = {
 
 export interface ExportsDeps {
   fork: () => ExportProcess;
-  probe: (filePath: string, mime: ImageMime) => Promise<ImageHeader>;
+  probe: ProbeImage;
   /** Where the working files go, in a folder per export. */
   tempDir: string;
 }
@@ -49,6 +48,7 @@ export interface Exports {
 }
 
 interface Slot {
+  /** The renderer's. */
   id: string;
   canceled: boolean;
   target: string;
@@ -111,7 +111,7 @@ export function createExports({ fork, probe, tempDir }: ExportsDeps): Exports {
     if (s.canceled) return { ok: false, reason: "canceled" };
 
     s.target = picked.filePath;
-    const partial = `${picked.filePath}.${s.id}.partial`;
+    const partial = `${picked.filePath}.${randomUUID()}.partial`;
     s.partial = partial;
     // Now, because a folder that can't be written to would otherwise only
     // show when everything else is done.
@@ -132,7 +132,7 @@ export function createExports({ fork, probe, tempDir }: ExportsDeps): Exports {
       },
       (share) => onProgress(s.id, share),
     );
-    return { ok: true, exportId: s.id };
+    return { ok: true };
   }
 
   async function launch(
@@ -146,8 +146,10 @@ export function createExports({ fork, probe, tempDir }: ExportsDeps): Exports {
     } catch (err) {
       result = { ok: false, reason: "failed", message: messageOf(err) };
     }
-    if (!result.ok) await release(s);
-    return result;
+    if (result.ok) return result;
+    await release(s);
+    // Whatever else went wrong, nobody is left to be told.
+    return s.canceled ? CANCELED : result;
   }
 
   async function complete(s: Slot): Promise<ExportResult> {
@@ -169,7 +171,7 @@ export function createExports({ fork, probe, tempDir }: ExportsDeps): Exports {
 
     async start(request, opts) {
       if (slot !== null) return { ok: false, reason: "busy" };
-      const s: Slot = { id: randomUUID(), canceled: false, target: "" };
+      const s: Slot = { id: request.exportId, canceled: false, target: "" };
       slot = s;
       s.starting = launch(s, request, opts);
       return s.starting;

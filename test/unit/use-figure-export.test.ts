@@ -60,7 +60,7 @@ let requests: ExportRequest[];
 beforeEach(() => {
   vi.clearAllMocks();
   requests = [];
-  start = () => Promise.resolve({ ok: true, exportId: "1" });
+  start = () => Promise.resolve({ ok: true });
   finish = () =>
     Promise.resolve({
       ok: true,
@@ -122,7 +122,8 @@ describe("useFigureExport", () => {
   it("sends the placed originals and names the saved file", async () => {
     const { result } = setUp();
     await act(() => result.current.run("png"));
-    const { layout, ...request } = requests[0]!;
+    const { layout, exportId, ...request } = requests[0]!;
+    expect(exportId).not.toBe("");
     expect(request).toEqual({
       format: "png",
       depth: 8,
@@ -140,7 +141,7 @@ describe("useFigureExport", () => {
       defaultName: "mosaic-figure.png",
     });
     expect([layout.width, layout.height]).toEqual([800, 600]);
-    expect(layout.pictures).toHaveLength(1);
+    expect(layout.panels).toHaveLength(1);
     expect(toasts()).toEqual([{ kind: "success", message: "Saved panel.png" }]);
     expect(result.current.status).toEqual({ kind: "idle" });
   });
@@ -191,7 +192,8 @@ describe("useFigureExport", () => {
       await new Promise((resolve) => setImmediate(resolve));
     });
     expect(result.current.status).toMatchObject({ format: "TIFF", share: 0 });
-    act(() => sayProgress({ exportId: "1", share: 0.45 }));
+    const { exportId } = requests[0]!;
+    act(() => sayProgress({ exportId, share: 0.45 }));
     act(() => sayProgress({ exportId: "of another tab", share: 0.9 }));
     expect(result.current.status).toMatchObject({ share: 0.45 });
 
@@ -204,7 +206,7 @@ describe("useFigureExport", () => {
     expect(result.current.status).toMatchObject({ share: 0.45 });
 
     result.current.cancel();
-    expect(cancelExport).toHaveBeenCalledWith("1");
+    expect(cancelExport).toHaveBeenCalledWith(exportId);
     await act(async () => {
       end({ ok: false, reason: "canceled" });
       await run;
@@ -254,7 +256,7 @@ describe("useFigureExport", () => {
     expect(result.current.status).toEqual({ kind: "idle" });
   });
 
-  it("cancels its export when the tab closes, also before main has started it (B20)", async () => {
+  it("cancels its export as soon as the tab closes, while main still checks the originals (B20)", async () => {
     let answer: (r: StartExportResult) => void = () => {};
     start = () =>
       new Promise((resolve) => {
@@ -263,10 +265,10 @@ describe("useFigureExport", () => {
     const { result, unmount } = setUp();
     const run = result.current.run("png");
     unmount();
-    expect(cancelExport).not.toHaveBeenCalled();
-    answer({ ok: true, exportId: "7" });
+    expect(cancelExport).toHaveBeenCalledWith(requests[0]!.exportId);
+    answer({ ok: false, reason: "canceled" });
     await run;
-    expect(cancelExport).toHaveBeenCalledWith("7");
+    expect(push).not.toHaveBeenCalled();
   });
 
   it.each<[string, () => void, string]>([
@@ -303,7 +305,7 @@ describe("useFigureExport", () => {
     vi.mocked(overlay.sendOverlay).mockRejectedValue(new Error("no canvas"));
     const { result } = setUp();
     await act(() => result.current.run("png"));
-    expect(cancelExport).toHaveBeenCalledWith("1");
+    expect(cancelExport).toHaveBeenCalledWith(requests[0]!.exportId);
   });
 });
 

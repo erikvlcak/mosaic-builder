@@ -615,7 +615,7 @@ it("exports the same at every zoom (B-keep8)", async () => {
     [ExportRequest],
     [ExportRequest],
   ];
-  expect(second).toEqual(first);
+  expect(second).toEqual({ ...first, exportId: second.exportId });
 });
 
 describe("an export that main stops for its originals", () => {

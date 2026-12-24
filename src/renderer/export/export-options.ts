@@ -1,11 +1,11 @@
 import {
   fullExportSize,
   limitedExportSize,
-  MAX_TIFF_BYTES,
   tiffBytes,
   type ExportDepth,
   type ExportSize,
 } from "../model/export-size";
+import { MAX_FILE_BYTES } from "../model/file-size";
 import type { ImagePoolItem } from "../model/pool";
 import type { FigureCanvas } from "../model/types";
 
@@ -50,7 +50,7 @@ export function exportOptions(
   // The setting stays, for when a 16-bit image is placed again.
   const depth = can16Bit ? settings.depth : 8;
   const fullTiffBytes = tiffBytes(full, depth);
-  const canFullTiff = fullTiffBytes <= MAX_TIFF_BYTES;
+  const canFullTiff = fullTiffBytes <= MAX_FILE_BYTES;
   return {
     full,
     limited,

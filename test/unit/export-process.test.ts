@@ -52,6 +52,7 @@ afterAll(async () => {
 function picture(name: string, x: number): ExportPicture {
   const place = { x, y: 0, width: 10, height: 10 };
   return {
+    kind: "picture",
     filePath: path.join(dir, name),
     mime: "image/png",
     clip: place,
@@ -80,7 +81,7 @@ beforeEach(async () => {
       width: 20,
       height: 10,
       base: [255, 255, 255],
-      pictures: [picture("red.png", 0)],
+      panels: [picture("red.png", 0)],
     },
     outPath: path.join(dir, "out.partial"),
     scratchDir,
@@ -238,6 +239,26 @@ describe("with the real work behind it", () => {
     ]);
   });
 
+  // An empty panel of an old free layout can lie under a picture or over it.
+  it.each([
+    ["under", 0, [255, 0, 0]],
+    ["over", 1, [1, 2, 3]],
+  ])("paints a fill %s a picture, as listed", async (_name, at, overlap) => {
+    job.layout.panels.splice(at, 0, {
+      kind: "fill",
+      clip: { x: 5, y: 0, width: 10, height: 10 },
+      color: [1, 2, 3],
+    });
+    await runExportProcess(realProcess, job, () => {}).finish();
+    const pixels = await pixelsOf(job.outPath);
+    expect([2, 7, 12, 17].map((x) => pixels.at(x, 5))).toEqual([
+      [255, 0, 0],
+      overlap,
+      [1, 2, 3],
+      [255, 255, 255],
+    ]);
+  });
+
   it("counts painting and encoding as one", async () => {
     job.format = "png";
     // 60 MB, which is encoded in two blocks.
@@ -258,7 +279,7 @@ describe("with the real work behind it", () => {
     const off = picture("red.png", 0);
     off.clip = { x: 0, y: 0, width: 0, height: 0 };
     off.target = { ...off.target, x: -50 };
-    job.layout.pictures = [off];
+    job.layout.panels = [off];
     const progress: number[] = [];
     await runExportProcess(realProcess, job, (s) => progress.push(s)).finish();
     expect(progress).toEqual([1]);
@@ -291,7 +312,7 @@ describe("with the real work behind it", () => {
 
   it("names the original it can't read", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    job.layout.pictures.push(picture("gone.png", 10));
+    job.layout.panels.push(picture("gone.png", 10));
     const running = runExportProcess(realProcess, job, () => {});
     await expect(running.finish()).rejects.toThrow(
       "gone.png could not be opened: the file is missing",

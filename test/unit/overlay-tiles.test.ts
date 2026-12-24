@@ -10,7 +10,21 @@ const FIGURE: Figure = {
   canvas: { widthPx: 1000, heightPx: 600, background: "#FFFFFF" },
   grid: { rows: 1, cols: 1, gutterPx: 0, gutterColor: "#FFFFFF" },
   panels: [{ row: 0, col: 0, kind: "placeholder", label: "" }],
-  annotations: [],
+  annotations: [
+    {
+      id: "t",
+      kind: "text",
+      z: 0,
+      x: 0,
+      y: 0,
+      text: "Text",
+      font: "Arial",
+      sizePt: 12,
+      bold: false,
+      italic: false,
+      color: "#000000",
+    },
+  ],
   globalStyle: DEFAULT_GLOBAL_STYLE,
 };
 const SIZE = fullExportSize(1000, 600, 5);
@@ -19,7 +33,7 @@ const SIZE = fullExportSize(1000, 600, 5);
 let drawn: { x: number; y: number }[];
 let onTile: () => void;
 
-// Marks `drawn` when the empty panel's border is drawn, and keeps the marks
+// Marks `drawn` when the text annotation is drawn, and keeps the marks
 // until it is cleared.
 class FakeCanvas {
   private corner = { x: 0, y: 0 };
@@ -37,7 +51,8 @@ class FakeCanvas {
       clearRect: () => {
         this.marks = [];
       },
-      strokeRect: () => {
+      measureText: () => ({ width: 0 }),
+      fillText: () => {
         const { x, y } = this.corner;
         this.marks.push(...drawn.map((p) => ({ x: p.x - x, y: p.y - y })));
       },

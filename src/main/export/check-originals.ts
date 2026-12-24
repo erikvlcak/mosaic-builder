@@ -2,11 +2,10 @@ import type {
   ChangedOriginal,
   ExportOriginal,
   FileStamp,
-  ImageHeader,
 } from "../../preload/api";
 import { fileStamp } from "../file-stamp";
+import type { ProbeImage } from "../images/helper-host";
 import { ImageRefusedError } from "../images/refused";
-import type { ImageMime } from "../mime";
 
 export interface OriginalsCheck {
   /** Ids of images whose file is gone. */
@@ -20,7 +19,7 @@ export interface OriginalsCheck {
  */
 export async function checkOriginals(
   originals: readonly ExportOriginal[],
-  probe: (filePath: string, mime: ImageMime) => Promise<ImageHeader>,
+  probe: ProbeImage,
 ): Promise<OriginalsCheck> {
   const result: OriginalsCheck = { missing: [], changed: [] };
   for (const { imageId, filePath, mime, width, height, stamp } of originals) {

@@ -3,13 +3,7 @@ import type { Sharp } from "sharp";
 import type { ExportPicture, PixelRect } from "../../preload/api";
 import type { ExportDepth } from "../../renderer/model/export-size";
 import { openImage, refusing } from "../images/read-image";
-import {
-  bytesOf,
-  readFully,
-  TO_16_BIT,
-  writeFully,
-  type FigureFile,
-} from "./figure-file";
+import { bytesOf, readFully, writeFully, type FigureFile } from "./figure-file";
 import { resizedRows, type Kernel, type ResizedAxis } from "./resize-16-bit";
 
 /** sharp puts the pixels of an uncompressed BigTIFF here, in one run. */
@@ -71,9 +65,10 @@ function resizeShownPart(
   scratchPath: string,
 ): Promise<ResizedPart> {
   return refusing(picture.filePath, async () => {
-    const { image, metadata } = await openImage(picture.filePath, picture.mime);
-    const { width, height } =
-      picture.mime === "image/tiff" ? metadata : metadata.autoOrient;
+    const { image, metadata, width, height } = await openImage(
+      picture.filePath,
+      picture.mime,
+    );
     const crop = picture.crop ?? { x: 0, y: 0, w: 1, h: 1 };
     const onSide = isOnSide(picture);
     const { target } = picture;
@@ -122,8 +117,8 @@ function resizeShownPart(
         image.toColourspace(isGrey ? "grey16" : "rgb16"),
         cropPath(scratchPath),
       );
-      const base = figure.base.map((v) => v * TO_16_BIT);
-      return resized16(source, across, down, kernel, base, scratchPath);
+      const { baseSamples } = figure;
+      return resized16(source, across, down, kernel, baseSamples, scratchPath);
     }
     if (resizes) {
       image.resize(across.resized, down.resized, { fit: "fill", kernel });
@@ -300,11 +295,10 @@ function turnedBlock(
   const start = ((startY - area.y) * area.width + startX - area.x) * channels;
   const stepRight = (rightY * area.width + rightX) * channels;
   const stepDown = (downY * area.width + downX) * channels;
-  const widen = figure.depth === 16 && part.depth === 8 ? TO_16_BIT : 1;
+  // A 16-bit part only ever goes into a 16-bit figure.
+  const widen = part.depth === 8 ? figure.sampleScale : 1;
   const opaque = part.depth === 16 ? 65535 : 255;
-  const base = figure.base.map(
-    (v) => v * (figure.depth === 16 ? TO_16_BIT : 1),
-  );
+  const base = figure.baseSamples;
 
   const out = figure.samples(block.width * block.height);
   let to = 0;

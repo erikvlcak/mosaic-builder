@@ -155,6 +155,7 @@ export interface PixelRect {
 
 /** One placed image, as the export paints it from the original. */
 export interface ExportPicture {
+  kind: "picture";
   filePath: string;
   mime: OpenImagesMime;
   /**
@@ -173,6 +174,17 @@ export interface ExportPicture {
   flipV: boolean;
 }
 
+/** 8-bit. */
+export type Rgb = [number, number, number];
+
+/** An area in one colour. An empty panel is two: its border and its inside. */
+export interface ExportFill {
+  kind: "fill";
+  /** In whole px, and inside the figure. */
+  clip: PixelRect;
+  color: Rgb;
+}
+
 /** What the canvas code draws on top, for one part of the figure. */
 export interface ExportOverlay extends PixelRect {
   /** 8-bit, straight alpha, `width * height * 4` bytes. */
@@ -183,9 +195,13 @@ export interface ExportOverlay extends PixelRect {
 export interface ExportLayout {
   width: number;
   height: number;
-  /** 8-bit RGB of what shows wherever no picture does. Always opaque. */
-  base: [number, number, number];
-  pictures: ExportPicture[];
+  /** What shows wherever no panel does. Always opaque. */
+  base: Rgb;
+  /**
+   * In the order to paint them, which is the editor's: the panels of an old
+   * free layout can overlap.
+   */
+  panels: (ExportPicture | ExportFill)[];
 }
 
 /** A placed image's file as the editor knows it. */
@@ -199,6 +215,11 @@ export interface ExportOriginal {
 }
 
 export interface ExportRequest {
+  /**
+   * Made by the renderer, so that it can cancel an export that main has not
+   * started yet: while the originals are checked or the save dialog is open.
+   */
+  exportId: string;
   format: ExportFormat;
   depth: ExportDepth;
   /** 1–100, for JPEG only. */
@@ -216,7 +237,7 @@ export interface ChangedOriginal {
 }
 
 export type StartExportResult =
-  | { ok: true; exportId: string }
+  | { ok: true }
   /** `busy`: an export of this or another tab is still running. */
   | { ok: false; reason: "busy" | "canceled" }
   | {
@@ -236,11 +257,8 @@ export interface ExportProgress {
 
 export interface SaveProjectInput {
   /**
-   * Already-built MosaicFile from the renderer (currently always v2; v1 is
-   * read-only — produced only by validating legacy on-disk files). Main
-   * process writes it to disk after picking a path; main does NOT mutate
-   * the file other than possibly re-stamping `modifiedAt` (caller passes a
-   * fresh value).
+   * Written as it is, except for each image's `relPath`: main works that out
+   * again for the path it writes to, which only it knows after a dialog.
    */
   file: MosaicFile;
   /** Suggested filename for the save dialog (e.g. "untitled.mosaic"). */
@@ -296,7 +314,7 @@ export interface MosaicApi {
   addExportOverlay(exportId: string, overlay: ExportOverlay): Promise<boolean>;
   /** Resolves once the file has its final name, or with why there is none. */
   finishExport(exportId: string): Promise<ExportResult>;
-  /** `finishExport` then gives `canceled`. */
+  /** `startExport` or `finishExport` then gives `canceled`. */
   cancelExport(exportId: string): void;
   onExportProgress(handler: (progress: ExportProgress) => void): () => void;
   openImages(): Promise<OpenImagesResult>;

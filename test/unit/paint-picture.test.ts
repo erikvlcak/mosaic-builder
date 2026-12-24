@@ -23,6 +23,7 @@ import {
   sourceToFigure,
 } from "../../src/renderer/render/coords";
 import { exportLayout } from "../../src/renderer/render/export-layout";
+import { picturesOf } from "../helpers/export-pictures";
 import { pixelsOf } from "../helpers/image-pixels";
 
 let dir: string;
@@ -56,6 +57,7 @@ async function painted({ width, height, depth = 8, picture }: Painting) {
     await paintPicture(
       figure,
       {
+        kind: "picture",
         mime: "image/png",
         clip: whole,
         target: whole,
@@ -477,7 +479,7 @@ describe("paintPicture: positions", () => {
         ],
       ]);
       const size = fullExportSize(400, 300, scale);
-      const [picture] = exportLayout(figure, pool, size).pictures;
+      const [picture] = picturesOf(exportLayout(figure, pool, size));
       const { at } = await painted({ ...size, picture: picture! });
 
       const panel = computePanelRects(figure)[0]!;
