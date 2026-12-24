@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import type { MenuEvent } from "../preload/api";
+import type { ChangedOriginal, MenuEvent } from "../preload/api";
 import { EditorCanvas } from "./components/Canvas/EditorCanvas";
 import { ExportMenu } from "./components/Toolbar/ExportMenu";
 import { GridControls } from "./components/Toolbar/GridControls";
@@ -89,6 +89,10 @@ import { emptySelection, singleSelectedId } from "./state/anno-selection";
 import type { ImagePoolItem } from "./model/pool";
 import { deriveFigure } from "./model/figure-derivations";
 import { computePanelRects, type PanelRect } from "./render/coords";
+import {
+  DEFAULT_EXPORT_SETTINGS,
+  type ExportSettings,
+} from "./export/export-options";
 import { importNotices, oneMessage, poolItemsFrom } from "./image/picked-files";
 import { dispatchDrop } from "./dnd/dispatch-drop";
 import { canMergeSelection } from "./model/merge";
@@ -169,6 +173,7 @@ export function DocumentView({
   const {
     bitmaps,
     status: imageStatus,
+    stamps,
     progress,
     reload: reloadPictures,
   } = useWorkingCopies(state.pool);
@@ -224,9 +229,11 @@ export function DocumentView({
   // Click-to-place: the unplaced tray image armed for placement. Session-only
   // UI state — never promoted into FigureState (mirrors PanelInteraction).
   const [selectedThumbId, setSelectedThumbId] = useState<string | null>(null);
-  // JPEG export quality — session-only; shared by the toolbar menu slider and
-  // the native-menu JPEG export (which uses the current stored value).
-  const [jpegQuality, setJpegQuality] = useState(0.92);
+  // Session-only; shared by the toolbar menu and the native menu's exports,
+  // which use the current stored values.
+  const [exportSettings, setExportSettings] = useState<ExportSettings>(
+    DEFAULT_EXPORT_SETTINGS,
+  );
   const stateRef = useRef<FigureState>(state);
   stateRef.current = state;
   const scrollRef = useRef<HTMLElement | null>(null);
@@ -729,18 +736,61 @@ export function DocumentView({
     return m;
   }, [state.pool]);
 
+  const onOriginalsMissing = useCallback((images: readonly ImagePoolItem[]) => {
+    setMissingImages(
+      images.map(({ id, filename, filePath }) => ({
+        imageId: id,
+        filename,
+        attemptedPaths: [filePath],
+      })),
+    );
+  }, []);
+
+  const onOriginalsChanged = useCallback(
+    (changed: readonly ChangedOriginal[]) => {
+      for (const { imageId, header } of changed) {
+        const item = stateRef.current.pool.find((p) => p.id === imageId);
+        if (item === undefined || header === null) continue;
+        const { width, height, bitDepth } = header;
+        if (
+          item.width === width &&
+          item.height === height &&
+          item.bitDepth === bitDepth
+        ) {
+          continue;
+        }
+        const { filePath, filename, mime } = item;
+        dispatch(
+          relinkPoolImage(imageId, {
+            filePath,
+            filename,
+            mime,
+            width,
+            height,
+            bitDepth,
+          }),
+        );
+      }
+      reloadPictures(changed.map((c) => c.imageId));
+    },
+    [dispatch, reloadPictures],
+  );
+
   // One export hook shared by the toolbar menu AND the native menu-bar Export
   // items, so both call the same code and both report via toasts.
   const figureExport = useFigureExport({
     figure,
-    images: bitmaps,
     pool: imagesByIdMemo,
     poolList: state.pool,
     rows: state.rows,
     cols: state.cols,
     gutterPx: state.gutterPx,
-    jpegQuality,
+    settings: exportSettings,
+    imageStatus,
+    stamps,
     pushToast,
+    onMissing: onOriginalsMissing,
+    onChanged: onOriginalsChanged,
   });
 
   // Compute the focused panel's rect once for the interaction layer.
@@ -990,10 +1040,10 @@ export function DocumentView({
     routeDocumentMenuEvent(ev, {
       onSave: onSaveProject,
       onSaveAs,
-      onExportPng: () => void figureExport.runPng(),
-      onExportJpeg: () => void figureExport.runJpeg(),
-      onExportTiff: () => void figureExport.runTiff(),
-      onExportPdf: () => void figureExport.runPdf(),
+      onExportPng: () => void figureExport.run("png"),
+      onExportJpeg: () => void figureExport.run("jpeg"),
+      onExportTiff: () => void figureExport.run("tiff"),
+      onExportPdf: () => void figureExport.run("pdf"),
       onUndo: history.undo,
       onRedo: history.redo,
       // ⌘+/⌘−/⌘0/⌘1 live ONLY on the View menu (single-bound; the menu
@@ -1124,15 +1174,12 @@ export function DocumentView({
           barRight !== null &&
           createPortal(
             <ExportMenu
-              figure={figure}
-              exportScale={figureExport.exportScale}
+              options={figureExport.options}
               status={figureExport.status}
-              jpegQuality={jpegQuality}
-              onJpegQualityChange={setJpegQuality}
-              runPng={figureExport.runPng}
-              runJpeg={figureExport.runJpeg}
-              runTiff={figureExport.runTiff}
-              runPdf={figureExport.runPdf}
+              settings={exportSettings}
+              onSettingsChange={setExportSettings}
+              onExport={figureExport.run}
+              onCancel={figureExport.cancel}
             />,
             barRight,
           )}

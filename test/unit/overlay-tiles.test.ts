@@ -108,6 +108,18 @@ describe("sendOverlay", () => {
     expect(order).toEqual(Array(4).fill(["tile", "other task"]).flat());
   });
 
+  it("stops at the next tile after a cancel, also between blank ones (B14)", async () => {
+    drawn = [];
+    let tiles = 0;
+    onTile = () => {
+      tiles += 1;
+    };
+    const send = vi.fn(() => Promise.resolve(true));
+    await sendOverlay(FIGURE, new Map(), SIZE, send, () => tiles === 2);
+    expect(tiles).toBe(2);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("stops when the export has ended", async () => {
     drawn = [
       { x: 0, y: 0 },

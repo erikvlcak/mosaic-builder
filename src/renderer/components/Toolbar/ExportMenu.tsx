@@ -1,48 +1,44 @@
 import { useEffect, useRef, useState } from "react";
-import type { Figure } from "../../model/types";
+import type { ExportFormat } from "../../../preload/api";
+import {
+  pixelLabel,
+  type ExportOptions,
+  type ExportSettings,
+} from "../../export/export-options";
 import type { ExportStatus } from "../../hooks/useFigureExport";
-import { TIFF_DPI } from "../../hooks/useFigureExport";
-import { PDF_DPI } from "../../export/pdf";
+import { PDF_DPI, TIFF_DPI } from "../../model/export-size";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 
 interface Props {
-  figure: Figure;
-  /** Output enlargement factor; drives the displayed pixel dimensions. */
-  exportScale: number;
+  options: ExportOptions;
   status: ExportStatus;
-  jpegQuality: number;
-  onJpegQualityChange: (q: number) => void;
-  runPng: () => void | Promise<void>;
-  runJpeg: () => void | Promise<void>;
-  runTiff: () => void | Promise<void>;
-  runPdf: () => void | Promise<void>;
+  settings: ExportSettings;
+  onSettingsChange: (settings: ExportSettings) => void;
+  onExport: (format: ExportFormat) => void | Promise<void>;
+  onCancel: () => void;
 }
 
 const CM_PER_INCH = 2.54;
 
 export function ExportMenu({
-  figure,
-  exportScale,
+  options,
   status,
-  jpegQuality,
-  onJpegQualityChange,
-  runPng,
-  runJpeg,
-  runTiff,
-  runPdf,
+  settings,
+  onSettingsChange,
+  onExport,
+  onCancel,
 }: Props): JSX.Element {
   const [open, setOpen] = useState(false);
   const [jpegOpen, setJpegOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement | null>(null);
   const documentActive = useDocumentActive();
 
-  const outW = Math.round(figure.canvas.widthPx * exportScale);
-  const outH = Math.round(figure.canvas.heightPx * exportScale);
-  const pxLabel = `${outW} × ${outH} px`;
+  const { limited } = options;
+  const pxLabel = pixelLabel(limited);
   // PDF pages are sized to physical dimensions at PDF_DPI — the researcher's
   // real question is "how big on the page", answered in cm.
-  const cmW = ((outW / PDF_DPI) * CM_PER_INCH).toFixed(1);
-  const cmH = ((outH / PDF_DPI) * CM_PER_INCH).toFixed(1);
+  const cmW = ((limited.width / PDF_DPI) * CM_PER_INCH).toFixed(1);
+  const cmH = ((limited.height / PDF_DPI) * CM_PER_INCH).toFixed(1);
   const pdfLabel = `${cmW} × ${cmH} cm`;
 
   const exporting = status.kind === "exporting";
@@ -72,8 +68,8 @@ export function ExportMenu({
 
   // Close the menu after a run is dispatched so the toast (success/error) is
   // the single feedback surface.
-  function afterRun(run: () => void | Promise<void>): void {
-    void run();
+  function start(format: ExportFormat): void {
+    void onExport(format);
     setOpen(false);
     setJpegOpen(false);
   }
@@ -98,8 +94,18 @@ export function ExportMenu({
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        {exporting ? `Exporting ${status.format}…` : "Export ▾"}
+        {exporting ? exportingLabel(status) : "Export ▾"}
       </button>
+      {exporting && status.share !== null && (
+        <button
+          type="button"
+          className="btn"
+          data-testid="export-cancel"
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+      )}
       {open && (
         <div
           className="menu"
@@ -116,7 +122,7 @@ export function ExportMenu({
             className="menu-item"
             role="menuitem"
             data-testid="export-png-btn"
-            onClick={() => afterRun(runPng)}
+            onClick={() => start("png")}
             disabled={exporting}
           >
             PNG
@@ -138,15 +144,20 @@ export function ExportMenu({
             <div className="menu-section">
               <label className="field" style={{ gap: 4 }}>
                 <span className="field-label">
-                  Quality: {jpegQuality.toFixed(2)}
+                  Quality: {settings.jpegQuality.toFixed(2)}
                 </span>
                 <input
                   type="range"
                   min={0.5}
                   max={1}
                   step={0.01}
-                  value={jpegQuality}
-                  onChange={(e) => onJpegQualityChange(Number(e.target.value))}
+                  value={settings.jpegQuality}
+                  onChange={(e) =>
+                    onSettingsChange({
+                      ...settings,
+                      jpegQuality: Number(e.target.value),
+                    })
+                  }
                   data-testid="export-jpeg-quality"
                   style={{ accentColor: "var(--c-accent)" }}
                 />
@@ -155,7 +166,7 @@ export function ExportMenu({
                 type="button"
                 className="btn btn-primary"
                 data-testid="export-jpeg-confirm"
-                onClick={() => afterRun(runJpeg)}
+                onClick={() => start("jpeg")}
                 disabled={exporting}
               >
                 Export JPEG
@@ -167,7 +178,7 @@ export function ExportMenu({
             className="menu-item"
             role="menuitem"
             data-testid="export-tiff-btn"
-            onClick={() => afterRun(runTiff)}
+            onClick={() => start("tiff")}
             disabled={exporting}
           >
             TIFF
@@ -180,7 +191,7 @@ export function ExportMenu({
             className="menu-item"
             role="menuitem"
             data-testid="export-pdf-btn"
-            onClick={() => afterRun(runPdf)}
+            onClick={() => start("pdf")}
             disabled={exporting}
           >
             PDF
@@ -190,4 +201,12 @@ export function ExportMenu({
       )}
     </span>
   );
+}
+
+function exportingLabel({
+  format,
+  share,
+}: ExportStatus & { kind: "exporting" }): string {
+  const percent = share === null ? "" : ` ${Math.floor(share * 100)}%`;
+  return `Exporting ${format}…${percent}`;
 }

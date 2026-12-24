@@ -2,31 +2,25 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { ExportMenu } from "../../src/renderer/components/Toolbar/ExportMenu";
-import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
-import type { Figure } from "../../src/renderer/model/types";
-
-const figure: Figure = {
-  canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-  grid: { rows: 1, cols: 1, gutterPx: 4, gutterColor: "#000000" },
-  panels: [{ row: 0, col: 0, kind: "placeholder", label: "A" }],
-  annotations: [],
-  globalStyle: DEFAULT_GLOBAL_STYLE,
-};
+import {
+  DEFAULT_EXPORT_SETTINGS,
+  exportOptions,
+} from "../../src/renderer/export/export-options";
 
 function renderMenu(
+  scale = 1,
   overrides: Partial<React.ComponentProps<typeof ExportMenu>> = {},
 ) {
+  const settings = DEFAULT_EXPORT_SETTINGS;
+  const canvas = { widthPx: 800, heightPx: 600 };
   render(
     <ExportMenu
-      figure={figure}
-      exportScale={1}
+      options={exportOptions(canvas, [], scale, settings)}
       status={{ kind: "idle" }}
-      jpegQuality={0.92}
-      onJpegQualityChange={vi.fn()}
-      runPng={vi.fn()}
-      runJpeg={vi.fn()}
-      runTiff={vi.fn()}
-      runPdf={vi.fn()}
+      settings={settings}
+      onSettingsChange={vi.fn()}
+      onExport={vi.fn()}
+      onCancel={vi.fn()}
       {...overrides}
     />,
   );
@@ -44,16 +38,16 @@ describe("ExportMenu", () => {
   });
 
   it("shows the computed PNG output dimensions at the current export scale", () => {
-    renderMenu({ exportScale: 4 });
+    renderMenu(4);
     fireEvent.click(screen.getByTestId("export-menu-toggle"));
     // 800×600 at scale 4 = 3200 × 2400 px.
     expect(screen.getByTestId("export-png-btn").textContent).toContain(
-      "3200 × 2400 px",
+      "3,200 × 2,400 px",
     );
   });
 
   it("labels TIFF with its dpi and PDF with a physical size in cm", () => {
-    renderMenu({ exportScale: 1 });
+    renderMenu();
     fireEvent.click(screen.getByTestId("export-menu-toggle"));
     expect(screen.getByTestId("export-tiff-btn").textContent).toMatch(/dpi/);
     expect(screen.getByTestId("export-pdf-btn").textContent).toMatch(/cm/);
@@ -67,11 +61,44 @@ describe("ExportMenu", () => {
     expect(png).not.toContain("transparent OK");
   });
 
-  it("calls runPng when the PNG item is clicked", () => {
-    const runPng = vi.fn();
-    renderMenu({ runPng });
+  it("exports the format of the clicked item", () => {
+    const onExport = vi.fn();
+    renderMenu(1, { onExport });
     fireEvent.click(screen.getByTestId("export-menu-toggle"));
-    fireEvent.click(screen.getByTestId("export-png-btn"));
-    expect(runPng).toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("export-pdf-btn"));
+    expect(onExport).toHaveBeenCalledWith("pdf");
+  });
+
+  it("shows the size a large figure is scaled down to (B7)", () => {
+    renderMenu(100 / 3);
+    fireEvent.click(screen.getByTestId("export-menu-toggle"));
+    expect(screen.getByTestId("export-png-btn").textContent).toContain(
+      "18,903 × 14,177 px",
+    );
+    // 18,903 / 160 × 2.54
+    expect(screen.getByTestId("export-pdf-btn").textContent).toContain(
+      "300.1 × 225.1 cm",
+    );
+  });
+
+  it("shows how far an export is, with a Cancel button (B14)", () => {
+    const onCancel = vi.fn();
+    const status = { kind: "exporting", format: "TIFF", share: 0.459 } as const;
+    renderMenu(1, { status, onCancel });
+    const toggle = screen.getByTestId<HTMLButtonElement>("export-menu-toggle");
+    expect(toggle.textContent).toBe("Exporting TIFF… 45%");
+    expect(toggle.disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("export-cancel"));
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  it("offers no Cancel while the save dialog is open", () => {
+    renderMenu(1, {
+      status: { kind: "exporting", format: "PNG", share: null },
+    });
+    expect(screen.getByTestId("export-menu-toggle").textContent).toBe(
+      "Exporting PNG…",
+    );
+    expect(screen.queryByTestId("export-cancel")).toBeNull();
   });
 });

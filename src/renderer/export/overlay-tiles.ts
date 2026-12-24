@@ -11,18 +11,21 @@ const TILE_HEIGHT = 2048;
 /**
  * Draws what an export has on top of its pictures and hands it over piece by
  * piece, because a canvas of the whole figure takes gigabytes and comes out
- * blank above 268 million pixels. `send` resolves false to stop.
+ * blank above 268 million pixels. `send` resolves false to stop. It is not
+ * called for blank tiles, so `isCanceled` is asked before every tile.
  */
 export async function sendOverlay(
   figure: Figure,
   pool: Map<string, ImagePoolItem>,
   size: ExportSize,
   send: (overlay: ExportOverlay) => Promise<boolean>,
+  isCanceled: () => boolean = () => false,
 ): Promise<void> {
   const canvas = new OffscreenCanvas(TILE_WIDTH, TILE_HEIGHT);
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (ctx === null) throw new Error("the annotations can't be drawn");
   for (const tile of tilesOf(size)) {
+    if (isCanceled()) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, TILE_WIDTH, TILE_HEIGHT);
     ctx.setTransform(size.scale, 0, 0, size.scale, -tile.x, -tile.y);

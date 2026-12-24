@@ -15,12 +15,14 @@ import { initialFigureState } from "../../src/renderer/model/figure-state";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { toMosaicFile } from "../../src/renderer/model/serialize";
 import type {
+  ExportRequest,
   LoadProjectResult,
   MissingImageDto,
   MosaicApi,
   OpenedImageDto,
   OpenImagesResult,
   ResolvedImageDto,
+  StartExportResult,
   WorkingCopyResult,
 } from "../../src/preload/api";
 
@@ -46,6 +48,7 @@ let drawn: { canvas: HTMLCanvasElement; what: unknown }[];
 let frames: FrameRequestCallback[];
 let openImages: () => Promise<OpenImagesResult>;
 let project: LoadProjectResult;
+let startExport: ReturnType<typeof vi.fn<MosaicApi["startExport"]>>;
 let menuListener: ((ev: string) => void) | undefined;
 
 // Draws nothing, but like a real context it refuses a closed bitmap.
@@ -68,6 +71,7 @@ beforeEach(() => {
   requests = [];
   drawn = [];
   frames = [];
+  startExport = vi.fn<MosaicApi["startExport"]>();
   const api: Partial<MosaicApi> = {
     onMenuEvent: (cb) => {
       menuListener = cb as (ev: string) => void;
@@ -79,6 +83,8 @@ beforeEach(() => {
     confirmDiscard: () => Promise.resolve("discard"),
     openImages: () => openImages(),
     loadProject: () => Promise.resolve(project),
+    startExport: (request) => startExport(request),
+    onExportProgress: () => () => {},
     loadWorkingCopy: (filePath, mime) =>
       new Promise((answer) => requests.push({ filePath, mime, answer })),
   };
@@ -586,4 +592,90 @@ describe("Frame mode without a picture", () => {
       expect(now()).toEqual(["editing", true]);
     },
   );
+});
+
+async function exportPng(): Promise<void> {
+  act(() => menuListener?.("menu:export-png"));
+  await settled();
+}
+
+it("exports the same at every zoom (B-keep8)", async () => {
+  startExport.mockResolvedValue({ ok: false, reason: "canceled" });
+  drawApp();
+  await addToPanel("cells.png");
+  await answer(0);
+  await exportPng();
+  const percent = () =>
+    screen.getByTestId<HTMLInputElement>("zoom-pct-input").value;
+  const before = percent();
+  act(() => menuListener?.("menu:zoom-in"));
+  expect(percent()).not.toBe(before);
+  await exportPng();
+  const [[first], [second]] = startExport.mock.calls as [
+    [ExportRequest],
+    [ExportRequest],
+  ];
+  expect(second).toEqual(first);
+});
+
+describe("an export that main stops for its originals", () => {
+  const imageId = () => startExport.mock.calls[0]![0].originals[0]!.imageId;
+
+  function willFind(
+    find: (
+      id: string,
+    ) => Omit<
+      Extract<StartExportResult, { reason: "originals" }>,
+      "ok" | "reason"
+    >,
+  ): void {
+    startExport.mockImplementation(({ originals }) =>
+      Promise.resolve({
+        ok: false,
+        reason: "originals",
+        ...find(originals[0]!.imageId),
+      }),
+    );
+  }
+
+  it("opens the relink window for a missing file (B12)", async () => {
+    willFind((id) => ({ missing: [id], changed: [] }));
+    drawApp();
+    await addToPanel("cells.png");
+    await answer(0);
+    await exportPng();
+    expect(
+      within(screen.getByTestId("relink-modal")).getByTestId(
+        `relink-locate-${imageId()}`,
+      ),
+    ).toBeDefined();
+  });
+
+  it("loads a changed file again and takes over its size (B13)", async () => {
+    const now = { width: 300, height: 120, bitDepth: 8, pages: 1 } as const;
+    willFind((id) => ({
+      missing: [],
+      changed: [{ imageId: id, header: now }],
+    }));
+    drawApp();
+    await addToPanel("cells.png");
+    await answer(0);
+    await exportPng();
+    expect(requests.map((r) => r.filePath)).toEqual([
+      "/pics/cells.png",
+      "/pics/cells.png",
+    ]);
+
+    // Until the new picture is there, nobody has seen it.
+    await exportPng();
+    expect(startExport).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("cells.png is still loading.")).toBeDefined();
+
+    await answer(1);
+    await exportPng();
+    expect(startExport.mock.calls[1]![0].originals[0]).toMatchObject({
+      width: 300,
+      height: 120,
+    });
+  });
 });
