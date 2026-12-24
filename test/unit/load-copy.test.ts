@@ -61,7 +61,11 @@ describe("loadCopy", () => {
 
     const result = await loadCopy("/x/a.tif", "image/tiff");
 
-    expect(result).toEqual({ ok: true, bitmap });
+    expect(result).toEqual({
+      ok: true,
+      bitmap,
+      stamp: { bytes: 1, mtimeMs: 1 },
+    });
     expect(load).toHaveBeenCalledWith("/x/a.tif", "image/tiff");
     const source = makeBitmap.mock.calls[0]![0];
     expect([source.width, source.height]).toEqual([1, 2]);

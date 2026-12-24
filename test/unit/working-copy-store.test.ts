@@ -52,7 +52,8 @@ function setup() {
     paths: () => requests.map((r) => r.filePath),
     succeed: async (index: number) => {
       const made = fakeBitmap();
-      request(index).resolve({ ok: true, bitmap: made.bitmap });
+      const stamp = { bytes: index, mtimeMs: 1 };
+      request(index).resolve({ ok: true, bitmap: made.bitmap, stamp });
       await settled();
       return made;
     },
@@ -229,6 +230,24 @@ describe("working-copy store: reload", () => {
     const fresh = await succeed(1);
     expect(store.getSnapshot().bitmaps.get("a")).toBe(fresh.bitmap);
     expect(old.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("has the stamp of a picture's file, but none while it loads again", async () => {
+    const { store, succeed, fail } = setup();
+    store.sync([img("a")]);
+    expect(store.getSnapshot().stamps.size).toBe(0);
+    await succeed(0);
+    expect(store.getSnapshot().stamps.get("a")).toEqual({
+      bytes: 0,
+      mtimeMs: 1,
+    });
+    store.reload(["a"]);
+    expect(store.getSnapshot().stamps.size).toBe(0);
+    await succeed(1);
+    expect(store.getSnapshot().stamps.get("a")?.bytes).toBe(1);
+    store.reload(["a"]);
+    await fail(2, "unreadable");
+    expect(store.getSnapshot().stamps.size).toBe(0);
   });
 
   it("takes the old picture away when the reload fails", async () => {

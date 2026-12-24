@@ -1,3 +1,4 @@
+import type { FileStamp } from "../../preload/api";
 import type { ImageMime, ImagePoolItem } from "../model/pool";
 
 export type ImageLoadStatus = "loading" | "unreadable" | "missing";
@@ -9,13 +10,18 @@ export interface LoadProgress {
 }
 
 export type LoadedCopy =
-  | { ok: true; bitmap: ImageBitmap }
+  | { ok: true; bitmap: ImageBitmap; stamp: FileStamp }
   | { ok: false; reason: "missing" | "unreadable" };
 
 /** An image is in `bitmaps` or in `status`, never in both. */
 export interface WorkingCopySnapshot {
   bitmaps: Map<string, ImageBitmap>;
   status: ReadonlyMap<string, ImageLoadStatus>;
+  /**
+   * The file each picture was read from. An image that loads again has a
+   * picture and no stamp, because the picture may be out of date.
+   */
+  stamps: ReadonlyMap<string, FileStamp>;
   progress: LoadProgress | null;
 }
 
@@ -36,6 +42,7 @@ interface Entry {
   /** Stays true while its load runs, until a result arrives. */
   waiting: boolean;
   bitmap: ImageBitmap | null;
+  stamp: FileStamp | null;
   failure: "missing" | "unreadable" | null;
 }
 
@@ -56,6 +63,7 @@ export function createWorkingCopyStore(
   let snapshot: WorkingCopySnapshot = {
     bitmaps: new Map(),
     status: new Map(),
+    stamps: new Map(),
     progress: null,
   };
   const listeners = new Set<() => void>();
@@ -109,8 +117,12 @@ export function createWorkingCopyStore(
     if (served !== undefined) {
       retireBitmap(served);
       served.waiting = false;
-      if (copy.ok) served.bitmap = copy.bitmap;
-      else served.failure = copy.reason;
+      if (copy.ok) {
+        served.bitmap = copy.bitmap;
+        served.stamp = copy.stamp;
+      } else {
+        served.failure = copy.reason;
+      }
     } else if (copy.ok) {
       copy.bitmap.close();
     }
@@ -122,6 +134,7 @@ export function createWorkingCopyStore(
   function buildSnapshot(): WorkingCopySnapshot {
     const bitmaps = new Map<string, ImageBitmap>();
     const status = new Map<string, ImageLoadStatus>();
+    const stamps = new Map<string, FileStamp>();
     let anyWaiting = false;
     let toStart = 0;
     for (const [id, entry] of entries) {
@@ -129,6 +142,7 @@ export function createWorkingCopyStore(
         anyWaiting = true;
         if (!isServed(id, entry)) toStart += 1;
       }
+      if (entry.stamp !== null) stamps.set(id, entry.stamp);
       if (entry.bitmap !== null) bitmaps.set(id, entry.bitmap);
       else if (entry.waiting) status.set(id, "loading");
       else if (entry.failure !== null) status.set(id, entry.failure);
@@ -136,6 +150,7 @@ export function createWorkingCopyStore(
     return {
       bitmaps,
       status,
+      stamps,
       progress: anyWaiting
         ? { current: startedSinceIdle, total: startedSinceIdle + toStart }
         : null,
@@ -169,6 +184,7 @@ export function createWorkingCopyStore(
           mime: item.mime,
           waiting: true,
           bitmap: null,
+          stamp: null,
           failure: null,
         });
       }
@@ -189,6 +205,7 @@ export function createWorkingCopyStore(
         if (entry === undefined) continue;
         if (!entry.waiting) {
           entry.waiting = true;
+          entry.stamp = null;
           entry.failure = null;
         } else if (running !== null && isServed(id, entry)) {
           running.outdated = true;
