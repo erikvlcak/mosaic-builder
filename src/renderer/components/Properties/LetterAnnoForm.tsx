@@ -26,7 +26,9 @@ import { TextField } from "./inputs/TextField";
 import { ColorInputs } from "./inputs/ColorField";
 import { FONT_OPTIONS } from "./inputs/font-options";
 
-type StyleField = "color" | "bgColor" | "font" | "sizePt" | "bold" | "italic";
+type LetterOverrideStyle = NonNullable<LetterOverride["style"]>;
+type StyleField = keyof LetterOverrideStyle;
+type StylePatch = { [K in StyleField]?: LetterOverrideStyle[K] | undefined };
 
 interface Props {
   panelId: string;
@@ -55,23 +57,19 @@ export function LetterAnnoForm({
   const overrideText = override?.text;
 
   /**
-   * Build a fresh override that updates one style field, then dispatch.
-   * Passing `undefined` removes that key (i.e. switches that field back to
-   * "use global"). The reducer's `normalizeOverride` collapses an empty
-   * override to a delete, so a fully-cleared form drops the entry.
+   * Build a fresh override that updates the given style fields, then dispatch.
+   * `undefined` removes a key (i.e. switches that field back to "use global").
+   * Fields that change together must come in one call: each call starts from
+   * the rendered override, so a second one would undo the first. The reducer's
+   * `normalizeOverride` collapses an empty override to a delete, so a
+   * fully-cleared form drops the entry.
    */
-  function patchStyle<K extends StyleField>(
-    key: K,
-    value: NonNullable<LetterOverride["style"]>[K] | undefined,
-    immediate = false,
-  ): void {
-    const prevStyle = overrideStyle ?? {};
-    const nextStyle: NonNullable<LetterOverride["style"]> = { ...prevStyle };
-    if (value === undefined) {
-      delete nextStyle[key];
-    } else {
-      nextStyle[key] = value;
-    }
+  function patchStyle(patch: StylePatch, immediate = false): void {
+    const nextStyle = Object.fromEntries(
+      Object.entries({ ...overrideStyle, ...patch }).filter(
+        ([, value]) => value !== undefined,
+      ),
+    ) as LetterOverrideStyle;
     const next: LetterOverride = {};
     if (overrideText !== undefined) next.text = overrideText;
     if (Object.keys(nextStyle).length > 0) next.style = nextStyle;
@@ -93,25 +91,18 @@ export function LetterAnnoForm({
     commit.flush();
   }
 
-  function setOverrideEnabled<K extends StyleField>(
-    key: K,
-    enabled: boolean,
-  ): void {
+  function setOverrideEnabled(key: StyleField, enabled: boolean): void {
     if (!enabled) {
-      patchStyle(key, undefined, true);
+      patchStyle({ [key]: undefined }, true);
       return;
     }
     // Seed the override with the current global value so the visible field
     // doesn't jump on toggle (e.g. enabling color override starts from the
     // current global color, not from an arbitrary default).
     if (key === "bgColor") {
-      patchStyle("bgColor", globalLetters.bgColor ?? "#FFFFFF00", true);
+      patchStyle({ bgColor: globalLetters.bgColor ?? "#FFFFFF00" }, true);
     } else {
-      patchStyle(
-        key,
-        globalLetters[key] as NonNullable<LetterOverride["style"]>[K],
-        true,
-      );
+      patchStyle({ [key]: globalLetters[key] }, true);
     }
   }
 
@@ -149,7 +140,7 @@ export function LetterAnnoForm({
           aria-label="Font"
           className="input"
           value={effFont}
-          onChange={(e) => patchStyle("font", e.currentTarget.value, true)}
+          onChange={(e) => patchStyle({ font: e.currentTarget.value }, true)}
           style={{ width: "100%" }}
         >
           {FONT_OPTIONS.map((f) => (
@@ -178,7 +169,7 @@ export function LetterAnnoForm({
             const n = Number(raw);
             if (!Number.isFinite(n)) return;
             const clamped = Math.max(4, Math.min(144, n));
-            patchStyle("sizePt", clamped);
+            patchStyle({ sizePt: clamped });
           }}
           onBlur={commit.flush}
           style={{ width: "100%" }}
@@ -189,16 +180,11 @@ export function LetterAnnoForm({
         label="Style"
         overridden={boldOverridden || italicOverridden}
         onToggle={(on) => {
-          if (!on) {
-            // Toggle off both bold + italic overrides at once. Doing this in
-            // two patchStyle calls would emit two history entries; we tolerate
-            // that since the form is already debounced via commit.markDirty.
-            patchStyle("bold", undefined);
-            patchStyle("italic", undefined, true);
-          } else {
-            patchStyle("bold", globalLetters.bold);
-            patchStyle("italic", globalLetters.italic, true);
-          }
+          const { bold, italic } = globalLetters;
+          patchStyle(
+            on ? { bold, italic } : { bold: undefined, italic: undefined },
+            true,
+          );
         }}
       >
         <div className="seg" role="group" aria-label="Letter style">
@@ -208,7 +194,7 @@ export function LetterAnnoForm({
             aria-label="Bold"
             aria-pressed={effBold}
             title="Bold"
-            onClick={() => patchStyle("bold", !effBold, true)}
+            onClick={() => patchStyle({ bold: !effBold }, true)}
             style={{ fontWeight: 700, minWidth: 32 }}
           >
             B
@@ -219,7 +205,7 @@ export function LetterAnnoForm({
             aria-label="Italic"
             aria-pressed={effItalic}
             title="Italic"
-            onClick={() => patchStyle("italic", !effItalic, true)}
+            onClick={() => patchStyle({ italic: !effItalic }, true)}
             style={{ fontStyle: "italic", minWidth: 32 }}
           >
             I
@@ -235,7 +221,7 @@ export function LetterAnnoForm({
         <ColorInputs
           label="Color"
           value={effColor}
-          onChange={(c) => patchStyle("color", c)}
+          onChange={(c) => patchStyle({ color: c })}
           onBlur={commit.flush}
         />
       </OverrideRow>
@@ -249,7 +235,7 @@ export function LetterAnnoForm({
           label="Background"
           value={effBg}
           allowAlpha
-          onChange={(c) => patchStyle("bgColor", c)}
+          onChange={(c) => patchStyle({ bgColor: c })}
           onBlur={commit.flush}
         />
       </OverrideRow>

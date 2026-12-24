@@ -206,4 +206,40 @@ describe("LetterAnnoForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Bold" }));
     expect(lastCall(dispatch)?.override).toEqual({ style: { bold: false } });
   });
+
+  it.each([{ bold: false }, { italic: true }, { bold: false, italic: true }])(
+    "ticking Style's 'Use global' drops %o and keeps the other fields",
+    (style) => {
+      const dispatch = vi.fn();
+      render(
+        <LetterAnnoForm
+          panelId="p1"
+          override={{ style: { ...style, sizePt: 18 } }}
+          derivedText="B"
+          globalLetters={DEFAULT_GLOBAL_STYLE.letters}
+          dispatch={dispatch}
+          commit={COMMIT}
+        />,
+      );
+      fireEvent.click(screen.getByLabelText("Use global style"));
+      expect(lastCall(dispatch)?.override).toEqual({ style: { sizePt: 18 } });
+    },
+  );
+
+  it("unticking Style's 'Use global' seeds both Bold and Italic", () => {
+    const dispatch = vi.fn();
+    render(
+      <LetterAnnoForm
+        panelId="p1"
+        override={undefined}
+        derivedText="B"
+        globalLetters={DEFAULT_GLOBAL_STYLE.letters}
+        dispatch={dispatch}
+        commit={COMMIT}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText("Use global style"));
+    const { bold, italic } = DEFAULT_GLOBAL_STYLE.letters;
+    expect(lastCall(dispatch)?.override).toEqual({ style: { bold, italic } });
+  });
 });
