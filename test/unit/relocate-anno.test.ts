@@ -22,7 +22,6 @@ import {
   addAnnotation,
 } from "../../src/renderer/model/figure-actions";
 import { findPanelAt } from "../../src/renderer/model/panels";
-import { relocateImageBoundAnnotations } from "../../src/renderer/model/relocate-anno";
 
 const IMG_A: ImagePoolItem = {
   id: "a",
@@ -62,12 +61,12 @@ function setupTwoImagesPlaced(): ReturnType<typeof initialFigureState> {
   return s;
 }
 
-describe("relocateImageBoundAnnotations", () => {
+describe("figureReducer with annotations that are bound to nothing", () => {
   beforeEach(() => {
     __resetPanelIdsForTests();
   });
 
-  it("returns the same array reference when no annotation is bound to the image", () => {
+  it("keeps the same annotations array when an image is turned", () => {
     const s = setupTwoImagesPlaced();
     const text: TextAnnotation = {
       id: "t1",
@@ -83,11 +82,11 @@ describe("relocateImageBoundAnnotations", () => {
       color: "#000",
     };
     const next = figureReducer(s, addAnnotation(text));
-    const result = relocateImageBoundAnnotations(next, "a");
-    expect(result).toBe(next.annotations);
+    const turned = figureReducer(next, rotatePanel90(panelIdAt(s, 0, 0)));
+    expect(turned.annotations).toBe(next.annotations);
   });
 
-  it("drops image-bound annos when the image is no longer placed anywhere", () => {
+  it("drops only image-bound ones when the image is no longer placed anywhere", () => {
     let s = setupTwoImagesPlaced();
     const text: TextAnnotation = {
       id: "t1",
@@ -125,8 +124,9 @@ describe("figureReducer image-bound annotation behavior", () => {
       kind: "symbol",
       z: 1,
       symbolId: "arrow-filled-right",
-      x: 0,
-      y: 0,
+      // The middle of panel "a", as the anchor says.
+      x: 203,
+      y: 153,
       sizePx: 60,
       rotationDeg: 0,
       color: "#FF0000",
@@ -152,9 +152,8 @@ describe("figureReducer image-bound annotation behavior", () => {
     expect(after.anchor).toEqual({ imgU: 0.5, imgV: 0.5 });
     // Image-bound metadata stays.
     expect(after.imageId).toBe("a");
-    // Coords were re-projected: the new x/y differ from the (0,0) we stored,
-    // since they're now derived from the new panel's rect.
-    expect(after.x).not.toBe(before.x);
+    // Coords were re-projected: the middle of the other panel.
+    expect([after.x, after.y]).toEqual([597, 447]);
   });
 
   it("REPLACE_INTO_PANEL: a symbol on the panel does NOT stay there if a third image takes that panel — it follows its bound image (now unplaced) and is therefore dropped", () => {
@@ -207,8 +206,9 @@ describe("figureReducer image-bound annotation behavior", () => {
       kind: "symbol",
       z: 1,
       symbolId: "arrow-filled-right",
-      x: 0,
-      y: 0,
+      // The middle of panel "a", as the anchor says.
+      x: 203,
+      y: 153,
       sizePx: 60,
       rotationDeg: 0,
       color: "#FF0000",

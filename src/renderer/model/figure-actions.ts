@@ -22,7 +22,7 @@ import {
 } from "./merge";
 import type { Annotation, AnnotationKind } from "./annotations";
 import type { Corner as AnnoCorner, GlobalAnnoStyle } from "./global-style";
-import { relocateImageBoundAnnotations } from "./relocate-anno";
+import { followImages } from "./relocate-anno";
 import {
   hasEqualTracks,
   setTrackWeight,
@@ -418,6 +418,14 @@ function withAnnotation(s: FigureState, ann: Annotation): FigureState {
 }
 
 export function figureReducer(s: FigureState, a: FigureAction): FigureState {
+  const next = reduce(s, a);
+  // A project opens as it was saved.
+  return next === s || a.type === "RESET_TO_STATE"
+    ? next
+    : followImages(s, next);
+}
+
+function reduce(s: FigureState, a: FigureAction): FigureState {
   switch (a.type) {
     case "ADD_TO_POOL": {
       if (s.pool.some((p) => p.id === a.item.id)) return s;
@@ -489,23 +497,7 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
         if (p.id === pb.id) return withImage(p, pa.imageId, pa.transform);
         return p;
       });
-      // Relocate annotations bound to either swapped image, against the
-      // post-swap state. Order matters only for chaining-readability; the
-      // two relocator calls touch disjoint annotation subsets.
-      let postSwap: FigureState = { ...s, panels: next };
-      if (pa.imageId !== undefined) {
-        postSwap = {
-          ...postSwap,
-          annotations: relocateImageBoundAnnotations(postSwap, pa.imageId),
-        };
-      }
-      if (pb.imageId !== undefined) {
-        postSwap = {
-          ...postSwap,
-          annotations: relocateImageBoundAnnotations(postSwap, pb.imageId),
-        };
-      }
-      return postSwap;
+      return { ...s, panels: next };
     }
 
     case "REPLACE_INTO_PANEL": {
@@ -520,52 +512,22 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
       );
       if (placedElsewhere) return s;
       // Fresh image, fresh framing — overwrite any prior transform.
-      const ousted = target.imageId;
-      let next: FigureState = {
-        ...s,
-        panels: setPanelImage(s.panels, a.panelId, a.imageId),
-      };
-      // Annotations bound to the displaced image now have no host panel —
-      // relocate (which drops them when no panel holds the image).
-      if (ousted !== undefined) {
-        next = {
-          ...next,
-          annotations: relocateImageBoundAnnotations(next, ousted),
-        };
-      }
-      // Annotations bound to the new image (if previously orphaned and
-      // somehow lingering — defensive) re-attach to this panel.
-      next = {
-        ...next,
-        annotations: relocateImageBoundAnnotations(next, a.imageId),
-      };
-      return next;
+      return { ...s, panels: setPanelImage(s.panels, a.panelId, a.imageId) };
     }
 
     case "UNPLACE_PANEL": {
       const target = findPanelById(s.panels, a.panelId);
       if (target === undefined) return s;
       if (target.imageId === undefined) return s;
-      const ousted = target.imageId;
       const panels = s.panels.map((p) =>
         p.id === a.panelId ? omitImage(p) : p,
       );
       // Drop scale bars anchored to the now-empty panel — same logic as
       // REMOVE_FROM_POOL applies to a single panel.
-      const annotationsAfterScalebarDrop = s.annotations.filter(
+      const annotations = s.annotations.filter(
         (an) => !(an.kind === "scalebar" && an.panelId === a.panelId),
       );
-      // Then relocate (drop) image-bound annos for the ousted image —
-      // since it's no longer placed anywhere, the relocator drops them.
-      const next: FigureState = {
-        ...s,
-        panels,
-        annotations: annotationsAfterScalebarDrop,
-      };
-      return {
-        ...next,
-        annotations: relocateImageBoundAnnotations(next, ousted),
-      };
+      return { ...s, panels, annotations };
     }
 
     case "REMOVE_FROM_POOL": {
@@ -578,18 +540,13 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
       const panels = s.panels.map((p) =>
         p.imageId === a.imageId ? omitImage(p) : p,
       );
-      const annotationsAfterScalebarDrop =
+      const annotations =
         affectedPanelIds.size === 0
           ? s.annotations
           : s.annotations.filter(
               (an) =>
                 !(an.kind === "scalebar" && affectedPanelIds.has(an.panelId)),
             );
-      // Drop every image-bound anno for the removed image. We can't call
-      // the relocator here (it reads pool[imageId]), so filter directly.
-      const annotations = annotationsAfterScalebarDrop.filter(
-        (an) => an.imageId !== a.imageId,
-      );
       return {
         ...s,
         pool: s.pool.filter((p) => p.id !== a.imageId),
@@ -743,14 +700,7 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
           },
         };
       });
-      if (!r.changed) return s;
-      const next: FigureState = { ...s, panels: r.panels };
-      const imgId = target.imageId;
-      if (imgId === undefined) return next;
-      return {
-        ...next,
-        annotations: relocateImageBoundAnnotations(next, imgId),
-      };
+      return r.changed ? { ...s, panels: r.panels } : s;
     }
 
     case "FLIP_PANEL_H": {
@@ -761,14 +711,7 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
           ? p
           : { ...p, transform: { ...p.transform, flipH: !p.transform.flipH } },
       );
-      if (!r.changed) return s;
-      const next: FigureState = { ...s, panels: r.panels };
-      const imgId = target.imageId;
-      if (imgId === undefined) return next;
-      return {
-        ...next,
-        annotations: relocateImageBoundAnnotations(next, imgId),
-      };
+      return r.changed ? { ...s, panels: r.panels } : s;
     }
 
     case "FLIP_PANEL_V": {
@@ -779,14 +722,7 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
           ? p
           : { ...p, transform: { ...p.transform, flipV: !p.transform.flipV } },
       );
-      if (!r.changed) return s;
-      const next: FigureState = { ...s, panels: r.panels };
-      const imgId = target.imageId;
-      if (imgId === undefined) return next;
-      return {
-        ...next,
-        annotations: relocateImageBoundAnnotations(next, imgId),
-      };
+      return r.changed ? { ...s, panels: r.panels } : s;
     }
 
     case "RESET_PANEL_TRANSFORM": {

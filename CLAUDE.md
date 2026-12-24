@@ -109,11 +109,18 @@ Key modules (all under `src/renderer/`):
   `HardCodedPanel` (image | placeholder), synthesises auto letter
   annotations in row-major order, filters dangling annotations.
 
+- **`model/panel-geometry.ts`** — where a panel lies in the figure and where
+  a point of its image is drawn (`computePanelRectMap`, `placedScale`,
+  `sourceToFigure` and its inverse `figureToSource`). In `model/`, because
+  **`model/relocate-anno.ts`** needs it: after every action the reducer moves
+  the annotations of each image that is now drawn differently (`followImages`).
+  No action does that itself.
+
 - **`render/coords.ts`** — `computePanelRects(figure)` is the canonical
   layout math (gutter, remainders absorbed by the right/bottom edge,
-  merged panels span). All transform math lives here too: `rotatedImageDims`,
-  `baseScale`, `clampCoverPan`, `clampZoom`, `snapTransform`,
-  `panForCursorZoom`, `figureToSource` (inverse of the draw pipeline).
+  merged panels span). It passes on `panel-geometry` and has the rest of the
+  transform math: `clampCoverPan`, `clampZoom`, `snapTransform`,
+  `panForCursorZoom`.
 
 - **`render/draw-figure.ts`** — paints background → gutter → each panel
   (with clipped pan/zoom/rotation/flip) → annotations. Targets a
@@ -288,7 +295,7 @@ into `FigureState`.
 
 - **No comments stating WHAT code does.** Existing comments explain WHY
   (invariants, hidden constraints, derivations). Match that bar — see
-  `coords.ts` `figureToSource` for an example of useful prose.
+  `panel-geometry.ts` `figureToSource` for an example of useful prose.
 - **Reducers return `===` same state on no-op.** Many call sites depend
   on this for memoization and effect skipping.
 - **Keep `Set`/`Map`/`Record` discipline immutable.** Helpers like

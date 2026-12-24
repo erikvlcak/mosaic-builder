@@ -28,7 +28,7 @@ export interface BaseAnnotation {
   /**
    * When set, this annotation is bound to the image with this id and
    * follows it to whatever panel currently holds it. The relocator
-   * (`relocateImageBoundAnnotations`) keeps `panelId` and the kind-specific
+   * (`followImages`) keeps `panelId` and the kind-specific
    * geometry (`x/y/w/h`/center) in sync with the bound image's current
    * panel + transform on each move/rotate/flip. If the image is unplaced
    * or removed, image-bound annotations are dropped. Letters never carry
