@@ -1007,6 +1007,17 @@ body {
      both. */
   color: var(--c-on-accent);
 }
+.export-choice {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.export-choice .field-row {
+  align-items: baseline;
+}
+.menu-item .export-meta {
+  white-space: nowrap;
+}
 .export-meta {
   display: block;
   margin-top: 2px;

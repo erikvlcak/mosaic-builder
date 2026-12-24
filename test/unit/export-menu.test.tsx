@@ -1,21 +1,34 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { cleanup, render, screen, fireEvent } from "@testing-library/react";
 import { ExportMenu } from "../../src/renderer/components/Toolbar/ExportMenu";
+import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import {
   DEFAULT_EXPORT_SETTINGS,
   exportOptions,
 } from "../../src/renderer/export/export-options";
 
+const EIGHT_BIT: ImagePoolItem = {
+  id: "a",
+  filename: "a.tif",
+  filePath: "/a.tif",
+  mime: "image/tiff",
+  width: 100,
+  height: 100,
+  bitDepth: 8,
+};
+const SIXTEEN_BIT: ImagePoolItem = { ...EIGHT_BIT, id: "b", bitDepth: 16 };
+
 function renderMenu(
   scale = 1,
   overrides: Partial<React.ComponentProps<typeof ExportMenu>> = {},
+  placed = [EIGHT_BIT, SIXTEEN_BIT],
 ) {
-  const settings = DEFAULT_EXPORT_SETTINGS;
+  const settings = overrides.settings ?? DEFAULT_EXPORT_SETTINGS;
   const canvas = { widthPx: 800, heightPx: 600 };
   render(
     <ExportMenu
-      options={exportOptions(canvas, [], scale, settings)}
+      options={exportOptions(canvas, placed, scale, settings)}
       status={{ kind: "idle" }}
       settings={settings}
       onSettingsChange={vi.fn()}
@@ -25,6 +38,15 @@ function renderMenu(
     />,
   );
 }
+
+/** Opens the menu and one of its formats. */
+function expand(format: "png" | "jpeg" | "tiff") {
+  fireEvent.click(screen.getByTestId("export-menu-toggle"));
+  fireEvent.click(screen.getByTestId(`export-${format}-btn`));
+}
+
+const radio = (name: string | RegExp) =>
+  screen.getByRole<HTMLInputElement>("radio", { name });
 
 describe("ExportMenu", () => {
   it("anchors the dropdown to the right edge of the toggle to avoid right-side viewport clipping", () => {
@@ -53,20 +75,74 @@ describe("ExportMenu", () => {
     expect(screen.getByTestId("export-pdf-btn").textContent).toMatch(/cm/);
   });
 
-  it("replaces 'transparent OK' with 'keeps transparency' on PNG", () => {
+  it("says nothing about transparency on PNG, which has none (B22)", () => {
     renderMenu();
-    fireEvent.click(screen.getByTestId("export-menu-toggle"));
-    const png = screen.getByTestId("export-png-btn").textContent ?? "";
-    expect(png).toContain("keeps transparency");
-    expect(png).not.toContain("transparent OK");
+    expand("png");
+    expect(screen.getByRole("menu").textContent).not.toMatch(/transparen/i);
   });
 
-  it("exports the format of the clicked item", () => {
+  it("exports a PDF at once, and the others from their own section", () => {
     const onExport = vi.fn();
     renderMenu(1, { onExport });
+    for (const format of ["png", "jpeg", "tiff"] as const) {
+      expand(format);
+      expect(onExport).not.toHaveBeenCalledWith(format);
+      fireEvent.click(screen.getByTestId(`export-${format}-confirm`));
+      expect(screen.queryByRole("menu")).toBeNull();
+    }
     fireEvent.click(screen.getByTestId("export-menu-toggle"));
     fireEvent.click(screen.getByTestId("export-pdf-btn"));
-    expect(onExport).toHaveBeenCalledWith("pdf");
+    expect(onExport.mock.calls).toEqual([["png"], ["jpeg"], ["tiff"], ["pdf"]]);
+  });
+
+  it.each(["png", "tiff"] as const)("lets %s have 16 bits", (format) => {
+    const onSettingsChange = vi.fn();
+    renderMenu(1, { onSettingsChange });
+    expand(format);
+    expect(radio("8-bit").checked).toBe(true);
+    fireEvent.click(radio("16-bit"));
+    expect(onSettingsChange).toHaveBeenCalledWith({
+      ...DEFAULT_EXPORT_SETTINGS,
+      depth: 16,
+    });
+  });
+
+  it("disables 16-bit when every placed image is 8-bit (B11)", () => {
+    const settings = { ...DEFAULT_EXPORT_SETTINGS, depth: 16 } as const;
+    renderMenu(1, { settings }, [EIGHT_BIT]);
+    expand("tiff");
+    expect(radio("16-bit").disabled).toBe(true);
+    expect(radio("8-bit").checked).toBe(true);
+  });
+
+  it("offers a TIFF's full resolution with its file size, only when it is larger (B8)", () => {
+    const onSettingsChange = vi.fn();
+    renderMenu(100 / 3, { onSettingsChange });
+    expand("tiff");
+    expect(radio("18,903 × 14,177 px").checked).toBe(true);
+    fireEvent.click(
+      radio(/Full resolution.*26,667 × 20,000 px, about 1\.6 GB/),
+    );
+    expect(onSettingsChange).toHaveBeenCalledWith({
+      ...DEFAULT_EXPORT_SETTINGS,
+      fullTiff: true,
+    });
+    cleanup();
+    renderMenu(4);
+    expand("tiff");
+    expect(screen.queryByRole("radio", { name: /Full resolution/ })).toBeNull();
+  });
+
+  it("disables full resolution over 4 GB and says why (B9)", () => {
+    // 42,200 × 31,650 px × 3 bytes = 4,006,890,000.
+    const settings = { ...DEFAULT_EXPORT_SETTINGS, fullTiff: true };
+    renderMenu(52.75, { settings });
+    expand("tiff");
+    const full = radio(
+      /Full resolution would be 4\.1 GB\. The limit is 4 GB\./,
+    );
+    expect(full.disabled).toBe(true);
+    expect(radio("18,903 × 14,177 px").checked).toBe(true);
   });
 
   it("shows the size a large figure is scaled down to (B7)", () => {
