@@ -205,7 +205,8 @@ All gesture-routing precedence lives in **`interaction/resolve.ts`**
 (pure functions, table-driven tests): `resolveWheel`,
 `resolvePointerDown`, `resolveContextMenu`, `resolveEscape`. What lies at a
 point of the figure is found in `interaction/figure-hit.ts`, for every click
-alike. One DOM owner per global gesture:
+alike. Only a symbol's handles, which stick out of it, are found by their
+element (`data-handle-of`). One DOM owner per global gesture:
 
 - **`interaction/useViewportGestures.ts`** — THE wheel listener and the
   background-pan pointer sequence on the canvas pane. Pans start only on
