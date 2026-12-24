@@ -39,12 +39,12 @@ export function hintFor(
     return `Drag to position · ${zoomChord} to zoom · Arrows nudge · 0 reset · Esc done`;
   }
   if (ctx.selection === "placed-panel") {
-    return "Drag image to another panel to move or swap · Double-click to frame · Delete removes · Shift-click cells to merge";
+    return "Drag image to another panel to move or swap · Double-click to frame · Right-click for actions · Delete removes · Shift-click cells to merge";
   }
   if (ctx.selection === "empty-panel") {
-    return "Drag an image here from the tray · Click the centre to browse · Shift-click cells to merge";
+    return "Drag an image here from the tray · Click the centre to browse · Right-click for actions · Shift-click cells to merge";
   }
-  return `Click a panel to select · Double-click to frame · Scroll to pan · ${zoomChord} to zoom`;
+  return `Click a panel to select · Double-click to frame · Right-click for actions · Scroll to pan · ${zoomChord} to zoom`;
 }
 
 export function HintBar({ context }: { context: HintContext }): JSX.Element {

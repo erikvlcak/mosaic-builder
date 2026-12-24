@@ -49,6 +49,7 @@ import {
   focusedIdOf,
   selectedIdOf,
 } from "./model/panel-interaction";
+import { firstEmptyPanel } from "./model/panels";
 import {
   initialFigureState,
   figureReducer,
@@ -551,9 +552,7 @@ export const DocumentView = memo(function DocumentView({
   // Enter-on-thumbnail; no-op when the figure is full.
   const onPlaceIntoFirstEmpty = useCallback(
     (imageId: string) => {
-      const target = stateRef.current.panels.find(
-        (p) => p.imageId === undefined && p.hidden !== true,
-      );
+      const target = firstEmptyPanel(stateRef.current.panels);
       if (target === undefined) return;
       dispatch(placeIntoPanel(imageId, target.id));
       setSelectedThumbId(null);
@@ -988,6 +987,22 @@ export const DocumentView = memo(function DocumentView({
     setSelectedAnnotationIds(setSelection(copies.map((a) => a.id)));
   };
 
+  // Selecting alone never scrolls (right-click menu, design D18).
+  const onShowInFigure = (imageId: string): void => {
+    const panel = state.panels.find((p) => p.imageId === imageId);
+    if (panel === undefined) return;
+    // The image being framed stays in Frame mode, as when it is clicked.
+    setPanelInteraction((pi) =>
+      pi?.panelId === panel.id ? pi : { mode: "selected", panelId: panel.id },
+    );
+    setSelectedAnnotationIds(emptySelection());
+    selection.clear();
+    // Inside this document: panel ids repeat across tabs.
+    wrapperRef.current
+      ?.querySelector(`[data-panel-id="${panel.id}"]`)
+      ?.scrollIntoView({ block: "center", inline: "center" });
+  };
+
   // Hint bar context — a pure projection of the interaction state.
   const hintContext: HintContext = {
     spaceHeld,
@@ -1396,6 +1411,9 @@ export const DocumentView = memo(function DocumentView({
               selectedThumbId={selectedThumbId}
               onSelectThumb={onSelectThumb}
               onPlaceIntoFirstEmpty={onPlaceIntoFirstEmpty}
+              onImageContextMenu={(imageId, x, y) =>
+                documentMenu.openAt({ kind: "tray-image", imageId }, x, y)
+              }
             />
             <div
               style={{
@@ -1635,6 +1653,9 @@ export const DocumentView = memo(function DocumentView({
                   dispatch(setLettersEnabled(false));
                   setSelectedAnnotationIds(emptySelection());
                 },
+                onPlaceIntoFirstEmpty,
+                onRemoveImage,
+                onShowInFigure,
               }}
               onClose={closeMenu}
               onSettle={settleEdits}

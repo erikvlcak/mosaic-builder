@@ -16,6 +16,7 @@ import {
 } from "./PanelMenus";
 import { PaneMenu } from "./PaneMenu";
 import { ScaleBarMenu } from "./ScaleBarMenu";
+import { TrayMenu } from "./TrayMenu";
 
 /** What the menus read and call. */
 export interface MenuEnv {
@@ -46,6 +47,9 @@ export interface MenuEnv {
   /** Opens a popover of the toolbar's STYLE group. */
   onOpenStyle: (popover: "letters" | "scalebar") => void;
   onHideLetters: () => void;
+  onPlaceIntoFirstEmpty: (imageId: string) => void;
+  onRemoveImage: (imageId: string) => void;
+  onShowInFigure: (imageId: string) => void;
 }
 
 interface Props {
@@ -55,7 +59,6 @@ interface Props {
   onSettle: () => void;
 }
 
-/** The open menu of a document, with the items for its object. */
 export function DocumentMenu({
   menu,
   env,
@@ -77,7 +80,6 @@ export function DocumentMenu({
   );
 }
 
-/** The menu's accessible name and its items. */
 function contentFor(
   { target, fx, fy }: OpenMenu,
   env: MenuEnv,
@@ -154,7 +156,10 @@ function contentFor(
         items: <LetterMenu panelId={target.panelId} env={env} />,
       };
     case "tray-image":
-      return null;
+      return {
+        label: "Tray image",
+        items: <TrayMenu imageId={target.imageId} env={env} />,
+      };
     default: {
       const _exhaustive: never = target;
       return _exhaustive;

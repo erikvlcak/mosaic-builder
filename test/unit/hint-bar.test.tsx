@@ -29,20 +29,20 @@ describe("hintFor — one hint per interaction state (spec Part 3 table)", () =>
     {
       name: "nothing selected",
       ctx: BASE,
-      mac: "Click a panel to select · Double-click to frame · Scroll to pan · ⌘Scroll to zoom",
-      pc: "Click a panel to select · Double-click to frame · Scroll to pan · Ctrl+Scroll to zoom",
+      mac: "Click a panel to select · Double-click to frame · Right-click for actions · Scroll to pan · ⌘Scroll to zoom",
+      pc: "Click a panel to select · Double-click to frame · Right-click for actions · Scroll to pan · Ctrl+Scroll to zoom",
     },
     {
       name: "placed panel selected",
       ctx: { ...BASE, selection: "placed-panel" },
-      mac: "Drag image to another panel to move or swap · Double-click to frame · Delete removes · Shift-click cells to merge",
-      pc: "Drag image to another panel to move or swap · Double-click to frame · Delete removes · Shift-click cells to merge",
+      mac: "Drag image to another panel to move or swap · Double-click to frame · Right-click for actions · Delete removes · Shift-click cells to merge",
+      pc: "Drag image to another panel to move or swap · Double-click to frame · Right-click for actions · Delete removes · Shift-click cells to merge",
     },
     {
       name: "empty panel selected",
       ctx: { ...BASE, selection: "empty-panel" },
-      mac: "Drag an image here from the tray · Click the centre to browse · Shift-click cells to merge",
-      pc: "Drag an image here from the tray · Click the centre to browse · Shift-click cells to merge",
+      mac: "Drag an image here from the tray · Click the centre to browse · Right-click for actions · Shift-click cells to merge",
+      pc: "Drag an image here from the tray · Click the centre to browse · Right-click for actions · Shift-click cells to merge",
     },
     {
       name: "frame mode",

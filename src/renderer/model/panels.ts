@@ -107,6 +107,11 @@ export function findPanelAt(
   return null;
 }
 
+/** Row by row: the reducer keeps the panels in that order. */
+export function firstEmptyPanel(panels: readonly Panel[]): Panel | undefined {
+  return panels.find((p) => p.imageId === undefined && p.hidden !== true);
+}
+
 /**
  * Throws if `panels` does not partition [0,rows) × [0,cols) — i.e. any
  * cell is uncovered or covered by more than one panel.

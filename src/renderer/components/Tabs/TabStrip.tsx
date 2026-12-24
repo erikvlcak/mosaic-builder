@@ -14,6 +14,8 @@ interface Props {
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   onNew: () => void;
+  /** A right-click on a tab, in window coordinates. */
+  onTabContextMenu?: (id: string, x: number, y: number) => void;
 }
 
 /** The document tab strip below the top bar (design D12). */
@@ -23,6 +25,7 @@ export function TabStrip({
   onSelect,
   onClose,
   onNew,
+  onTabContextMenu,
 }: Props): JSX.Element {
   return (
     <div className="tab-strip" role="tablist" aria-label="Open figures">
@@ -33,6 +36,10 @@ export function TabStrip({
             key={t.id}
             className={active ? "tab is-active" : "tab"}
             title={t.path ?? t.title}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              onTabContextMenu?.(t.id, e.clientX, e.clientY);
+            }}
           >
             <button
               type="button"

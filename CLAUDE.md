@@ -191,12 +191,14 @@ Key modules (all under `src/renderer/`):
 
 > **Verbs are fixed; modes change only the subject.** Scroll pans;
 > `⌘`/`Ctrl`+scroll and pinch zoom; drag moves the thing under the
-> cursor; `Space`+drag and middle-drag always pan the viewport; `Esc`
-> unwinds one level.
+> cursor; `Space`+drag and middle-drag always pan the viewport; a
+> right-click opens the menu of the topmost object; `Esc` unwinds one level.
 
 All gesture-routing precedence lives in **`interaction/resolve.ts`**
 (pure functions, table-driven tests): `resolveWheel`,
-`resolvePointerDown`, `resolveEscape`. One DOM owner per global gesture:
+`resolvePointerDown`, `resolveContextMenu`, `resolveEscape`. What lies at a
+point of the figure is found in `interaction/figure-hit.ts`, for every click
+alike. One DOM owner per global gesture:
 
 - **`interaction/useViewportGestures.ts`** — THE wheel listener and the
   background-pan pointer sequence on the canvas pane. Pans start only on
@@ -208,6 +210,9 @@ All gesture-routing precedence lives in **`interaction/resolve.ts`**
   drag/wheel/keys retarget onto the framed image position-independently
   within the pane. 4 px click/drag threshold; wheel/key bursts commit
   after a 250 ms settle → one undo step.
+- **`hooks/useDocumentMenu.ts`** — the canvas pane's `contextmenu` and
+  Shift+F10: selects the object and opens its menu. On a Mac, Ctrl+click is
+  a right-click but arrives as button 0, so ask `isMenuPress`, not `button`.
 - **`interaction/InteractionContext.tsx`** — `useSpaceHeld()`.
   Object-local `pointerdown` handlers early-return when Space is held so
   the hand tool always wins.
@@ -222,6 +227,20 @@ components own no gestures: `FrameChrome` (scrim + chip + zoom readout),
 `⌘0`/`⌘1` are single-bound to the View menu (MENU_EVENTS → canvas zoom;
 no Electron zoom roles, no in-page keydown binding). Placement tools are
 one-shot stamps (auto-return to Select; `Shift`+place keeps them armed).
+
+### Context menus (`components/ContextMenu/`)
+
+A menu is a `ContextMenu` with the parts in `menu-items.tsx`: a `MenuItem`
+runs and closes it, the other controls leave it open. An instant change
+goes through `useMenu().run`, which makes it one undo step. Gray is
+`aria-disabled`, never `disabled`, or the menu loses the focus and its keys.
+
+`DocumentMenu.tsx` maps a `MenuTarget` to its items. A new item goes into that
+target's component, with what it calls in `MenuEnv`; pass the target's ids,
+because the selection can be something else (a tray image, the framed panel).
+A new object needs a `MenuTarget` kind, and the compiler lists the switches
+to extend. Render a menu outside the thing it is about: React events bubble
+through the portal.
 
 ### Background tabs
 

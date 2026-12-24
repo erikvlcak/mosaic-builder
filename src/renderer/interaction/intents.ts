@@ -1,11 +1,12 @@
 /**
- * Gesture intents for the two global input verbs (wheel, pointer-drag).
+ * Intents for the global input verbs: wheel, pointer-drag and right-click.
  *
  * The whole interaction model enforces ONE RULE: verbs are fixed, modes
  * change only the subject. Scroll always pans; ⌘/Ctrl+scroll (and pinch)
  * always zooms; drag moves the thing under the cursor; Space+drag and
- * middle-drag always pan the viewport. Frame mode retargets the same verbs
- * from the viewport onto the framed image — position-independently.
+ * middle-drag always pan the viewport; a right-click opens a menu. Frame mode
+ * retargets the same verbs from the viewport onto the framed image —
+ * position-independently.
  *
  * These unions name every possible outcome. `resolve.ts` is the only place
  * that maps inputs to them; DOM owners switch on the result and never

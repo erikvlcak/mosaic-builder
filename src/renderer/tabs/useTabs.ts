@@ -57,11 +57,14 @@ export interface Tabs {
   register: (id: string, handle: DocumentHandle | null) => void;
   reportMeta: (id: string, meta: DocumentMeta) => void;
   activeHandle: () => DocumentHandle | undefined;
+  handleOf: (id: string) => DocumentHandle | undefined;
   newTab: () => void;
   select: (id: string) => void;
   cycle: (dir: 1 | -1) => void;
   /** Resolves false when the user cancelled or the save failed. */
   closeTab: (id: string) => Promise<boolean>;
+  /** Leaves only this tab, unless a prompt is cancelled or a save fails. */
+  closeOthers: (id: string) => Promise<void>;
   open: () => Promise<void>;
   /** The window-close sequence: ask about each unsaved tab in turn. */
   closeWindow: () => Promise<void>;
@@ -161,6 +164,8 @@ export function useTabs({
     [],
   );
 
+  const handleOf = useCallback((id: string) => handles.current.get(id), []);
+
   const addTab = useCallback(
     (initialLoad: LoadedProject | null): void => {
       const id = newId();
@@ -246,6 +251,20 @@ export function useTabs({
     [resolveUnsaved, newId],
   );
 
+  const closeOthers = useCallback(
+    async (id: string): Promise<void> => {
+      // `closeTab` would refuse too, but only after a tab was selected.
+      if (prompting.current) return;
+      for (const other of live.current.infos) {
+        if (other.id === id) continue;
+        // Show the tab being asked about.
+        if (other.dirty) select(other.id);
+        if (!(await closeTab(other.id))) return;
+      }
+    },
+    [closeTab, select],
+  );
+
   const open = useCallback(async (): Promise<void> => {
     const r = await api.loadProject();
     if (!r.ok) {
@@ -295,10 +314,12 @@ export function useTabs({
     register,
     reportMeta,
     activeHandle,
+    handleOf,
     newTab,
     select,
     cycle,
     closeTab,
+    closeOthers,
     open,
     closeWindow,
   };
