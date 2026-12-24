@@ -12,6 +12,7 @@ import { useDocumentMenu } from "../../src/renderer/hooks/useDocumentMenu";
 import type { MenuTarget } from "../../src/renderer/interaction/intents";
 import type { TextAnnotation } from "../../src/renderer/model/annotations";
 import { deriveFigure } from "../../src/renderer/model/figure-derivations";
+import { serializeDrag } from "../../src/renderer/dnd/drag-payload";
 import {
   initialFigureState,
   type FigureState,
@@ -238,6 +239,23 @@ describe("a right-click on the canvas", () => {
     expect(isArmed()).toBe(false);
     expect(selected()).toEqual(["0-1"]);
     expect(screen.queryByTestId("thumb-badge-img2")).toBeNull();
+  });
+
+  it("browses on the next click after an armed tray image is removed", () => {
+    fireEvent.click(thumb());
+    expect(isArmed()).toBe(true);
+    fireEvent.click(screen.getByTestId("thumb-remove-img2"));
+    fireEvent.click(screen.getByTestId("browse-zone-0-1"));
+    expect(openImages).toHaveBeenCalledTimes(1);
+  });
+
+  it("browses on the next click after an armed tray image is dropped", () => {
+    fireEvent.click(thumb());
+    const from = serializeDrag({ kind: "tray", imageId: "img2" });
+    fireEvent.drop(panel("1-0"), { dataTransfer: { getData: () => from } });
+    expect(screen.queryByTestId("browse-zone-1-0")).toBeNull();
+    fireEvent.click(screen.getByTestId("browse-zone-0-1"));
+    expect(openImages).toHaveBeenCalledTimes(1);
   });
 
   it("keeps several selected labels, and only if it hits one of them", () => {

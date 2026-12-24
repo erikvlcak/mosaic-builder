@@ -252,6 +252,15 @@ export const DocumentView = memo(function DocumentView({
   // Click-to-place: the unplaced tray image armed for placement. Session-only
   // UI state — never promoted into FigureState (mirrors PanelInteraction).
   const [selectedThumbId, setSelectedThumbId] = useState<string | null>(null);
+  // Once it is gone or placed, by whatever way, the next click on an empty
+  // panel would place nothing.
+  if (
+    selectedThumbId !== null &&
+    (!state.pool.some((image) => image.id === selectedThumbId) ||
+      state.panels.some((p) => p.imageId === selectedThumbId))
+  ) {
+    setSelectedThumbId(null);
+  }
   // Session-only; shared by the toolbar menu and the native menu's exports,
   // which use the current stored values.
   const [exportSettings, setExportSettings] = useState<ExportSettings>(
