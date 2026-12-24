@@ -3,11 +3,10 @@ import { useRef } from "react";
 import type { FigureState } from "../../model/figure-state";
 import { cellKey } from "../../model/figure-state";
 import {
-  computeGridLayout,
-  computeCellRect,
   browseZoneRect,
+  computeCellRects,
+  computePanelRectMap,
 } from "../../render/coords";
-import { rectsFromUniform } from "../../model/grid-layout";
 import { cellsWithoutPanel } from "../../model/panels";
 import {
   type PanelInteraction,
@@ -21,6 +20,7 @@ import {
   type DragPayload,
 } from "../../dnd/drag-payload";
 import { previewForDrop } from "../../dnd/preview-for-drop";
+import { gutterStrips, type GutterStrip } from "../../interaction/figure-hit";
 import { useSpaceHeld } from "../../interaction/InteractionContext";
 
 export interface DropEvent {
@@ -106,39 +106,14 @@ function GridCellsImpl({
   const selectedId = selectedIdOf(panelInteraction);
   const editingId = editingIdOf(panelInteraction);
 
-  // Single source of layout truth. `computeGridLayout` matches the
-  // production renderer exactly (including the `outerGutter` toggle from
-  // spec 10) so panel chrome here lines up with what the canvas paints.
-  const layout = computeGridLayout(
+  // Shared layout math, or the chrome drifts off the painted panels.
+  const cellRects = computeCellRects(state, figurePxW, figurePxH);
+  const panelRectMap = computePanelRectMap(
+    state,
+    state.panels,
     figurePxW,
     figurePxH,
-    state.rows,
-    state.cols,
-    state.gutterPx,
-    state.outerGutter,
   );
-  // Spec 11: when layout.kind === "free", panel rects come from the layout's
-  // rect map. When uniform, route through rectsFromUniform so non-equal
-  // track weights are honored. The legacy cell-grid `layout` still drives
-  // selection/hole math (equal weights) — a deliberate v1 simplification;
-  // non-equal-weight uniform produces minor misalignment for hole chrome only.
-  const panelRectMap: Record<
-    string,
-    { x: number; y: number; w: number; h: number }
-  > =
-    state.layout.kind === "free"
-      ? state.layout.rects
-      : rectsFromUniform({
-          widthPx: figurePxW,
-          heightPx: figurePxH,
-          rows: state.rows,
-          cols: state.cols,
-          gutterPx: state.gutterPx,
-          outerGutter: state.outerGutter,
-          colWeights: state.layout.colWeights,
-          rowWeights: state.layout.rowWeights,
-          panels: state.panels,
-        });
   const rects = state.panels.map(
     (p) => panelRectMap[p.id] ?? { x: 0, y: 0, w: 0, h: 0 },
   );
@@ -162,7 +137,7 @@ function GridCellsImpl({
         const col = idx % state.cols;
         const k = cellKey(row, col);
         const sel = selection.has(k);
-        const r = computeCellRect(layout, row, col);
+        const r = cellRects[row]![col]!;
 
         return (
           <div
@@ -191,7 +166,7 @@ function GridCellsImpl({
           panel layer so a same-coord overlap (impossible by invariant, but
           safe defense) leaves the panel's chrome on top. */}
       {holes.map((hole) => {
-        const r = computeCellRect(layout, hole.row, hole.col);
+        const r = cellRects[hole.row]![hole.col]!;
         return (
           <div
             key={`hole-${hole.row}-${hole.col}`}
@@ -219,98 +194,25 @@ function GridCellsImpl({
         );
       })}
 
-      {/* Spec 11: track-resize handles. Only rendered for uniform layouts —
-          free-form mode disables track redistribution since track weights
-          no longer drive rect math. */}
-      {state.layout.kind === "uniform" &&
-        onTrackWeightChange !== undefined &&
-        state.cols > 1 &&
-        Array.from({ length: state.cols - 1 }).map((_, i) => {
-          // The pair spans col i + col i+1. Compute their figure-px geometry
-          // from the layout-aware rect map.
-          const colWeights =
-            state.layout.kind === "uniform" ? state.layout.colWeights : [];
-          const leftCellSample = panelRectMap[firstPanelIdInCol(state, i)];
-          const rightCellSample = panelRectMap[firstPanelIdInCol(state, i + 1)];
-          if (leftCellSample === undefined || rightCellSample === undefined) {
-            return null;
-          }
-          const pairLeftFigPx = leftCellSample.x;
-          const pairWidthFigPx =
-            rightCellSample.x + rightCellSample.w - leftCellSample.x;
-          const pairTotalWeight = colWeights[i]! + colWeights[i + 1]!;
-          // Hairline center: between left cell's right edge and right cell's
-          // left edge.
-          const hairlineCenter =
-            (leftCellSample.x + leftCellSample.w + rightCellSample.x) / 2;
-          // Span the full grid height.
-          const top = computeCellRect(layout, 0, 0).y;
-          const bot = computeCellRect(layout, state.rows - 1, 0);
-          const fullH = bot.y + bot.h - top;
-          return (
-            <TrackHandle
-              key={`track-handle-col-${i}`}
-              testId={`track-handle-col-${i}`}
-              axis="col"
-              hairlineCenter={hairlineCenter}
-              crossSize={fullH}
-              crossStart={top}
-              sx={sx}
-              sy={sy}
-              cssW={cssW}
-              cssH={cssH}
-              figurePxW={figurePxW}
-              figurePxH={figurePxH}
-              pairLeftFigPx={pairLeftFigPx}
-              pairWidthFigPx={pairWidthFigPx}
-              pairTotalWeight={pairTotalWeight}
-              onChange={(weight) => onTrackWeightChange("col", i, weight)}
-              onDone={onTrackWeightDone}
-            />
-          );
-        })}
-      {state.layout.kind === "uniform" &&
-        onTrackWeightChange !== undefined &&
-        state.rows > 1 &&
-        Array.from({ length: state.rows - 1 }).map((_, i) => {
-          const rowWeights =
-            state.layout.kind === "uniform" ? state.layout.rowWeights : [];
-          const topCellSample = panelRectMap[firstPanelIdInRow(state, i)];
-          const botCellSample = panelRectMap[firstPanelIdInRow(state, i + 1)];
-          if (topCellSample === undefined || botCellSample === undefined) {
-            return null;
-          }
-          const pairLeftFigPx = topCellSample.y;
-          const pairWidthFigPx =
-            botCellSample.y + botCellSample.h - topCellSample.y;
-          const pairTotalWeight = rowWeights[i]! + rowWeights[i + 1]!;
-          const hairlineCenter =
-            (topCellSample.y + topCellSample.h + botCellSample.y) / 2;
-          const left = computeCellRect(layout, 0, 0).x;
-          const right = computeCellRect(layout, 0, state.cols - 1);
-          const fullW = right.x + right.w - left;
-          return (
-            <TrackHandle
-              key={`track-handle-row-${i}`}
-              testId={`track-handle-row-${i}`}
-              axis="row"
-              hairlineCenter={hairlineCenter}
-              crossSize={fullW}
-              crossStart={left}
-              sx={sx}
-              sy={sy}
-              cssW={cssW}
-              cssH={cssH}
-              figurePxW={figurePxW}
-              figurePxH={figurePxH}
-              pairLeftFigPx={pairLeftFigPx}
-              pairWidthFigPx={pairWidthFigPx}
-              pairTotalWeight={pairTotalWeight}
-              onChange={(weight) => onTrackWeightChange("row", i, weight)}
-              onDone={onTrackWeightDone}
-            />
-          );
-        })}
+      {/* Spec 11: track-resize handles, one per strip. A strip keeps its place
+          in the list during a drag, so the index is a stable key. */}
+      {onTrackWeightChange !== undefined &&
+        gutterStrips(state, figurePxW, figurePxH).map((strip, i) => (
+          <TrackHandle
+            key={i}
+            strip={strip}
+            sx={sx}
+            sy={sy}
+            cssW={cssW}
+            cssH={cssH}
+            figurePxW={figurePxW}
+            figurePxH={figurePxH}
+            onChange={(weight) =>
+              onTrackWeightChange(strip.axis, strip.index, weight)
+            }
+            onDone={onTrackWeightDone}
+          />
+        ))}
 
       {state.panels.map((panel, i) => {
         const r = rects[i];
@@ -494,6 +396,9 @@ function GridCellsImpl({
                 aria-label={`Add image to panel at row ${panel.row + 1}, column ${panel.col + 1}`}
                 title="Click to browse for an image"
                 onClick={(e) => {
+                  // Shift marks the panel for merging, as beside this button:
+                  // the panel's own onClick does it.
+                  if (e.shiftKey && !spaceHeld) return;
                   // stopPropagation must run before the spaceHeld check —
                   // otherwise a suppressed Space+click still bubbles to the
                   // panel div's onClick and selects the panel underneath.
@@ -532,70 +437,44 @@ function GridCellsImpl({
  */
 export const GridCells = React.memo(GridCellsImpl);
 
-function firstPanelIdInCol(state: FigureState, col: number): string {
-  const p = state.panels.find((q) => q.col === col);
-  return p?.id ?? "";
-}
-
-function firstPanelIdInRow(state: FigureState, row: number): string {
-  const p = state.panels.find((q) => q.row === row);
-  return p?.id ?? "";
-}
-
 interface TrackHandleProps {
-  testId: string;
-  axis: "row" | "col";
-  hairlineCenter: number;
-  crossSize: number;
-  crossStart: number;
+  strip: GutterStrip;
   sx: number;
   sy: number;
   cssW: number;
   cssH: number;
   figurePxW: number;
   figurePxH: number;
-  pairLeftFigPx: number;
-  pairWidthFigPx: number;
-  pairTotalWeight: number;
   onChange: (weight: number) => void;
   onDone: (() => void) | undefined;
 }
 
 function TrackHandle({
-  testId,
-  axis,
-  hairlineCenter,
-  crossSize,
-  crossStart,
+  strip: { axis, index, rect, pairStart, pairSize, pairWeight },
   sx,
   sy,
   cssW,
   cssH,
   figurePxW,
   figurePxH,
-  pairLeftFigPx,
-  pairWidthFigPx,
-  pairTotalWeight,
   onChange,
   onDone,
 }: TrackHandleProps): JSX.Element {
   const ref = useRef<HTMLDivElement | null>(null);
   const spaceHeld = useSpaceHeld();
   const dragRef = useRef<{ pointerId: number } | null>(null);
-  // Hit-strip width in figure-px. Wider than the gutter so the user can grab.
-  const STRIP = 12;
 
   function handleMove(e: React.PointerEvent<HTMLDivElement>): void {
     const wrapper = ref.current?.parentElement?.getBoundingClientRect();
     if (wrapper === undefined) return;
     if (axis === "col") {
       const figX = ((e.clientX - wrapper.left) / cssW) * figurePxW;
-      const fraction = (figX - pairLeftFigPx) / pairWidthFigPx;
-      onChange(fraction * pairTotalWeight);
+      const fraction = (figX - pairStart) / pairSize;
+      onChange(fraction * pairWeight);
     } else {
       const figY = ((e.clientY - wrapper.top) / cssH) * figurePxH;
-      const fraction = (figY - pairLeftFigPx) / pairWidthFigPx;
-      onChange(fraction * pairTotalWeight);
+      const fraction = (figY - pairStart) / pairSize;
+      onChange(fraction * pairWeight);
     }
   }
 
@@ -632,7 +511,7 @@ function TrackHandle({
   return (
     <div
       ref={ref}
-      data-testid={testId}
+      data-testid={`track-handle-${axis}-${index}`}
       data-interactive="true"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -645,12 +524,10 @@ function TrackHandle({
       }
       style={{
         position: "absolute",
-        left:
-          axis === "col" ? (hairlineCenter - STRIP / 2) * sx : crossStart * sx,
-        top:
-          axis === "col" ? crossStart * sy : (hairlineCenter - STRIP / 2) * sy,
-        width: axis === "col" ? STRIP * sx : crossSize * sx,
-        height: axis === "col" ? crossSize * sy : STRIP * sy,
+        left: rect.x * sx,
+        top: rect.y * sy,
+        width: rect.w * sx,
+        height: rect.h * sy,
         cursor: axis === "col" ? "col-resize" : "row-resize",
         pointerEvents: "auto",
         touchAction: "none",

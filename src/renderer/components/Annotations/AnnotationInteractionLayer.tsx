@@ -26,10 +26,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Dispatch } from "react";
-import type { Figure, ResolvedAnnotation } from "../../model/types";
+import type { Figure } from "../../model/types";
 import type {
   Annotation,
-  ImageAnchor,
   TextAnnotation,
   ScaleBarAnnotation,
   SymbolAnnotation,
@@ -40,13 +39,7 @@ import {
   updateAnnotation,
   removeAnnotation,
 } from "../../model/figure-actions";
-import {
-  figureToSource,
-  computeGridLayout,
-  computeCellRect,
-  browseZoneRect,
-  type PanelRect,
-} from "../../render/coords";
+import { browseZoneRect, type PanelRect } from "../../render/coords";
 import { snapDelta, type Guideline, type SnapRect } from "../../render/snap";
 import { DRAG_MIME, parseDrag } from "../../dnd/drag-payload";
 import type { ImagePoolItem } from "../../model/pool";
@@ -61,20 +54,20 @@ import {
   replaceSelection,
   singleSelectedId,
 } from "../../state/anno-selection";
+import {
+  MIN_HIT_PX,
+  anchorFromFigure,
+  annotationRect,
+  imageContextAt,
+  isUserAnno,
+  letterRects,
+  panelAt,
+  type GridHit,
+  type HitFigure,
+  type UserAnno,
+} from "../../interaction/figure-hit";
 import { useSpaceHeld } from "../../interaction/InteractionContext";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
-
-/**
- * User-facing annotation kinds in their RESOLVED shape (as carried by
- * Figure.annotations). Excludes the derived "letter" kind. Scale bars in
- * this shape carry the extra `resolvedPanelId` field — we read `panelId`
- * for hit-rect placement, which exists on both the raw and resolved shapes.
- */
-type UserAnno = Exclude<ResolvedAnnotation, { kind: "letter" }>;
-
-function isUserAnno(a: ResolvedAnnotation): a is UserAnno {
-  return a.kind !== "letter";
-}
 
 interface Props {
   activeTool: Tool;
@@ -153,19 +146,23 @@ interface Props {
    */
   onPanelDoubleClick?: (panelId: string) => void;
   /**
-   * Forward a backdrop click (no movement past CLICK_DRAG_MIN_PX) to a
-   * panel hit-tested via panelRectsById. Mirrors `onPanelDoubleClick`.
-   * The backdrop covers empty panels; without this forward, a click
-   * there would never reach GridCells's per-panel onClick to select it.
+   * What the grid has at a point in figure px. The parent answers from its
+   * `FigureState`, because `figure` has no hidden panels.
+   */
+  gridHitAt?: (fx: number, fy: number) => GridHit | null;
+  /**
+   * Forward a backdrop click (no movement past CLICK_DRAG_MIN_PX) to the
+   * panel `gridHitAt` finds. Mirrors `onPanelDoubleClick`.
+   * The backdrop covers empty and hidden panels; without this forward, a
+   * click there would never reach GridCells's per-panel onClick to select it.
    */
   onPanelClick?: (panelId: string) => void;
+  /** The same click with Shift held, which marks a panel for merging. */
+  onPanelShiftClick?: (panelId: string) => void;
   /**
-   * Forward a backdrop click (no movement past CLICK_DRAG_MIN_PX) that lands
-   * on a grid *hole* (a cell no panel covers, from DELETE_PANEL) to
-   * onHoleClick(row, col) so the panel can be restored. Mirrors
-   * `onPanelClick` — the backdrop is the topmost hit-target, so GridCells's
-   * hole onClick never fires on its own. Uses the same equal-weight
-   * cell-grid math GridCells positions the hole "+" with.
+   * The same click on a grid *hole* (a cell no panel covers, from
+   * DELETE_PANEL), so the panel can be restored: GridCells's hole onClick
+   * never fires on its own either.
    */
   onHoleClick?: (row: number, col: number) => void;
   /**
@@ -271,9 +268,6 @@ const Z_TEXT = 5;
 const Z_SYMBOL = 1;
 const Z_SCALEBAR = 10;
 
-// Minimum hit-rect dimension in CSS px so very small annotations remain selectable.
-const MIN_HIT_PX = 8;
-
 // Minimum symbol side length (figure-px) when resizing via corner handles.
 // Symbols are center-anchored — half-extents any smaller render visually
 // as a single pixel.
@@ -360,179 +354,6 @@ function carveBackdropStrips(
   return out;
 }
 
-/**
- * Returns the panel id whose rect contains (fx, fy), or null. If multiple
- * rects contain the point (impossible by construction, but defensive),
- * returns the first match.
- */
-function panelAt(
-  panelRectsById: Map<string, PanelRect>,
-  fx: number,
-  fy: number,
-): string | null {
-  for (const [id, r] of panelRectsById) {
-    if (fx >= r.x && fx <= r.x + r.w && fy >= r.y && fy <= r.y + r.h) {
-      return id;
-    }
-  }
-  return null;
-}
-
-/**
- * If `(fx, fy)` lands on a grid *hole* — a cell no panel covers — return its
- * (row, col); otherwise null. Uses the same equal-weight cell-grid layout
- * GridCells positions the hole "+" with (see GridCells: hole/selection math
- * deliberately uses `computeCellRect`, not the track-weighted rects), so a
- * click matches the visible affordance. `null` layout on a non-uniform figure
- * only shifts alignment slightly — same v1 caveat as GridCells.
- */
-function holeAt(
-  figure: Figure,
-  figurePxW: number,
-  figurePxH: number,
-  fx: number,
-  fy: number,
-): { row: number; col: number } | null {
-  const { rows, cols, gutterPx } = figure.grid;
-  const covered = new Array<boolean>(rows * cols).fill(false);
-  for (const p of figure.panels) {
-    const rowSpan = p.rowSpan ?? 1;
-    const colSpan = p.colSpan ?? 1;
-    for (let r = p.row; r < p.row + rowSpan; r++) {
-      for (let c = p.col; c < p.col + colSpan; c++) {
-        if (r >= 0 && r < rows && c >= 0 && c < cols) {
-          covered[r * cols + c] = true;
-        }
-      }
-    }
-  }
-  const layout = computeGridLayout(
-    figurePxW,
-    figurePxH,
-    rows,
-    cols,
-    gutterPx,
-    figure.grid.outerGutter ?? true,
-  );
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      if (covered[r * cols + c]) continue;
-      const rect = computeCellRect(layout, r, c);
-      if (
-        fx >= rect.x &&
-        fx <= rect.x + rect.w &&
-        fy >= rect.y &&
-        fy <= rect.y + rect.h
-      ) {
-        return { row: r, col: c };
-      }
-    }
-  }
-  return null;
-}
-
-/**
- * If `(fx, fy)` lands inside an image-bearing panel, return the image's
- * pool entry + the panel rect + the panel's transform — so creation
- * handlers can derive `imgU/imgV` anchors via `figureToSource`. Returns
- * null when the point is in the figure margin, on an empty/hidden panel,
- * or on a panel without an image.
- */
-function imageContextAt(
-  fx: number,
-  fy: number,
-  figure: Figure,
-  panelRectsById: Map<string, PanelRect>,
-  imagesById: Map<string, ImagePoolItem>,
-): {
-  imageId: string;
-  panel: Extract<Figure["panels"][number], { kind: "image" }>;
-  panelRect: PanelRect;
-  image: ImagePoolItem;
-} | null {
-  const panelId = panelAt(panelRectsById, fx, fy);
-  if (panelId === null) return null;
-  const panel = figure.panels.find(
-    (p) => p.panelId === panelId && p.kind === "image",
-  );
-  if (panel === undefined || panel.kind !== "image") return null;
-  const panelRect = panelRectsById.get(panelId);
-  if (panelRect === undefined) return null;
-  const image = imagesById.get(panel.imageId);
-  if (image === undefined) return null;
-  return { imageId: panel.imageId, panel, panelRect, image };
-}
-
-/**
- * Given a figure-px point inside an image-bearing panel, return the
- * normalized image anchor (imgU, imgV in 0..1 source-image space). Null
- * when the point lies outside the source image (e.g. Contain-mode
- * letterbox click).
- */
-function anchorFromFigure(
-  fx: number,
-  fy: number,
-  ctx: NonNullable<ReturnType<typeof imageContextAt>>,
-): ImageAnchor | null {
-  const src = figureToSource(
-    ctx.panelRect,
-    ctx.panel.transform,
-    ctx.image.width,
-    ctx.image.height,
-    fx,
-    fy,
-  );
-  if (src === null) return null;
-  return {
-    imgU: src.sx / ctx.image.width,
-    imgV: src.sy / ctx.image.height,
-  };
-}
-
-/**
- * Conservative bounding-box approximation of an annotation's hit-rect, in
- * figure-px. For text, we estimate width as `text.length * sizePx * 0.6`
- * and height as `sizePx * 1.2`. For symbols, we use a `sizePx`-square
- * centered at `(x, y)`. For scalebar, we use the bar rect — but since the
- * bar position is computed at draw time from the panel rect + corner, we
- * approximate it as the bottom-right corner of the panel (close enough
- * for selection in M6).
- */
-function annoBounds(
-  a: UserAnno,
-  panelRectsById: Map<string, PanelRect>,
-): { x: number; y: number; w: number; h: number } | null {
-  switch (a.kind) {
-    case "text": {
-      const sizePx = a.sizePt;
-      const w = Math.max(MIN_HIT_PX, a.text.length * sizePx * 0.6);
-      const h = sizePx * 1.2;
-      return { x: a.x, y: a.y, w, h };
-    }
-    case "symbol": {
-      const half = a.sizePx / 2;
-      return { x: a.x - half, y: a.y - half, w: a.sizePx, h: a.sizePx };
-    }
-    case "scalebar": {
-      const r = panelRectsById.get(a.panelId);
-      if (r === undefined) return null;
-      // Approximate the bar's hit-rect as a strip along the bottom of the panel.
-      // (Real bar position depends on style.corner + length-in-figure-px; this
-      // is a good-enough hit-target for M6.)
-      const stripH = 24;
-      const stripW = Math.min(120, r.w - 16);
-      return {
-        x: r.x + r.w - stripW - 8,
-        y: r.y + r.h - stripH - 8,
-        w: stripW,
-        h: stripH,
-      };
-    }
-    default:
-      return null;
-  }
-}
-
 export function AnnotationInteractionLayer({
   activeTool,
   defaultSymbolStyle,
@@ -554,7 +375,9 @@ export function AnnotationInteractionLayer({
   onTrayDrop,
   onTrayDragHoverChange,
   onPanelDoubleClick,
+  gridHitAt,
   onPanelClick,
+  onPanelShiftClick,
   onHoleClick,
   onToolAutoReturn,
   onRequestCalibration,
@@ -652,6 +475,7 @@ export function AnnotationInteractionLayer({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [pendingScalebar, documentActive]);
 
+  const hit: HitFigure = { figure, panelRectsById, imagesById };
   const cssToFigX = figurePxW / cssW;
   const cssToFigY = figurePxH / cssH;
   const figToCssX = cssW / figurePxW;
@@ -788,13 +612,7 @@ export function AnnotationInteractionLayer({
         fillMode: defaultSymbolStyle.fillMode,
         strokeStyle: defaultSymbolStyle.strokeStyle,
       };
-      const imgCtx = imageContextAt(
-        c.fx,
-        c.fy,
-        figure,
-        panelRectsById,
-        imagesById,
-      );
+      const imgCtx = imageContextAt(c.fx, c.fy, hit);
       if (imgCtx !== null && imgCtx.panel.panelId !== undefined) {
         const anchor = anchorFromFigure(c.fx, c.fy, imgCtx);
         if (anchor !== null) {
@@ -905,20 +723,15 @@ export function AnnotationInteractionLayer({
     if (drag.shiftKey !== true) {
       onSelectionChange(clearSelection());
     }
-    // Forward the click to the panel underneath if the cursor is over one.
-    // GridCells's onClick never fires here because the backdrop is the
-    // topmost hit-target. The user's mental model is "click a panel to
-    // select it", and the backdrop covers unselected panels by design —
-    // we bridge that gap explicitly.
-    const targetPanelId = panelAt(panelRectsById, endFx, endFy);
-    if (targetPanelId !== null) {
-      if (onPanelClick !== undefined) onPanelClick(targetPanelId);
-    } else if (onHoleClick !== undefined) {
-      // No panel under the cursor — the click may be on a grid hole
-      // (deleted-panel gap). Forward so the restore affordance works
-      // even though the backdrop eats the hole's own onClick.
-      const hole = holeAt(figure, figurePxW, figurePxH, endFx, endFy);
-      if (hole !== null) onHoleClick(hole.row, hole.col);
+    // Forward the click to what is underneath. GridCells's onClick never
+    // fires here because the backdrop is the topmost hit-target, over empty
+    // and hidden panels, gaps and gutters.
+    const target = gridHitAt?.(endFx, endFy);
+    if (target?.kind === "panel") {
+      if (drag.shiftKey === true) onPanelShiftClick?.(target.panelId);
+      else onPanelClick?.(target.panelId);
+    } else if (target?.kind === "gap") {
+      onHoleClick?.(target.row, target.col);
     }
     setDrag(null);
   }
@@ -986,7 +799,7 @@ export function AnnotationInteractionLayer({
       const ids = new Set<string>();
       for (const [id, snap] of bulkSnapshots) {
         ids.add(id);
-        const b = annoBounds(snap, panelRectsById);
+        const b = annotationRect(snap, hit);
         if (b === null) continue;
         if (b.x < minX) minX = b.x;
         if (b.y < minY) minY = b.y;
@@ -998,7 +811,7 @@ export function AnnotationInteractionLayer({
       }
       excludeIds = ids;
     } else {
-      const b = annoBounds(a, panelRectsById);
+      const b = annotationRect(a, hit);
       if (b !== null) startBbox = b;
       excludeIds = new Set([a.id]);
     }
@@ -1027,46 +840,13 @@ export function AnnotationInteractionLayer({
    * bulk-selection siblings).
    */
   function buildSnapCandidates(excludeIds: ReadonlySet<string>): SnapRect[] {
-    const out: SnapRect[] = [];
+    const out: SnapRect[] = letterRects(hit).filter(
+      (letter) => !excludeIds.has(letter.id),
+    );
     for (const a of figure.annotations) {
-      if (excludeIds.has(a.id)) continue;
-      if (isUserAnno(a)) {
-        const b = annoBounds(a, panelRectsById);
-        if (b !== null) out.push({ id: a.id, ...b });
-        continue;
-      }
-      // Letters: derived; mirror the corner-anchor math from `letterHits` below.
-      if (a.kind !== "letter") continue;
-      if (!figure.globalStyle.letters.enabled) continue;
-      const rect = panelRectsById.get(a.panelId);
-      if (rect === undefined) continue;
-      const styleOverride = figure.letterOverrides?.[a.panelId]?.style;
-      const sizePt = styleOverride?.sizePt ?? figure.globalStyle.letters.sizePt;
-      const padding = figure.globalStyle.letters.paddingPx;
-      const corner = figure.globalStyle.letters.corner;
-      const w = Math.max(MIN_HIT_PX, a.text.length * sizePt * 0.6);
-      const h = sizePt * 1.2;
-      let x: number;
-      let y: number;
-      switch (corner) {
-        case "tl":
-          x = rect.x + padding;
-          y = rect.y + padding;
-          break;
-        case "tr":
-          x = rect.x + rect.w - padding - w;
-          y = rect.y + padding;
-          break;
-        case "bl":
-          x = rect.x + padding;
-          y = rect.y + rect.h - padding - h;
-          break;
-        case "br":
-          x = rect.x + rect.w - padding - w;
-          y = rect.y + rect.h - padding - h;
-          break;
-      }
-      out.push({ id: a.id, x, y, w, h });
+      if (excludeIds.has(a.id) || !isUserAnno(a)) continue;
+      const b = annotationRect(a, hit);
+      if (b !== null) out.push({ id: a.id, ...b });
     }
     return out;
   }
@@ -1089,13 +869,7 @@ export function AnnotationInteractionLayer({
         const ny = start.y + dy;
         const patch: Partial<TextAnnotation> = { x: nx, y: ny };
         if (start.imageId !== undefined) {
-          const ctx = imageContextAt(
-            nx,
-            ny,
-            figure,
-            panelRectsById,
-            imagesById,
-          );
+          const ctx = imageContextAt(nx, ny, hit);
           if (ctx !== null && ctx.imageId === start.imageId) {
             const a = anchorFromFigure(nx, ny, ctx);
             if (a !== null) patch.anchor = a;
@@ -1108,13 +882,7 @@ export function AnnotationInteractionLayer({
         const ny = start.y + dy;
         const patch: Partial<SymbolAnnotation> = { x: nx, y: ny };
         if (start.imageId !== undefined) {
-          const ctx = imageContextAt(
-            nx,
-            ny,
-            figure,
-            panelRectsById,
-            imagesById,
-          );
+          const ctx = imageContextAt(nx, ny, hit);
           if (ctx !== null && ctx.imageId === start.imageId) {
             const anchor = anchorFromFigure(nx, ny, ctx);
             if (anchor !== null) patch.anchor = anchor;
@@ -1435,13 +1203,7 @@ export function AnnotationInteractionLayer({
     };
     // If the click landed on an image-bearing panel, bind the annotation
     // to that image so it follows the image when swapped to another panel.
-    const imgCtx = imageContextAt(
-      pendingText.fx,
-      pendingText.fy,
-      figure,
-      panelRectsById,
-      imagesById,
-    );
+    const imgCtx = imageContextAt(pendingText.fx, pendingText.fy, hit);
     if (imgCtx !== null && imgCtx.panel.panelId !== undefined) {
       const anchor = anchorFromFigure(pendingText.fx, pendingText.fy, imgCtx);
       if (anchor !== null) {
@@ -1477,7 +1239,7 @@ export function AnnotationInteractionLayer({
         )
       : undefined;
   const selectedBounds =
-    selected !== undefined ? annoBounds(selected, panelRectsById) : null;
+    selected !== undefined ? annotationRect(selected, hit) : null;
   const selectedList: UserAnno[] = [];
   if (selectedAnnotationIds.size > 0) {
     for (const a of figure.annotations) {
@@ -1486,7 +1248,7 @@ export function AnnotationInteractionLayer({
     }
   }
   const selectedBoundsList = selectedList.flatMap((a) => {
-    const b = annoBounds(a, panelRectsById);
+    const b = annotationRect(a, hit);
     return b !== null ? [{ id: a.id, ...b }] : [];
   });
   // Group bbox shown only when > 1 annotation is selected. Aggregates the
@@ -1524,55 +1286,9 @@ export function AnnotationInteractionLayer({
   // Build hit-rects for select mode.
   const userAnnos = figure.annotations.filter(isUserAnno);
   // Letters (derived) get their own hit-rects so users can click a letter
-  // to select it (spec 08). We compute an approximate rect from the panel
-  // corner + padding + glyph metrics; exact positioning matches drawLetter
-  // (alphabetic baseline + corner anchor). Letters cannot be dragged or
-  // resized, so the gesture is select-only.
-  const letterHits = (() => {
-    const out: {
-      id: string;
-      panelId: string;
-      x: number;
-      y: number;
-      w: number;
-      h: number;
-    }[] = [];
-    if (!figure.globalStyle.letters.enabled) return out;
-    for (const a of figure.annotations) {
-      if (a.kind !== "letter") continue;
-      const rect = panelRectsById.get(a.panelId);
-      if (rect === undefined) continue;
-      const styleOverride = figure.letterOverrides?.[a.panelId]?.style;
-      const sizePt = styleOverride?.sizePt ?? figure.globalStyle.letters.sizePt;
-      const padding = figure.globalStyle.letters.paddingPx;
-      const corner = figure.globalStyle.letters.corner;
-      // Same heuristic as TextAnnotation: 0.6 × sizePt × char count.
-      const w = Math.max(MIN_HIT_PX, a.text.length * sizePt * 0.6);
-      const h = sizePt * 1.2;
-      let x: number;
-      let y: number;
-      switch (corner) {
-        case "tl":
-          x = rect.x + padding;
-          y = rect.y + padding;
-          break;
-        case "tr":
-          x = rect.x + rect.w - padding - w;
-          y = rect.y + padding;
-          break;
-        case "bl":
-          x = rect.x + padding;
-          y = rect.y + rect.h - padding - h;
-          break;
-        case "br":
-          x = rect.x + rect.w - padding - w;
-          y = rect.y + rect.h - padding - h;
-          break;
-      }
-      out.push({ id: a.id, panelId: a.panelId, x, y, w, h });
-    }
-    return out;
-  })();
+  // to select it (spec 08). Letters cannot be dragged or resized, so the
+  // gesture is select-only.
+  const letterHits = letterRects(hit);
 
   function onLetterHitPointerDown(
     e: React.PointerEvent<HTMLDivElement>,
@@ -1615,19 +1331,6 @@ export function AnnotationInteractionLayer({
       fy: (e.clientY - r.top) * cssToFigY,
     };
   }
-  function panelAtFigurePoint(fx: number, fy: number): string | null {
-    for (const [id, rect] of panelRectsById) {
-      if (
-        fx >= rect.x &&
-        fx <= rect.x + rect.w &&
-        fy >= rect.y &&
-        fy <= rect.y + rect.h
-      ) {
-        return id;
-      }
-    }
-    return null;
-  }
   function onLayerDragOver(e: React.DragEvent<HTMLDivElement>): void {
     if (onTrayDrop === undefined) return;
     if (!e.dataTransfer.types.includes(DRAG_MIME)) return;
@@ -1635,8 +1338,9 @@ export function AnnotationInteractionLayer({
     e.dataTransfer.dropEffect = "move";
     if (onTrayDragHoverChange !== undefined) {
       const pt = clientToFigurePoint(e);
-      const hit = pt === null ? null : panelAtFigurePoint(pt.fx, pt.fy);
-      onTrayDragHoverChange(hit);
+      onTrayDragHoverChange(
+        pt === null ? null : panelAt(panelRectsById, pt.fx, pt.fy),
+      );
     }
   }
   // No dragleave→null clear. During a native drag the browser arbitrates the
@@ -1656,7 +1360,7 @@ export function AnnotationInteractionLayer({
     if (from === null) return;
     const pt = clientToFigurePoint(e);
     if (pt === null) return;
-    const targetPanelId = panelAtFigurePoint(pt.fx, pt.fy);
+    const targetPanelId = panelAt(panelRectsById, pt.fx, pt.fy);
     if (targetPanelId === null) return;
     onTrayDrop({ from, targetPanelId });
   }
@@ -1672,7 +1376,7 @@ export function AnnotationInteractionLayer({
     const r = el.getBoundingClientRect();
     const fx = (e.clientX - r.left) * cssToFigX;
     const fy = (e.clientY - r.top) * cssToFigY;
-    const targetPanelId = panelAtFigurePoint(fx, fy);
+    const targetPanelId = panelAt(panelRectsById, fx, fy);
     if (targetPanelId === null) return;
     onPanelDoubleClick(targetPanelId);
   }
@@ -1810,7 +1514,7 @@ export function AnnotationInteractionLayer({
           The hit-rect's onPointerDown stops propagation, so the layer's
           creation-tool pointerdown never fires for these clicks. */}
       {userAnnos.map((a) => {
-        const b = annoBounds(a, panelRectsById);
+        const b = annotationRect(a, hit);
         if (b === null) return null;
         return (
           <div
@@ -1858,7 +1562,7 @@ export function AnnotationInteractionLayer({
       {/* Letter selection chrome — dashed outline around the letter when
           selected. Letters appear in `selectedAnnotationIds` alongside user
           annotations; we paint chrome here separately because letter rects
-          aren't computed via `annoBounds`. */}
+          aren't computed via `annotationRect`. */}
       {letterHits
         .filter((b) => selectedAnnotationIds.has(b.id))
         .map((b) => (

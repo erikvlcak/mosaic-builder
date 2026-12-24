@@ -1,5 +1,5 @@
-import type { Figure, HardCodedPanel } from "../model/types";
-import type { PanelTransform, FitMode, Rotation } from "../model/panels";
+import type { Figure, FigureGrid, HardCodedPanel } from "../model/types";
+import type { Panel, PanelTransform, FitMode, Rotation } from "../model/panels";
 import { rectsFromUniform, uniformLayoutFor } from "../model/grid-layout";
 
 export interface PanelRect {
@@ -34,9 +34,9 @@ export interface GridLayout {
 }
 
 /**
- * Pre-compute the per-cell metrics for a figure layout. Reused by
- * `computePanelRects` and by the editor overlay (GridCells) when it
- * needs to position holes/empty cells without re-deriving the math.
+ * Pre-compute the per-cell metrics of a grid with equal rows and columns. It
+ * knows no row or column weights: where a cell of the figure really lies is
+ * `computeCellRects`.
  */
 export function computeGridLayout(
   widthPx: number,
@@ -101,47 +101,89 @@ export function computeCellRect(
   return { x, y, w, h };
 }
 
+/**
+ * Rects by panel id. A uniform layout places the panels by its row and column
+ * weights; a free one holds the rects itself, and one could be missing.
+ */
+export function computePanelRectMap(
+  grid: FigureGrid,
+  panels: readonly Panel[],
+  widthPx: number,
+  heightPx: number,
+): Readonly<Record<string, PanelRect>> {
+  const { rows, cols, gutterPx } = grid;
+  // Spec 11: grid.layout selects the regime. Defaulting to a uniform layout
+  // with equal weights keeps pre-spec-11 hand-built test fixtures working
+  // without modification.
+  const layout = grid.layout ?? uniformLayoutFor(rows, cols);
+  if (layout.kind === "free") return layout.rects;
+  return rectsFromUniform({
+    widthPx,
+    heightPx,
+    rows,
+    cols,
+    gutterPx,
+    outerGutter: grid.outerGutter ?? true,
+    colWeights: layout.colWeights,
+    rowWeights: layout.rowWeights,
+    panels,
+  });
+}
+
+/**
+ * The rect of every cell, by row, then column, whether a panel covers it or
+ * not. A free layout has no row and column weights, so its cells are equal.
+ */
+export function computeCellRects(
+  grid: FigureGrid,
+  widthPx: number,
+  heightPx: number,
+): PanelRect[][] {
+  const { rows, cols } = grid;
+  const uniform =
+    grid.layout?.kind === "free"
+      ? { ...grid, layout: uniformLayoutFor(rows, cols) }
+      : grid;
+  const cells = Array.from({ length: rows }, (_, row) =>
+    Array.from({ length: cols }, (_, col) => ({
+      id: `${row},${col}`,
+      row,
+      col,
+      rowSpan: 1,
+      colSpan: 1,
+    })),
+  );
+  const rects = computePanelRectMap(uniform, cells.flat(), widthPx, heightPx);
+  return cells.map((line) => line.map((cell) => rects[cell.id]!));
+}
+
 export function computePanelRects(figure: Figure): PanelRect[] {
   const { widthPx, heightPx } = figure.canvas;
-  const { rows, cols, gutterPx } = figure.grid;
-  const outerGutter = figure.grid.outerGutter ?? true;
-  // Spec 11: figure.grid.layout selects the regime. Defaulting to a uniform
-  // layout with equal weights keeps pre-spec-11 hand-built test fixtures
-  // working without modification.
-  const figureLayout = figure.grid.layout ?? uniformLayoutFor(rows, cols);
+  const { rows, cols, gutterPx, layout } = figure.grid;
 
-  if (figureLayout.kind === "free") {
-    return figure.panels.map((p): PanelRect => {
-      const r =
-        p.panelId !== undefined ? figureLayout.rects[p.panelId] : undefined;
-      // Defensive only: a free layout missing a rect for an existing panel
-      // shouldn't happen in production (the reducer keeps rects in sync).
-      return r ?? { x: 0, y: 0, w: 0, h: 0 };
-    });
-  }
-
-  // Uniform: route through rectsFromUniform when panels carry ids (production
-  // path). Hand-built fixtures without panelId fall back to the legacy
-  // cell-grid path, preserving prior behavior.
-  if (figure.panels.every((p) => p.panelId !== undefined)) {
-    const idMap = rectsFromUniform({
-      widthPx,
-      heightPx,
-      rows,
-      cols,
-      gutterPx,
-      outerGutter,
-      colWeights: figureLayout.colWeights,
-      rowWeights: figureLayout.rowWeights,
-      panels: figure.panels.map((p) => ({
-        id: p.panelId!,
+  // Hand-built fixtures without panelId fall back to the legacy cell-grid
+  // path, preserving prior behavior.
+  if (
+    layout?.kind === "free" ||
+    figure.panels.every((p) => p.panelId !== undefined)
+  ) {
+    const rects = computePanelRectMap(
+      figure.grid,
+      figure.panels.map((p) => ({
+        id: p.panelId ?? "",
         row: p.row,
         col: p.col,
         rowSpan: p.rowSpan ?? 1,
         colSpan: p.colSpan ?? 1,
       })),
-    });
-    return figure.panels.map((p): PanelRect => idMap[p.panelId!]!);
+      widthPx,
+      heightPx,
+    );
+    // Defensive only: a free layout missing a rect for an existing panel
+    // shouldn't happen in production (the reducer keeps rects in sync).
+    return figure.panels.map(
+      (p) => rects[p.panelId ?? ""] ?? { x: 0, y: 0, w: 0, h: 0 },
+    );
   }
 
   // Legacy fallback: hand-built fixtures without panelIds.
@@ -151,7 +193,7 @@ export function computePanelRects(figure: Figure): PanelRect[] {
     rows,
     cols,
     gutterPx,
-    outerGutter,
+    figure.grid.outerGutter ?? true,
   );
   return figure.panels.map(
     (p: HardCodedPanel): PanelRect =>
@@ -367,9 +409,8 @@ export function panForCursorZoom(
  * image (e.g. a Contain-mode letterbox click, or anywhere outside the
  * image's source bounds).
  *
- * Used by CalibrationModal (to convert two clicks on the panel view into
- * a source-px distance) and by AnnotationInteractionLayer for hit-tests
- * that need source-aware geometry.
+ * Used by `anchorFromFigure` (interaction/figure-hit.ts), which binds an
+ * annotation to the point of the image below it.
  *
  * Derivation: the forward chain in `drawPanelImage` is
  *     ctx.translate(rect.cx, rect.cy);

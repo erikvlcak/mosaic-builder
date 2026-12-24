@@ -33,7 +33,7 @@ import type { LetterStyle } from "../model/global-style";
 import type { ImagePoolItem } from "../model/pool";
 import type { PanelRect } from "./coords";
 import type { DrawCtx } from "./draw-figure";
-import { scaleBarFigurePx, scaleBarRect, visibleImageDims } from "./scalebar";
+import { placeScaleBar } from "./scalebar";
 import { SYMBOL_LIBRARY_BY_ID } from "../symbols/library";
 
 export interface AnnotationDrawDeps {
@@ -346,53 +346,22 @@ function drawScaleBar(
   const image = deps.imagesById.get(panel.imageId);
   if (image === undefined) return;
 
-  const visible = visibleImageDims(image, panel.transform.crop);
-  const barLength = scaleBarFigurePx(
-    s.lengthValue,
-    s.lengthUnit,
-    image.calibration,
-    panel.transform,
-    panelRect.w,
-    panelRect.h,
-    visible.w,
-    visible.h,
-  );
-  if (barLength <= 0) return;
-
   const style = figure.globalStyle.scalebar;
-  const corner = s.cornerOverride ?? style.corner;
-  const rect = scaleBarRect(
-    corner,
-    style.paddingPx,
-    panelRect,
-    barLength,
-    style.thicknessPx,
-  );
+  const placed = placeScaleBar(s, style, panelRect, panel.transform, image);
+  if (placed === null) return;
+  const { rect, label } = placed;
 
   // Bar fill.
   ctx.fillStyle = style.barColor;
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
 
-  if (!style.showLabel) return;
+  if (label === null) return;
 
-  // Label sits above the bar. M6: 1pt = 1px.
-  const sizePx = style.sizePt;
-  ctx.font = `${sizePx}px ${style.font}`;
+  ctx.font = `${style.sizePt}px ${style.font}`;
   ctx.fillStyle = style.color;
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
-
-  // µm rendered as the literal U+00B5 micro sign.
-  const unitGlyph = s.lengthUnit === "um" ? "µm" : s.lengthUnit;
-  const labelText = `${s.lengthValue} ${unitGlyph}`;
-  const labelX = rect.x + rect.w / 2;
-  // Place the label on the side of the bar facing INTO the panel: above the
-  // bar for bottom-anchored corners, below it for top-anchored ones. This
-  // keeps the label inside the panel rather than spilling into the gutter.
-  const isTopCorner = corner === "tl" || corner === "tr";
-  const labelY = isTopCorner ? rect.y + rect.h + 2 + sizePx : rect.y - 2;
-
-  ctx.fillText(labelText, labelX, labelY);
+  ctx.fillText(label.text, label.x, label.y);
 }
 
 /**

@@ -89,6 +89,7 @@ import { projectStateFrom } from "./state/load-project";
 import { emptySelection, singleSelectedId } from "./state/anno-selection";
 import type { ImagePoolItem } from "./model/pool";
 import { deriveFigure } from "./model/figure-derivations";
+import { gridHitAt } from "./interaction/figure-hit";
 import { computePanelRects, type PanelRect } from "./render/coords";
 import {
   DEFAULT_EXPORT_SETTINGS,
@@ -603,6 +604,27 @@ export const DocumentView = memo(function DocumentView({
     const sid = selectedIdOf(panelInteraction);
     if (sid !== null) onPanelDoubleClick(sid);
   }, [panelInteraction, onPanelDoubleClick]);
+
+  const gridHit = useCallback(
+    (fx: number, fy: number) =>
+      gridHitAt(stateRef.current, FIGURE_PX_W, FIGURE_PX_H, fx, fy),
+    [],
+  );
+
+  // The annotation layer covers empty panels, so their Shift-click comes from
+  // there. A merged panel can't be merged again, and merging a hidden one would
+  // show it.
+  const toggleCell = selection.toggle;
+  const onPanelShiftClick = useCallback(
+    (panelId: string) => {
+      const panel = stateRef.current.panels.find((p) => p.id === panelId);
+      if (panel === undefined || panel.hidden === true) return;
+      if (panel.rowSpan === 1 && panel.colSpan === 1) {
+        toggleCell(panel.row, panel.col);
+      }
+    },
+    [toggleCell],
+  );
 
   const onHoleClick = useCallback(
     (row: number, col: number) => {
@@ -1422,7 +1444,9 @@ export const DocumentView = memo(function DocumentView({
                     onTrayDrop={onDrop}
                     onTrayDragHoverChange={setHoverPanelRaf}
                     onPanelDoubleClick={onPanelDoubleClick}
+                    gridHitAt={gridHit}
                     onPanelClick={onPanelSingleClick}
+                    onPanelShiftClick={onPanelShiftClick}
                     onHoleClick={onHoleClick}
                     onToolAutoReturn={onToolAutoReturn}
                     onRequestCalibration={onRequestCalibration}

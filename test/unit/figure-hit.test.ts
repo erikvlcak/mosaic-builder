@@ -1,0 +1,307 @@
+import { describe, it, expect } from "vitest";
+import {
+  annotationRect,
+  gridHitAt,
+  imageContextAt,
+  letterRects,
+  onGutterStrip,
+  type GridHit,
+  type HitFigure,
+} from "../../src/renderer/interaction/figure-hit";
+import type { ScaleBarAnnotation } from "../../src/renderer/model/annotations";
+import { deriveFigure } from "../../src/renderer/model/figure-derivations";
+import {
+  initialFigureState,
+  type FigureState,
+} from "../../src/renderer/model/figure-state";
+import {
+  DEFAULT_GLOBAL_STYLE,
+  type Corner,
+  type LetterStyle,
+  type ScaleBarStyle,
+} from "../../src/renderer/model/global-style";
+import {
+  uniformLayoutFor,
+  type FreeRect,
+} from "../../src/renderer/model/grid-layout";
+import { DEFAULT_TRANSFORM, type Panel } from "../../src/renderer/model/panels";
+import type { ImagePoolItem } from "../../src/renderer/model/pool";
+import { computePanelRects } from "../../src/renderer/render/coords";
+
+const W = 800;
+const H = 600;
+
+function panel(id: string, row: number, col: number, more?: Partial<Panel>) {
+  return { id, row, col, rowSpan: 1, colSpan: 1, ...more };
+}
+
+function hitFigure(state: FigureState): HitFigure {
+  const figure = deriveFigure(state, {
+    canvas: { widthPx: W, heightPx: H, background: "#FFFFFF" },
+  });
+  const rects = computePanelRects(figure);
+  return {
+    figure,
+    panelRectsById: new Map(
+      figure.panels.map((p, i) => [p.panelId!, rects[i]!]),
+    ),
+    imagesById: new Map(state.pool.map((image) => [image.id, image])),
+  };
+}
+
+/** 400 × 300 px at 1 px per µm. */
+const IMAGE: ImagePoolItem = {
+  id: "img",
+  filename: "a.png",
+  filePath: "/a.png",
+  mime: "image/png",
+  width: 400,
+  height: 300,
+  bitDepth: 8,
+  calibration: { unit: "um", pixelsPerUnit: 1, source: "manual" },
+};
+
+describe("annotationRect of a scale bar", () => {
+  const BAR: ScaleBarAnnotation = {
+    id: "bar",
+    kind: "scalebar",
+    z: 1,
+    panelId: "a",
+    lengthValue: 50,
+    lengthUnit: "um",
+  };
+
+  /** One image fills the 800 × 600 figure at twice its size: 1 µm is 2 px. */
+  function barRect(opts: {
+    bar?: Partial<ScaleBarAnnotation>;
+    style?: Partial<ScaleBarStyle>;
+    image?: ImagePoolItem;
+    transform?: Panel["transform"];
+  }) {
+    const hit = hitFigure({
+      ...initialFigureState(),
+      rows: 1,
+      cols: 1,
+      gutterPx: 0,
+      layout: uniformLayoutFor(1, 1),
+      pool: [opts.image ?? IMAGE],
+      panels: [
+        panel("a", 0, 0, {
+          imageId: "img",
+          transform: opts.transform ?? DEFAULT_TRANSFORM,
+        }),
+      ],
+      annotations: [{ ...BAR, ...opts.bar }],
+      globalStyle: {
+        ...DEFAULT_GLOBAL_STYLE,
+        scalebar: { ...DEFAULT_GLOBAL_STYLE.scalebar, ...opts.style },
+      },
+    });
+    const bar = hit.figure.annotations.find((a) => a.kind === "scalebar");
+    if (bar?.kind !== "scalebar") throw new Error("no scale bar");
+    return annotationRect(bar, hit);
+  }
+
+  it.each([
+    ["br", { x: 692, y: 576, w: 100, h: 16 }],
+    ["bl", { x: 8, y: 576, w: 100, h: 16 }],
+    ["tr", { x: 692, y: 8, w: 100, h: 18 }],
+    ["tl", { x: 8, y: 8, w: 100, h: 18 }],
+  ] as [Corner, FreeRect][])(
+    "covers the bar and its label in the %s corner",
+    (corner, rect) => {
+      expect(barRect({ bar: { cornerOverride: corner } })).toEqual(rect);
+      expect(barRect({ style: { corner } })).toEqual(rect);
+    },
+  );
+
+  it("is as long as the bar of a cropped, zoomed image", () => {
+    const crop = { x: 0.25, y: 0.25, w: 0.5, h: 0.5 };
+    expect(
+      barRect({ transform: { ...DEFAULT_TRANSFORM, zoom: 1.5, crop } }),
+    ).toEqual({ x: 492, y: 576, w: 300, h: 16 });
+  });
+
+  it("covers a label that is wider than its bar", () => {
+    expect(barRect({ bar: { lengthValue: 5 } })).toEqual({
+      x: 775,
+      y: 576,
+      w: 24,
+      h: 16,
+    });
+  });
+
+  it("is at least 8 px high around a thin bar without a label", () => {
+    expect(barRect({ style: { showLabel: false } })).toEqual({
+      x: 692,
+      y: 586,
+      w: 100,
+      h: 8,
+    });
+  });
+
+  it("is nothing for a bar that isn't drawn", () => {
+    const { calibration: _, ...uncalibrated } = IMAGE;
+    expect(barRect({ image: uncalibrated })).toBeNull();
+    expect(barRect({ bar: { lengthValue: 0 } })).toBeNull();
+  });
+});
+
+describe("letterRects", () => {
+  function firstLetter(letters: Partial<LetterStyle>, sizePt?: number) {
+    const state = initialFigureState();
+    const id = state.panels[0]!.id;
+    return letterRects(
+      hitFigure({
+        ...state,
+        gutterPx: 0,
+        globalStyle: {
+          ...DEFAULT_GLOBAL_STYLE,
+          letters: { ...DEFAULT_GLOBAL_STYLE.letters, ...letters },
+        },
+        letterOverrides:
+          sizePt === undefined ? {} : { [id]: { style: { sizePt } } },
+      }),
+    )[0];
+  }
+
+  // The first panel is 400 × 300 at (0, 0). One letter is 0.6 × 20 wide and
+  // 1.2 × 20 high.
+  it.each([
+    ["tl", 10, 10],
+    ["tr", 378, 10],
+    ["bl", 10, 266],
+    ["br", 378, 266],
+  ] as [Corner, number, number][])(
+    "puts a letter in the %s corner of its panel",
+    (corner, x, y) => {
+      const style = { corner, paddingPx: 10 };
+      const rect = { x, y, w: 12, h: 24 };
+      expect(firstLetter({ ...style, sizePt: 20 })).toMatchObject(rect);
+      expect(firstLetter({ ...style, sizePt: 40 }, 20)).toMatchObject(rect);
+    },
+  );
+
+  it("is empty when letters are hidden", () => {
+    expect(firstLetter({ enabled: false })).toBeUndefined();
+  });
+});
+
+/**
+ * 2 × 2 with 12 px gutters, all around as well. 764 px are left for the
+ * columns and 564 px for the rows, so the columns lie at 12–203 and 215–788
+ * and the rows at 12–153 and 165–588.
+ */
+function uneven(panels: Panel[]): FigureState {
+  return {
+    ...initialFigureState(),
+    layout: {
+      kind: "uniform",
+      colWeights: [0.25, 0.75],
+      rowWeights: [0.25, 0.75],
+    },
+    panels,
+  };
+}
+
+const A = panel("a", 0, 0);
+const B = panel("b", 0, 1);
+const C = panel("c", 1, 0);
+const D = panel("d", 1, 1);
+const TOP = panel("top", 0, 0, { colSpan: 2 });
+
+describe("gridHitAt", () => {
+  const at = (state: FigureState, fx: number, fy: number): GridHit | null =>
+    gridHitAt(state, W, H, fx, fy);
+
+  it("finds a gap where the row and column weights put it", () => {
+    const state = uneven([A, C, D]);
+    const gap = { kind: "gap", row: 0, col: 1 };
+    expect(at(state, 216, 13)).toEqual(gap);
+    expect(at(state, 787, 152)).toEqual(gap);
+    expect(at(state, 216, 166)).toEqual({ kind: "panel", panelId: "d" });
+  });
+
+  it("finds a hidden panel, not a gap", () => {
+    const state = uneven([A, { ...B, hidden: true }, C, D]);
+    expect(at(state, 500, 100)).toEqual({ kind: "panel", panelId: "b" });
+  });
+
+  it("finds a merged panel across the gutter inside it", () => {
+    const state = uneven([TOP, C, D]);
+    expect(at(state, 209, 100)).toEqual({ kind: "panel", panelId: "top" });
+  });
+
+  it("finds nothing on a gutter, inner or outer", () => {
+    const state = uneven([A, B, C, D]);
+    expect(at(state, 209, 100)).toBeNull();
+    expect(at(state, 100, 159)).toBeNull();
+    expect(at(state, 5, 100)).toBeNull();
+  });
+
+  describe("in a free layout", () => {
+    const free = (rects: Record<string, FreeRect>, panels: Panel[]) => ({
+      ...uneven(panels),
+      layout: { kind: "free" as const, rects },
+    });
+
+    it("finds panels by their own rects, and a gap in its equal-size cell", () => {
+      const state = free({ a: { x: 0, y: 0, w: 500, h: 200 } }, [A]);
+      expect(at(state, 450, 100)).toEqual({ kind: "panel", panelId: "a" });
+      expect(at(state, 450, 250)).toEqual({ kind: "gap", row: 0, col: 1 });
+    });
+
+    it("takes the panel drawn on top where two overlap", () => {
+      const image = { imageId: "img", transform: DEFAULT_TRANSFORM };
+      const state: FigureState = {
+        ...free(
+          {
+            a: { x: 0, y: 0, w: 400, h: 300 },
+            b: { x: 200, y: 0, w: 400, h: 300 },
+          },
+          [A, { ...B, ...image }],
+        ),
+        pool: [IMAGE],
+      };
+      expect(at(state, 300, 100)).toEqual({ kind: "panel", panelId: "b" });
+      expect(imageContextAt(300, 100, hitFigure(state))?.imageId).toBe("img");
+    });
+  });
+});
+
+describe("onGutterStrip", () => {
+  const on = (state: FigureState, fx: number, fy: number): boolean =>
+    onGutterStrip(state, W, H, fx, fy);
+
+  it("covers 6 px to each side of a boundary between columns or rows", () => {
+    const state = uneven([A, B, C, D]);
+    expect([202, 204, 214, 216].map((fx) => on(state, fx, 80))).toEqual([
+      false,
+      true,
+      true,
+      false,
+    ]);
+    expect([152, 154, 164, 166].map((fy) => on(state, 100, fy))).toEqual([
+      false,
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  it("isn't inside a panel that spans the boundary", () => {
+    const state = uneven([TOP, C, D]);
+    expect(on(state, 209, 80)).toBe(false);
+    expect(on(state, 209, 159)).toBe(true);
+    expect(on(state, 209, 400)).toBe(true);
+  });
+
+  it("isn't outside the rows and columns, or in a free layout", () => {
+    const state = uneven([A, B, C, D]);
+    expect(on(state, 209, 5)).toBe(false);
+    expect(on(state, 209, 700)).toBe(false);
+    const free: FigureState = { ...state, layout: { kind: "free", rects: {} } };
+    expect(on(free, 209, 80)).toBe(false);
+    expect(on(free, 400, 80)).toBe(false);
+  });
+});

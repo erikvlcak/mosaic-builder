@@ -8,14 +8,15 @@
  * GridCells's hole onClick, leaving the user with no way to restore a deleted
  * panel except undo.
  *
- * Fix: the backdrop's pointerup click branch also hit-tests grid holes (using
- * the same equal-weight cell-grid math GridCells draws them with) and forwards
- * to onHoleClick(row, col). Mirrors the onPanelClick passthrough.
+ * Fix: the backdrop's pointerup click branch asks `gridHitAt` what the figure
+ * has at that point, and forwards to onHoleClick(row, col), onPanelClick or
+ * onPanelShiftClick.
  */
 
 import { describe, it, expect, vi, beforeAll } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { AnnotationInteractionLayer } from "../../src/renderer/components/Annotations/AnnotationInteractionLayer";
+import type { GridHit } from "../../src/renderer/interaction/figure-hit";
 import type { Figure } from "../../src/renderer/model/types";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 import type { PanelRect } from "../../src/renderer/render/coords";
@@ -64,6 +65,7 @@ const LETTERS_OFF = {
 
 // 2 cols x 1 row, no gutter. Col 0 is a panel; col 1 is a hole.
 // Cells are 100px wide each in a 200x200 figure/css space.
+// With `hidden`, a hidden panel fills col 1, so it isn't in the figure either.
 const FIG: Figure = {
   canvas: { widthPx: 200, heightPx: 200, background: "#FFF" },
   grid: { rows: 1, cols: 2, gutterPx: 0, gutterColor: "#FFF" },
@@ -99,12 +101,17 @@ function anyBackdrop(): HTMLElement {
   return strips[0]!;
 }
 
-function setup(): {
-  onPanelClick: ReturnType<typeof vi.fn>;
-  onHoleClick: ReturnType<typeof vi.fn>;
-} {
+function setup(opts: { hidden?: boolean } = {}) {
   const onPanelClick = vi.fn();
+  const onPanelShiftClick = vi.fn();
   const onHoleClick = vi.fn();
+  const onSelectionChange = vi.fn();
+  function gridHitAt(fx: number): GridHit {
+    if (fx < 100) return { kind: "panel", panelId: "panel-A" };
+    return opts.hidden === true
+      ? { kind: "panel", panelId: "panel-hidden" }
+      : { kind: "gap", row: 0, col: 1 };
+  }
   render(
     <AnnotationInteractionLayer
       activeTool="select"
@@ -120,10 +127,12 @@ function setup(): {
       figurePxW={200}
       figurePxH={200}
       selectedAnnotationIds={new Set()}
-      onSelectionChange={() => {}}
+      onSelectionChange={onSelectionChange}
       onEditingChange={() => {}}
       dispatch={vi.fn()}
+      gridHitAt={gridHitAt}
       onPanelClick={onPanelClick}
+      onPanelShiftClick={onPanelShiftClick}
       onHoleClick={onHoleClick}
     />,
   );
@@ -140,7 +149,7 @@ function setup(): {
       y: 0,
       toJSON: () => ({}),
     }) as DOMRect;
-  return { onPanelClick, onHoleClick };
+  return { onPanelClick, onPanelShiftClick, onHoleClick, onSelectionChange };
 }
 
 describe("AnnotationInteractionLayer: hole click passthrough", () => {
@@ -212,5 +221,24 @@ describe("AnnotationInteractionLayer: hole click passthrough", () => {
     });
 
     expect(onHoleClick).not.toHaveBeenCalled();
+  });
+
+  it("forwards a click on a hidden panel to onPanelClick, never to onHoleClick", () => {
+    const { onPanelClick, onHoleClick } = setup({ hidden: true });
+    const point = { pointerId: 1, button: 0, clientX: 150, clientY: 100 };
+    fireEvent.pointerDown(anyBackdrop(), point);
+    fireEvent.pointerUp(anyBackdrop(), point);
+    expect(onPanelClick).toHaveBeenCalledWith("panel-hidden");
+    expect(onHoleClick).not.toHaveBeenCalled();
+  });
+
+  it("forwards a Shift-click on a panel to onPanelShiftClick alone", () => {
+    const { onPanelClick, onPanelShiftClick, onSelectionChange } = setup();
+    const point = { pointerId: 1, button: 0, clientX: 50, clientY: 10 };
+    fireEvent.pointerDown(anyBackdrop(), { ...point, shiftKey: true });
+    fireEvent.pointerUp(anyBackdrop(), { ...point, shiftKey: true });
+    expect(onPanelShiftClick).toHaveBeenCalledWith("panel-A");
+    expect(onPanelClick).not.toHaveBeenCalled();
+    expect(onSelectionChange).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,6 @@
-import type { Calibration } from "../model/pool";
+import type { ScaleBarAnnotation } from "../model/annotations";
+import type { Corner, ScaleBarStyle } from "../model/global-style";
+import type { Calibration, ImagePoolItem } from "../model/pool";
 import type { PanelCrop, PanelTransform } from "../model/panels";
 import {
   effectivePanelScale,
@@ -137,4 +139,61 @@ export function scaleBarRect(
         h: thicknessPx,
       };
   }
+}
+
+export interface PlacedScaleBar {
+  rect: PanelRect;
+  corner: Corner;
+  /** Null when labels are off. `x` is its center, `y` its baseline. */
+  label: { text: string; x: number; y: number } | null;
+}
+
+/**
+ * Where a scale bar and its label are drawn. The canvas and the bar's
+ * clickable area both take it from here (right-click menu, design D25). Null
+ * when nothing is drawn, for example without a calibration.
+ */
+export function placeScaleBar(
+  bar: ScaleBarAnnotation,
+  style: ScaleBarStyle,
+  panelRect: PanelRect,
+  transform: PanelTransform,
+  image: ImagePoolItem,
+): PlacedScaleBar | null {
+  const visible = visibleImageDims(image, transform.crop);
+  const barLength = scaleBarFigurePx(
+    bar.lengthValue,
+    bar.lengthUnit,
+    image.calibration,
+    transform,
+    panelRect.w,
+    panelRect.h,
+    visible.w,
+    visible.h,
+  );
+  if (barLength <= 0) return null;
+
+  const corner = bar.cornerOverride ?? style.corner;
+  const rect = scaleBarRect(
+    corner,
+    style.paddingPx,
+    panelRect,
+    barLength,
+    style.thicknessPx,
+  );
+  if (!style.showLabel) return { rect, corner, label: null };
+
+  // µm rendered as the literal U+00B5 micro sign.
+  const unitGlyph = bar.lengthUnit === "um" ? "µm" : bar.lengthUnit;
+  // Place the label on the side of the bar facing INTO the panel: above the
+  // bar for bottom-anchored corners, below it for top-anchored ones. This
+  // keeps the label inside the panel rather than spilling into the gutter.
+  // M6: 1pt = 1px.
+  const isTopCorner = corner === "tl" || corner === "tr";
+  const label = {
+    text: `${bar.lengthValue} ${unitGlyph}`,
+    x: rect.x + rect.w / 2,
+    y: isTopCorner ? rect.y + rect.h + 2 + style.sizePt : rect.y - 2,
+  };
+  return { rect, corner, label };
 }
