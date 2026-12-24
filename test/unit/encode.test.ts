@@ -1,7 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { readFile } from "node:fs/promises";
 import { inflateSync } from "node:zlib";
 import sharp from "sharp";
 import { encodeJpeg, encodePdf, encodePng } from "../../src/main/export/encode";
@@ -10,18 +8,9 @@ import {
   type FigureFileOptions,
 } from "../../src/main/export/figure-file";
 import { pixelsOf } from "../helpers/image-pixels";
+import { tempDir } from "../helpers/temp-dir";
 
-let dir: string;
-const inDir = (name: string) => path.join(dir, name);
-
-beforeAll(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), "mosaic-encode-"));
-});
-
-afterAll(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
-
+const inDir = tempDir("encode");
 async function withFigure(
   opts: Partial<FigureFileOptions>,
   work: (figure: FigureFile) => Promise<void>,

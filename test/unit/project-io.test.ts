@@ -24,7 +24,10 @@ import {
 } from "../../src/renderer/model/figure-state";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import type { MosaicFile } from "../../src/renderer/model/schema";
-import { toMosaicFile } from "../../src/renderer/model/serialize";
+import {
+  toMosaicFile,
+  withRelPathsFor,
+} from "../../src/renderer/model/serialize";
 import { projectStateFrom } from "../../src/renderer/state/load-project";
 
 const CANVAS = { widthPx: 800, heightPx: 600, background: "#FFFFFF" };
@@ -45,7 +48,6 @@ describe("saveProjectToPath", () => {
     const file = toMosaicFile({
       state: initialFigureState(),
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: target,
       appVersion: "0.1.0",
       now: () => "2026-05-02T10:00:00Z",
     });
@@ -72,7 +74,6 @@ describe("saveProjectToPath", () => {
     const file = toMosaicFile({
       state: initialFigureState(),
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: target,
       appVersion: "0.1.0",
       now: () => "2026-05-02T10:00:00Z",
     });
@@ -87,7 +88,6 @@ describe("saveProjectToPath", () => {
     const file = toMosaicFile({
       state: initialFigureState(),
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: target,
       appVersion: "0.1.0",
       now: () => "2026-05-02T10:00:00Z",
     });
@@ -110,12 +110,12 @@ describe("loadProjectFromPath", () => {
   }
 
   function fileWith(pool: ImagePoolItem[], mosaicPath: string): MosaicFile {
-    return toMosaicFile({
+    const file = toMosaicFile({
       state: { ...initialFigureState(), pool },
       canvas: CANVAS,
-      mosaicPath,
       appVersion: "0.1.0",
     });
+    return withRelPathsFor(file, mosaicPath);
   }
 
   /** Through main and the renderer, as Open does. */
@@ -149,12 +149,12 @@ describe("loadProjectFromPath", () => {
     const file = toMosaicFile({
       state: stateWithImg,
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: target,
       appVersion: "0.1.0",
       now: () => "2026-05-02T10:00:00Z",
     });
-    expect(file.state.pool[0]!.relPath).toBe(imgRel);
-    await saveProjectToPath(target, file);
+    const withRel = withRelPathsFor(file, target);
+    expect(withRel.state.pool[0]!.relPath).toBe(imgRel);
+    await saveProjectToPath(target, withRel);
 
     const r = await loadProjectFromPath(target, () => Promise.resolve(HEADER));
     expect(r.ok).toBe(true);
@@ -186,7 +186,6 @@ describe("loadProjectFromPath", () => {
     const file = toMosaicFile({
       state: stateWithImg,
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: target,
       appVersion: "0.1.0",
       now: () => "2026-05-02T10:00:00Z",
     });
@@ -256,7 +255,6 @@ describe("loadProjectFromPath", () => {
       const file = toMosaicFile({
         state,
         canvas: CANVAS,
-        mosaicPath: filePath,
         appVersion: "0.1.0",
       });
       return saveProject(
@@ -328,7 +326,7 @@ describe("loadProjectFromPath", () => {
 });
 
 describe("saveProject", () => {
-  function fileWithImage(imgAbs: string, mosaicPath: string) {
+  function fileWithImage(imgAbs: string) {
     return toMosaicFile({
       state: {
         ...initialFigureState(),
@@ -345,7 +343,6 @@ describe("saveProject", () => {
         ],
       },
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath,
       appVersion: "0.1.0",
     });
   }
@@ -355,7 +352,7 @@ describe("saveProject", () => {
     const pick = vi.fn();
     const r = await saveProject(
       {
-        file: fileWithImage(path.join(dir, "img.png"), target),
+        file: fileWithImage(path.join(dir, "img.png")),
         defaultName: "fig.mosaic",
         filePath: target,
       },
@@ -370,7 +367,7 @@ describe("saveProject", () => {
     const pick = vi.fn(() => Promise.resolve({ canceled: true }));
     const r = await saveProject(
       {
-        file: fileWithImage("/x/img.png", "Untitled.mosaic"),
+        file: fileWithImage("/x/img.png"),
         defaultName: "Untitled.mosaic",
       },
       pick,
@@ -379,17 +376,13 @@ describe("saveProject", () => {
     expect(r).toEqual({ ok: false, reason: "canceled" });
   });
 
-  it("stores relPath against the path actually written, not the one serialized for", async () => {
+  it("stores relPath against the path that was picked", async () => {
     const sub = path.join(dir, "sub");
     await mkdir(sub);
     const picked = path.join(sub, "copy.mosaic");
     const r = await saveProject(
       {
-        // Serialized for the tab's old location; the picker chose another.
-        file: fileWithImage(
-          path.join(dir, "img.png"),
-          path.join(dir, "fig.mosaic"),
-        ),
+        file: fileWithImage(path.join(dir, "img.png")),
         defaultName: "fig.mosaic",
       },
       () => Promise.resolve({ canceled: false, filePath: picked }),
@@ -404,7 +397,7 @@ describe("saveProject", () => {
   it("reports write-failed when the write throws", async () => {
     const r = await saveProject(
       {
-        file: fileWithImage("/x/img.png", "a.mosaic"),
+        file: fileWithImage("/x/img.png"),
         defaultName: "a.mosaic",
         filePath: path.join(dir, "fig.json"),
       },

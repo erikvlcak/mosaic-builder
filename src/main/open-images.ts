@@ -11,6 +11,7 @@ import {
   MAX_FILE_BYTES,
 } from "../renderer/model/file-size";
 import type { ProbeImage } from "./images/helper-host";
+import { messageOf } from "./message-of";
 import { mimeFromExt } from "./mime";
 
 /**
@@ -75,8 +76,7 @@ async function openOrRefuse(
     const header = await probe(filePath, mime);
     return { ...header, filePath: path.resolve(filePath), mime };
   } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    return `${name} could not be opened: ${reason}.`;
+    return `${name} could not be opened: ${messageOf(err)}.`;
   }
 }
 

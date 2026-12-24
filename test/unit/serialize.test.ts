@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   toMosaicFile,
+  withRelPathsFor,
   fromMosaicFile,
 } from "../../src/renderer/model/serialize";
 import { initialFigureState } from "../../src/renderer/model/figure-state";
@@ -30,7 +31,6 @@ describe("toMosaicFile", () => {
     const f = toMosaicFile({
       state: initialFigureState(),
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "/Users/erik/proj/figure.mosaic",
       appVersion: "0.1.0",
       now: () => "2026-05-02T10:00:00Z",
     });
@@ -44,13 +44,15 @@ describe("toMosaicFile", () => {
 
   it("computes posix relPath relative to .mosaic dir", () => {
     const state = { ...initialFigureState(), pool: [SAMPLE_IMG] };
-    const f = toMosaicFile({
-      state,
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "/Users/erik/proj/figure.mosaic",
-      appVersion: "0.1.0",
-      now: () => "2026-05-02T10:00:00Z",
-    });
+    const f = withRelPathsFor(
+      toMosaicFile({
+        state,
+        canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
+        appVersion: "0.1.0",
+        now: () => "2026-05-02T10:00:00Z",
+      }),
+      "/Users/erik/proj/figure.mosaic",
+    );
     expect(f.state.pool[0]!.relPath).toBe("./images/sample.png");
     expect(f.state.pool[0]!.filePath).toBe(
       "/Users/erik/proj/images/sample.png",
@@ -63,13 +65,15 @@ describe("toMosaicFile", () => {
       filePath: "D:\\\\elsewhere\\\\sample.png",
     };
     const state = { ...initialFigureState(), pool: [winImg] };
-    const f = toMosaicFile({
-      state,
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "/Users/erik/proj/figure.mosaic",
-      appVersion: "0.1.0",
-      now: () => "2026-05-02T10:00:00Z",
-    });
+    const f = withRelPathsFor(
+      toMosaicFile({
+        state,
+        canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
+        appVersion: "0.1.0",
+        now: () => "2026-05-02T10:00:00Z",
+      }),
+      "/Users/erik/proj/figure.mosaic",
+    );
     // Different volume: relPath must be undefined; absolute fallback only.
     expect(f.state.pool[0]!.relPath).toBeUndefined();
   });
@@ -84,13 +88,15 @@ describe("toMosaicFile", () => {
       filePath: "C:\\Users\\erik\\proj\\images\\sample.png",
     };
     const state = { ...initialFigureState(), pool: [winImg] };
-    const f = toMosaicFile({
-      state,
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "C:\\Users\\erik\\proj\\figure.mosaic",
-      appVersion: "0.1.0",
-      now: () => "2026-05-02T10:00:00Z",
-    });
+    const f = withRelPathsFor(
+      toMosaicFile({
+        state,
+        canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
+        appVersion: "0.1.0",
+        now: () => "2026-05-02T10:00:00Z",
+      }),
+      "C:\\Users\\erik\\proj\\figure.mosaic",
+    );
     // Stored relPath is always forward-slash so it round-trips on both OSes.
     expect(f.state.pool[0]!.relPath).toBe("./images/sample.png");
   });
@@ -101,13 +107,15 @@ describe("toMosaicFile", () => {
       filePath: "c:\\Users\\erik\\proj\\images\\sample.png",
     };
     const state = { ...initialFigureState(), pool: [winImg] };
-    const f = toMosaicFile({
-      state,
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "C:\\Users\\erik\\proj\\figure.mosaic",
-      appVersion: "0.1.0",
-      now: () => "2026-05-02T10:00:00Z",
-    });
+    const f = withRelPathsFor(
+      toMosaicFile({
+        state,
+        canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
+        appVersion: "0.1.0",
+        now: () => "2026-05-02T10:00:00Z",
+      }),
+      "C:\\Users\\erik\\proj\\figure.mosaic",
+    );
     expect(f.state.pool[0]!.relPath).toBe("./images/sample.png");
   });
 
@@ -117,13 +125,15 @@ describe("toMosaicFile", () => {
       filePath: "D:\\media\\sample.png",
     };
     const state = { ...initialFigureState(), pool: [winImg] };
-    const f = toMosaicFile({
-      state,
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "C:\\Users\\erik\\proj\\figure.mosaic",
-      appVersion: "0.1.0",
-      now: () => "2026-05-02T10:00:00Z",
-    });
+    const f = withRelPathsFor(
+      toMosaicFile({
+        state,
+        canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
+        appVersion: "0.1.0",
+        now: () => "2026-05-02T10:00:00Z",
+      }),
+      "C:\\Users\\erik\\proj\\figure.mosaic",
+    );
     expect(f.state.pool[0]!.relPath).toBeUndefined();
   });
 
@@ -133,13 +143,15 @@ describe("toMosaicFile", () => {
       filePath: "\\\\nas\\lab\\proj\\images\\sample.png",
     };
     const state = { ...initialFigureState(), pool: [uncImg] };
-    const f = toMosaicFile({
-      state,
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "\\\\nas\\lab\\proj\\figure.mosaic",
-      appVersion: "0.1.0",
-      now: () => "2026-05-02T10:00:00Z",
-    });
+    const f = withRelPathsFor(
+      toMosaicFile({
+        state,
+        canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
+        appVersion: "0.1.0",
+        now: () => "2026-05-02T10:00:00Z",
+      }),
+      "\\\\nas\\lab\\proj\\figure.mosaic",
+    );
     expect(f.state.pool[0]!.relPath).toBe("./images/sample.png");
   });
 
@@ -149,43 +161,33 @@ describe("toMosaicFile", () => {
       filePath: "\\\\nas\\other\\sample.png",
     };
     const state = { ...initialFigureState(), pool: [uncImg] };
-    const f = toMosaicFile({
-      state,
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "\\\\nas\\lab\\proj\\figure.mosaic",
-      appVersion: "0.1.0",
-      now: () => "2026-05-02T10:00:00Z",
-    });
+    const f = withRelPathsFor(
+      toMosaicFile({
+        state,
+        canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
+        appVersion: "0.1.0",
+        now: () => "2026-05-02T10:00:00Z",
+      }),
+      "\\\\nas\\lab\\proj\\figure.mosaic",
+    );
     expect(f.state.pool[0]!.relPath).toBeUndefined();
-  });
-
-  it("attaches sha256 if provided in shaByImageId", () => {
-    const state = { ...initialFigureState(), pool: [SAMPLE_IMG] };
-    const f = toMosaicFile({
-      state,
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "/Users/erik/proj/figure.mosaic",
-      appVersion: "0.1.0",
-      now: () => "2026-05-02T10:00:00Z",
-      shaByImageId: { img1: "deadbeef" },
-    });
-    expect(f.state.pool[0]!.sha256).toBe("deadbeef");
   });
 });
 
 describe("fromMosaicFile", () => {
   it("returns the contained FigureState and canvas, stripping relPath/sha256 from runtime pool", () => {
-    const file = toMosaicFile({
+    const saved = toMosaicFile({
       state: { ...initialFigureState(), pool: [SAMPLE_IMG] },
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "/Users/erik/proj/figure.mosaic",
       appVersion: "0.1.0",
       now: () => "2026-05-02T10:00:00Z",
-      shaByImageId: { img1: "deadbeef" },
     });
-    const r = fromMosaicFile(file);
+    const pool = [
+      { ...SAMPLE_IMG, relPath: "./images/sample.png", sha256: "deadbeef" },
+    ];
+    const r = fromMosaicFile({ ...saved, state: { ...saved.state, pool } });
     expect(r.state.pool[0]!.id).toBe("img1");
-    // runtime pool item has no relPath/sha256 — those are loader-side hints.
+    // runtime pool item has no relPath/sha256 — those are for main and old files.
     expect(
       (r.state.pool[0] as unknown as Record<string, unknown>).relPath,
     ).toBeUndefined();
@@ -193,13 +195,6 @@ describe("fromMosaicFile", () => {
       (r.state.pool[0] as unknown as Record<string, unknown>).sha256,
     ).toBeUndefined();
     expect(r.canvas.widthPx).toBe(800);
-    // relink hints surfaced separately for the loader.
-    expect(r.relinkHints[0]).toEqual({
-      imageId: "img1",
-      filePath: "/Users/erik/proj/images/sample.png",
-      relPath: "./images/sample.png",
-      sha256: "deadbeef",
-    });
   });
 });
 
@@ -227,13 +222,15 @@ describe("relink round-trip (2.2)", () => {
 
     // The next save must record the relinked location — path AND a fresh
     // relPath relative to the .mosaic dir — not the stale broken path.
-    const f = toMosaicFile({
-      state,
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "/Users/erik/proj/figure.mosaic",
-      appVersion: "0.1.0",
-      now: () => "2026-05-02T10:00:00Z",
-    });
+    const f = withRelPathsFor(
+      toMosaicFile({
+        state,
+        canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
+        appVersion: "0.1.0",
+        now: () => "2026-05-02T10:00:00Z",
+      }),
+      "/Users/erik/proj/figure.mosaic",
+    );
     expect(f.state.pool[0]!.filePath).toBe(
       "/Users/erik/proj/images/sample.png",
     );
@@ -331,7 +328,6 @@ describe("v1 → v2 migration on fromMosaicFile", () => {
     const f = toMosaicFile({
       state: initialFigureState(),
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "/tmp/x.mosaic",
       appVersion: "0.1.0",
       now: () => "2026-05-09T00:00:00Z",
     });
@@ -417,7 +413,6 @@ describe("serialize — letter halo (optional, backward-compatible)", () => {
     const file = toMosaicFile({
       state,
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "/tmp/x.mosaic",
       appVersion: "0.1.0",
       now: () => "2026-07-11T00:00:00Z",
     });
@@ -450,7 +445,6 @@ describe("serialize — letter halo (optional, backward-compatible)", () => {
     const file = toMosaicFile({
       state,
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "/tmp/x.mosaic",
       appVersion: "0.1.0",
     });
     const back = fromMosaicFile(file);
@@ -517,7 +511,6 @@ describe("serialize — layout v5 (spec 11 carried into v5)", () => {
     const file = toMosaicFile({
       state,
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "/tmp/x.mosaic",
       appVersion: "0.1.0",
       now: () => "2026-05-09T00:00:00.000Z",
     });
@@ -546,7 +539,6 @@ describe("serialize — layout v5 (spec 11 carried into v5)", () => {
     const file = toMosaicFile({
       state: free,
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "/tmp/x.mosaic",
       appVersion: "0.1.0",
     });
     const back = fromMosaicFile(file);

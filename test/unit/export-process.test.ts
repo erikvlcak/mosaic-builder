@@ -1,15 +1,6 @@
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { inflateSync } from "node:zlib";
 import sharp from "sharp";
@@ -29,6 +20,7 @@ import type {
   ExportPicture,
 } from "../../src/preload/api";
 import { pixelsOf } from "../helpers/image-pixels";
+import { tempDir } from "../helpers/temp-dir";
 
 const OVERLAY: ExportOverlay = {
   x: 0,
@@ -38,22 +30,14 @@ const OVERLAY: ExportOverlay = {
   rgba: Uint8Array.of(0, 0, 0, 255),
 };
 
-let dir: string;
+const inDir = tempDir("export-process");
 let job: ExportJob;
-
-beforeAll(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), "mosaic-export-process-"));
-});
-
-afterAll(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
 
 function picture(name: string, x: number): ExportPicture {
   const place = { x, y: 0, width: 10, height: 10 };
   return {
     kind: "picture",
-    filePath: path.join(dir, name),
+    filePath: inDir(name),
     mime: "image/png",
     clip: place,
     target: place,
@@ -65,14 +49,14 @@ function picture(name: string, x: number): ExportPicture {
 }
 
 beforeEach(async () => {
-  const scratchDir = path.join(dir, "scratch");
+  const scratchDir = inDir("scratch");
   await rm(scratchDir, { recursive: true, force: true });
   await mkdir(scratchDir);
   await sharp({
     create: { width: 10, height: 10, channels: 3, background: "#FF0000" },
   })
     .png()
-    .toFile(path.join(dir, "red.png"));
+    .toFile(inDir("red.png"));
   job = {
     format: "tiff",
     depth: 8,
@@ -83,7 +67,7 @@ beforeEach(async () => {
       base: [255, 255, 255],
       panels: [picture("red.png", 0)],
     },
-    outPath: path.join(dir, "out.partial"),
+    outPath: inDir("out.partial"),
     scratchDir,
   };
 });

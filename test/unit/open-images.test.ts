@@ -1,7 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { truncate, writeFile } from "node:fs/promises";
 import sharp, { type Sharp } from "sharp";
 import type { ImageHeader } from "../../src/preload/api";
 import {
@@ -10,22 +8,13 @@ import {
 } from "../../src/main/open-images";
 import { probeImage } from "../../src/main/images/read-image";
 import { tiffBytes } from "../helpers/tiff-bytes";
+import { tempDir } from "../helpers/temp-dir";
 
 type Probe = PickAndProbeInput["probe"];
 
 const HEADER: ImageHeader = { width: 3, height: 2, bitDepth: 8, pages: 1 };
 
-let dir: string;
-
-beforeAll(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), "mosaic-open-"));
-});
-
-afterAll(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
-
-const at = (name: string) => path.join(dir, name);
+const at = tempDir("open");
 
 async function image(name: string, content: Sharp): Promise<void> {
   // sharp's types name a generic Buffer that this @types/node lacks.

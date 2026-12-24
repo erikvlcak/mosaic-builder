@@ -3,6 +3,7 @@ import type {
   WorkingCopyDto,
   WorkingCopyResult,
 } from "../../preload/api";
+import { messageOf } from "../message-of";
 import type { ImageMime } from "../mime";
 import {
   READER_STOPPED,
@@ -126,7 +127,7 @@ export async function loadWorkingCopy(
     return {
       ok: false,
       reason: missing ? "missing" : "unreadable",
-      message: err instanceof Error ? err.message : String(err),
+      message: messageOf(err),
     };
   }
 }

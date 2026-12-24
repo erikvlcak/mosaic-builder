@@ -23,8 +23,9 @@ import type { FigureAction } from "../../model/figure-actions";
 import { setLetterOverride } from "../../model/figure-actions";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
 import { TextField } from "./inputs/TextField";
-import { ColorInputs } from "./inputs/ColorField";
-import { FONT_OPTIONS } from "./inputs/font-options";
+import { ColorInputs, TRANSPARENT_HEX } from "./inputs/ColorField";
+import { BoldItalicButtons } from "./inputs/BoldItalicButtons";
+import { FONT_SELECT_OPTIONS } from "./inputs/font-options";
 
 type LetterOverrideStyle = NonNullable<LetterOverride["style"]>;
 type StyleField = keyof LetterOverrideStyle;
@@ -100,7 +101,7 @@ export function LetterAnnoForm({
     // doesn't jump on toggle (e.g. enabling color override starts from the
     // current global color, not from an arbitrary default).
     if (key === "bgColor") {
-      patchStyle({ bgColor: globalLetters.bgColor ?? "#FFFFFF00" }, true);
+      patchStyle({ bgColor: globalLetters.bgColor ?? TRANSPARENT_HEX }, true);
     } else {
       patchStyle({ [key]: globalLetters[key] }, true);
     }
@@ -115,7 +116,8 @@ export function LetterAnnoForm({
 
   // Un-overridden fields show the global value they currently inherit.
   const effColor = overrideStyle?.color ?? globalLetters.color;
-  const effBg = overrideStyle?.bgColor ?? globalLetters.bgColor ?? "#FFFFFF00";
+  const effBg =
+    overrideStyle?.bgColor ?? globalLetters.bgColor ?? TRANSPARENT_HEX;
   const effFont = overrideStyle?.font ?? globalLetters.font;
   const effSize = overrideStyle?.sizePt ?? globalLetters.sizePt;
   const effBold = overrideStyle?.bold ?? globalLetters.bold;
@@ -143,9 +145,9 @@ export function LetterAnnoForm({
           onChange={(e) => patchStyle({ font: e.currentTarget.value }, true)}
           style={{ width: "100%" }}
         >
-          {FONT_OPTIONS.map((f) => (
-            <option key={f} value={f}>
-              {f.split(",")[0]}
+          {FONT_SELECT_OPTIONS.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
             </option>
           ))}
         </select>
@@ -187,30 +189,12 @@ export function LetterAnnoForm({
           );
         }}
       >
-        <div className="seg" role="group" aria-label="Letter style">
-          <button
-            type="button"
-            className="btn"
-            aria-label="Bold"
-            aria-pressed={effBold}
-            title="Bold"
-            onClick={() => patchStyle({ bold: !effBold }, true)}
-            style={{ fontWeight: 700, minWidth: 32 }}
-          >
-            B
-          </button>
-          <button
-            type="button"
-            className="btn"
-            aria-label="Italic"
-            aria-pressed={effItalic}
-            title="Italic"
-            onClick={() => patchStyle({ italic: !effItalic }, true)}
-            style={{ fontStyle: "italic", minWidth: 32 }}
-          >
-            I
-          </button>
-        </div>
+        <BoldItalicButtons
+          label="Letter style"
+          bold={effBold}
+          italic={effItalic}
+          onChange={(p) => patchStyle(p, true)}
+        />
       </OverrideRow>
 
       <OverrideRow

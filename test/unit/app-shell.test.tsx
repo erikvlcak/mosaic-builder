@@ -12,7 +12,6 @@ const PROJECT: LoadProjectResult = {
   file: toMosaicFile({
     state: initialFigureState(),
     canvas: { widthPx: 100, heightPx: 100, background: "#FFFFFF" },
-    mosaicPath: "/figs/a.mosaic",
     appVersion: "0.0.0",
   }),
   images: [],

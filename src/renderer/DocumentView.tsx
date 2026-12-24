@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -158,7 +159,9 @@ export interface DocumentViewProps {
  * App (design D15, D16). Background tabs stay mounted with display:none so
  * undo history, decoded images, zoom and selection survive a switch.
  */
-export function DocumentView({
+// Memoized: every toast and tab change renders the shell, and all tabs stay
+// mounted.
+export const DocumentView = memo(function DocumentView({
   tabId,
   untitledN,
   isActive,
@@ -582,17 +585,11 @@ export function DocumentView({
     [bitmaps],
   );
 
-  // Enter on a selected placed panel enters Frame mode (same gate as
-  // double-click).
+  // Enter on a selected placed panel does what a double-click does.
   const onEnterFrame = useCallback(() => {
     const sid = selectedIdOf(panelInteraction);
-    if (sid === null) return;
-    const panel = stateRef.current.panels.find((p) => p.id === sid);
-    if (panel === undefined || panel.imageId === undefined) return;
-    if (panel.transform?.fit === "stretch") return;
-    if (!bitmaps.has(panel.imageId)) return;
-    setPanelInteraction({ mode: "editing", panelId: sid });
-  }, [panelInteraction, bitmaps]);
+    if (sid !== null) onPanelDoubleClick(sid);
+  }, [panelInteraction, onPanelDoubleClick]);
 
   const onHoleClick = useCallback(
     (row: number, col: number) => {
@@ -753,13 +750,6 @@ export function DocumentView({
         const item = stateRef.current.pool.find((p) => p.id === imageId);
         if (item === undefined || header === null) continue;
         const { width, height, bitDepth } = header;
-        if (
-          item.width === width &&
-          item.height === height &&
-          item.bitDepth === bitDepth
-        ) {
-          continue;
-        }
         const { filePath, filename, mime } = item;
         dispatch(
           relinkPoolImage(imageId, {
@@ -973,7 +963,6 @@ export function DocumentView({
           heightPx: FIGURE_PX_H,
           background: CANVAS_BG,
         },
-        mosaicPath: projectPath ?? `${docName}.mosaic`,
         appVersion: APP_VERSION,
       });
       const r = await window.api.saveProject({
@@ -1532,7 +1521,7 @@ export function DocumentView({
       </InteractionProvider>
     </DocumentActiveContext.Provider>
   );
-}
+});
 
 function ToolGroup({
   label,

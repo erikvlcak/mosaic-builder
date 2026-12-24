@@ -1,12 +1,14 @@
-import { useId, type Dispatch } from "react";
+import type { Dispatch } from "react";
 import type { TextAnnotation } from "../../model/annotations";
 import type { FigureAction } from "../../model/figure-actions";
 import { updateAnnotation, removeAnnotation } from "../../model/figure-actions";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
 import { TextField } from "./inputs/TextField";
 import { NumberField } from "./inputs/NumberField";
-import { ColorField } from "./inputs/ColorField";
-import { FONT_OPTIONS } from "./inputs/font-options";
+import { ColorField, TRANSPARENT_HEX } from "./inputs/ColorField";
+import { SelectField } from "./inputs/SelectField";
+import { BoldItalicButtons } from "./inputs/BoldItalicButtons";
+import { FONT_SELECT_OPTIONS } from "./inputs/font-options";
 
 interface Props {
   anno: TextAnnotation;
@@ -15,7 +17,6 @@ interface Props {
 }
 
 export function TextAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
-  const fontId = useId();
   function patch(p: Partial<TextAnnotation>, immediate = false): void {
     dispatch(updateAnnotation(anno.id, p));
     if (immediate) commit.flush();
@@ -30,22 +31,12 @@ export function TextAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
         onChange={(text) => patch({ text })}
         onBlur={commit.flush}
       />
-      <label htmlFor={fontId} className="field">
-        <span className="field-label">Font</span>
-        <select
-          id={fontId}
-          aria-label="Font"
-          className="input"
-          value={anno.font}
-          onChange={(e) => patch({ font: e.currentTarget.value }, true)}
-        >
-          {FONT_OPTIONS.map((f) => (
-            <option key={f} value={f}>
-              {f.split(",")[0]}
-            </option>
-          ))}
-        </select>
-      </label>
+      <SelectField
+        label="Font"
+        value={anno.font}
+        options={FONT_SELECT_OPTIONS}
+        onChange={(font) => patch({ font }, true)}
+      />
       <NumberField
         label="Size (pt)"
         value={anno.sizePt}
@@ -56,30 +47,12 @@ export function TextAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
       />
       <div className="field">
         <span className="field-label">Style</span>
-        <div className="seg" role="group" aria-label="Text style">
-          <button
-            type="button"
-            className="btn"
-            aria-label="Bold"
-            aria-pressed={anno.bold}
-            title="Bold"
-            onClick={() => patch({ bold: !anno.bold }, true)}
-            style={{ fontWeight: 700, minWidth: 32 }}
-          >
-            B
-          </button>
-          <button
-            type="button"
-            className="btn"
-            aria-label="Italic"
-            aria-pressed={anno.italic}
-            title="Italic"
-            onClick={() => patch({ italic: !anno.italic }, true)}
-            style={{ fontStyle: "italic", minWidth: 32 }}
-          >
-            I
-          </button>
-        </div>
+        <BoldItalicButtons
+          label="Text style"
+          bold={anno.bold}
+          italic={anno.italic}
+          onChange={(p) => patch(p, true)}
+        />
       </div>
       <ColorField
         label="Color"
@@ -89,7 +62,7 @@ export function TextAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
       />
       <ColorField
         label="Background"
-        value={anno.bgColor ?? "#FFFFFF00"}
+        value={anno.bgColor ?? TRANSPARENT_HEX}
         onChange={(bgColor) => {
           const isTransparent = bgColor.toLowerCase() === "#ffffff00";
           if (isTransparent && anno.bgColor === undefined) {

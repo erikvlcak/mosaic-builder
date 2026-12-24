@@ -1,7 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { writeFile } from "node:fs/promises";
 import sharp from "sharp";
 import { handleHelperRequest } from "../../src/main/images/helper-handler";
 import {
@@ -16,6 +14,7 @@ import type {
 import { ImageRefusedError } from "../../src/main/images/refused";
 import type { ImageHeader, WorkingCopyDto } from "../../src/preload/api";
 import { tiffBytes } from "../helpers/tiff-bytes";
+import { tempDir } from "../helpers/temp-dir";
 
 const PNG = "image/png";
 const TIFF = "image/tiff";
@@ -166,15 +165,7 @@ describe("createImageHelper", () => {
 });
 
 describe("with the real reader behind it", () => {
-  let dir: string;
-
-  beforeAll(async () => {
-    dir = await mkdtemp(path.join(tmpdir(), "mosaic-image-helper-"));
-  });
-
-  afterAll(async () => {
-    await rm(dir, { recursive: true, force: true });
-  });
+  const inDir = tempDir("image-helper");
 
   /** Copies every message, as `postMessage` does between processes. */
   const helper = createImageHelper(() => {
@@ -192,7 +183,7 @@ describe("with the real reader behind it", () => {
   });
 
   async function depth32(): Promise<string> {
-    const file = path.join(dir, "depth32.tif");
+    const file = inDir("depth32.tif");
     const pixels = new Uint8Array(4 * 4 * 4);
     await writeFile(
       file,
@@ -202,7 +193,7 @@ describe("with the real reader behind it", () => {
   }
 
   it("answers with the header and the copy", async () => {
-    const file = path.join(dir, "wide.png");
+    const file = inDir("wide.png");
     await sharp({
       create: { width: 3000, height: 30, channels: 3, background: "red" },
     }).toFile(file);
@@ -225,13 +216,14 @@ describe("with the real reader behind it", () => {
     expect(await refusal(helper.probe(await depth32(), TIFF))).toEqual(
       unsupported,
     );
-    expect(
-      await refusal(helper.loadCopy(path.join(dir, "gone.png"), PNG)),
-    ).toEqual({ code: "missing", reason: "the file is missing" });
+    expect(await refusal(helper.loadCopy(inDir("gone.png"), PNG))).toEqual({
+      code: "missing",
+      reason: "the file is missing",
+    });
   });
 
   it("tells the renderer a missing file from an unreadable one", async () => {
-    const gone = path.join(dir, "gone.png");
+    const gone = inDir("gone.png");
     expect(await loadWorkingCopy(helper, gone, PNG)).toEqual({
       ok: false,
       reason: "missing",

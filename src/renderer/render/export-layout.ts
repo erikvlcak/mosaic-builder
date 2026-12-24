@@ -4,8 +4,8 @@ import type { PanelTransform } from "../model/panels";
 import type { ImagePoolItem } from "../model/pool";
 import type { Figure, Hex } from "../model/types";
 import {
-  baseScale,
   computePanelRects,
+  placedScale,
   rotatedImageDims,
   type PanelRect,
 } from "./coords";
@@ -97,10 +97,7 @@ function targetRect(
 ): PixelRect {
   const visible = visibleImageDims(item, t.crop);
   const image = rotatedImageDims(visible.w, visible.h, t.rotation);
-  const fit = baseScale(rect.w, rect.h, image.w, image.h, t.fit);
-  // Stretch ignores the zoom, as on the canvas.
-  const { sx, sy } =
-    typeof fit === "number" ? { sx: fit * t.zoom, sy: fit * t.zoom } : fit;
+  const { sx, sy } = placedScale(rect.w, rect.h, image.w, image.h, t);
   const w = image.w * sx;
   const h = image.h * sy;
   return {

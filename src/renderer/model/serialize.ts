@@ -4,13 +4,12 @@
  * layer up in the main-process project-io.
  *
  * Path strategy:
- *   - On save: compute `relPath` = posix-style path relative to the .mosaic
- *     file's containing directory, when both paths share a common root.
- *     If they don't (different windows volumes, etc.), omit relPath and
- *     leave `filePath` as the only hint.
+ *   - On save: main adds `relPath` (`withRelPathsFor`) = posix-style path
+ *     relative to the .mosaic file's containing directory, when both paths
+ *     share a common root. If they don't (different windows volumes, etc.),
+ *     it omits relPath and leaves `filePath` as the only hint.
  *   - On load: the runtime `pool[]` strips relPath/sha256 — they're not
- *     part of FigureState. They're returned alongside as `relinkHints`
- *     so the loader can resolve files.
+ *     part of FigureState. Main has resolved the files by then.
  */
 
 import type { FigureState, LetterOverride } from "./figure-state";
@@ -20,38 +19,17 @@ import type { MosaicFile, MosaicFileV5 } from "./schema";
 import { migrateAnnotationsV1ToV2 } from "./migrate-v1-to-v2";
 import { uniformLayoutFor } from "./grid-layout";
 
-export interface RelinkHint {
-  imageId: string;
-  filePath: string;
-  relPath?: string;
-  sha256?: string;
-}
-
 export interface ToMosaicInput {
   state: FigureState;
   canvas: { widthPx: number; heightPx: number; background: string };
-  /** Absolute path to the .mosaic file we're writing to. */
-  mosaicPath: string;
   appVersion: string;
   /** Defaults to `() => new Date().toISOString()`. Test seam. */
   now?: () => string;
-  /** Optional sha256-by-imageId map. */
-  shaByImageId?: Record<string, string>;
 }
 
 export function toMosaicFile(inp: ToMosaicInput): MosaicFileV5 {
   const now = inp.now ?? (() => new Date().toISOString());
-  const baseDir = pathDirname(inp.mosaicPath);
   const stamp = now();
-
-  const pool = inp.state.pool.map((item) => {
-    const out: MosaicFileV5["state"]["pool"][number] = { ...item };
-    const rel = posixRelative(baseDir, item.filePath);
-    if (rel !== null) out.relPath = rel;
-    const sha = inp.shaByImageId?.[item.id];
-    if (sha !== undefined) out.sha256 = sha;
-    return out;
-  });
 
   return {
     schemaVersion: 5,
@@ -60,15 +38,15 @@ export function toMosaicFile(inp: ToMosaicInput): MosaicFileV5 {
     createdAt: stamp,
     modifiedAt: stamp,
     canvas: inp.canvas,
-    state: { ...inp.state, pool } as MosaicFileV5["state"],
+    state: inp.state as MosaicFileV5["state"],
   };
 }
 
 /**
- * Re-derive every pool item's `relPath` for the .mosaic path actually
- * written. The renderer serializes before main knows where a Save As or a
- * first save lands, so a relPath computed then can point at the wrong file
- * (the loader tries relPath before the absolute filePath).
+ * Derive every pool item's `relPath` for the .mosaic path actually written.
+ * Main's job, because the renderer serializes before a Save As or a first save
+ * has a path, and a wrong relPath can point at the wrong file (the loader
+ * tries it before the absolute filePath).
  */
 export function withRelPathsFor(
   file: MosaicFile,
@@ -88,20 +66,18 @@ export function withRelPathsFor(
 export interface FromMosaicResult {
   state: FigureState;
   canvas: { widthPx: number; heightPx: number; background: string };
-  relinkHints: RelinkHint[];
 }
 
 export function fromMosaicFile(file: MosaicFile): FromMosaicResult {
-  const relinkHints: RelinkHint[] = [];
   const runtimePool = file.state.pool.map((item) => {
-    const { relPath, sha256, ...rest } = item as unknown as ImagePoolItem & {
+    const {
+      relPath: _relPath,
+      sha256: _sha256,
+      ...rest
+    } = item as unknown as ImagePoolItem & {
       relPath?: string;
       sha256?: string;
     };
-    const hint: RelinkHint = { imageId: rest.id, filePath: rest.filePath };
-    if (relPath !== undefined) hint.relPath = relPath;
-    if (sha256 !== undefined) hint.sha256 = sha256;
-    relinkHints.push(hint);
     return rest;
   });
   const canvas = {
@@ -159,7 +135,7 @@ export function fromMosaicFile(file: MosaicFile): FromMosaicResult {
     outerGutter: file.state.outerGutter ?? true,
     layout,
   };
-  return { state, canvas, relinkHints };
+  return { state, canvas };
 }
 
 /**

@@ -225,6 +225,23 @@ export function baseScale(
 }
 
 /**
+ * How far a placed image is stretched on each axis, zoom included. The canvas
+ * and the export both take it from here, or the file would not match the
+ * editor. Stretch ignores the zoom.
+ */
+export function placedScale(
+  panelW: number,
+  panelH: number,
+  rotImgW: number,
+  rotImgH: number,
+  { fit, zoom }: PanelTransform,
+): { sx: number; sy: number } {
+  const base = baseScale(panelW, panelH, rotImgW, rotImgH, fit);
+  if (typeof base !== "number") return base;
+  return { sx: base * zoom, sy: base * zoom };
+}
+
+/**
  * Cover-mode clamp envelope (panel-local px). With S = baseScaleCover * zoom:
  *   panX ∈ [-(hx - pw), (hx - pw)], same for panY.
  * If the scaled image is smaller than the panel on an axis (impossible at

@@ -10,7 +10,8 @@ import type {
 } from "../../preload/api";
 import type { PickPathResult } from "../dialogs";
 import type { ProbeImage } from "../images/helper-host";
-import { checkOriginals } from "./check-originals";
+import { messageOf } from "../message-of";
+import { checkOriginals, type OriginalsCheck } from "./check-originals";
 import {
   runExportProcess,
   type ExportProcess,
@@ -215,10 +216,7 @@ export function createExports({ fork, probe, tempDir }: ExportsDeps): Exports {
 
 const CANCELED: ExportResult = { ok: false, reason: "canceled" };
 
-function hasProblem({
-  missing,
-  changed,
-}: Awaited<ReturnType<typeof checkOriginals>>): boolean {
+function hasProblem({ missing, changed }: OriginalsCheck): boolean {
   return missing.length > 0 || changed.length > 0;
 }
 
@@ -235,8 +233,4 @@ async function checkReplaceable(target: string): Promise<void> {
 
 function irreplaceable(target: string): Error {
   return new Error(`${path.basename(target)} can't be replaced`);
-}
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

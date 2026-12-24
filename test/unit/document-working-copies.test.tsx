@@ -171,7 +171,6 @@ async function openProject(
     file: toMosaicFile({
       state: { ...initialFigureState(), pool },
       canvas: { widthPx: 100, heightPx: 100, background: "#FFFFFF" },
-      mosaicPath: filePath,
       appVersion: "0.0.0",
     }),
     images,

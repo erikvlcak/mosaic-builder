@@ -19,6 +19,18 @@ import {
   type WorkingCopyResult,
 } from "./api";
 
+function subscribe<T>(
+  channel: string,
+  handler: (payload: T) => void,
+): () => void {
+  const listener = (_e: Electron.IpcRendererEvent, payload: T): void =>
+    handler(payload);
+  ipcRenderer.on(channel, listener);
+  return () => {
+    ipcRenderer.off(channel, listener);
+  };
+}
+
 const api: MosaicApi = {
   ping: () => ipcRenderer.invoke(API_CHANNELS.ping) as Promise<number>,
   startExport: (request) =>
@@ -40,16 +52,8 @@ const api: MosaicApi = {
   cancelExport: (exportId) => {
     ipcRenderer.send(API_CHANNELS.cancelExport, exportId);
   },
-  onExportProgress(handler) {
-    const listener = (
-      _e: Electron.IpcRendererEvent,
-      progress: ExportProgress,
-    ): void => handler(progress);
-    ipcRenderer.on(EXPORT_PROGRESS_CHANNEL, listener);
-    return () => {
-      ipcRenderer.off(EXPORT_PROGRESS_CHANNEL, listener);
-    };
-  },
+  onExportProgress: (handler) =>
+    subscribe<ExportProgress>(EXPORT_PROGRESS_CHANNEL, handler),
   openImages: () =>
     ipcRenderer.invoke(API_CHANNELS.openImages) as Promise<OpenImagesResult>,
   loadWorkingCopy: (filePath: string, mime: OpenImagesMime) =>
@@ -65,14 +69,7 @@ const api: MosaicApi = {
     ) as Promise<SaveProjectResult>,
   loadProject: () =>
     ipcRenderer.invoke(API_CHANNELS.projectLoad) as Promise<LoadProjectResult>,
-  onMenuEvent(handler) {
-    const listener = (_e: Electron.IpcRendererEvent, ev: MenuEvent): void =>
-      handler(ev);
-    ipcRenderer.on("menu:event", listener);
-    return () => {
-      ipcRenderer.off("menu:event", listener);
-    };
-  },
+  onMenuEvent: (handler) => subscribe<MenuEvent>("menu:event", handler),
   confirmDiscard: (docName: string) =>
     ipcRenderer.invoke(
       API_CHANNELS.confirmDiscard,
@@ -84,24 +81,12 @@ const api: MosaicApi = {
   requestClose: () => {
     ipcRenderer.send(API_CHANNELS.requestClose);
   },
-  onAppEvent(handler) {
+  onAppEvent: (handler) =>
     // Main sends `beforeClose` with no payload: the channel IS the event.
     // Forwarding the (undefined) payload is what kept Save in the close
     // prompt from ever saving (design D14).
-    const listener = (): void => handler(APP_EVENTS.beforeClose);
-    ipcRenderer.on(APP_EVENTS.beforeClose, listener);
-    return () => {
-      ipcRenderer.off(APP_EVENTS.beforeClose, listener);
-    };
-  },
-  onSelectTab(handler) {
-    const listener = (_e: Electron.IpcRendererEvent, tabId: string): void =>
-      handler(tabId);
-    ipcRenderer.on(SELECT_TAB_CHANNEL, listener);
-    return () => {
-      ipcRenderer.off(SELECT_TAB_CHANNEL, listener);
-    };
-  },
+    subscribe(APP_EVENTS.beforeClose, () => handler(APP_EVENTS.beforeClose)),
+  onSelectTab: (handler) => subscribe<string>(SELECT_TAB_CHANNEL, handler),
 };
 
 contextBridge.exposeInMainWorld("api", api);

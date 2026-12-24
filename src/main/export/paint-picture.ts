@@ -292,6 +292,11 @@ function turnedBlock(
   const from = readArea(fd, part, area);
 
   const { channels } = part;
+  // Most pictures: nothing is turned, blended or widened, so `area` is already
+  // the block. The loop below would copy it sample by sample.
+  const isPlain = channels === 3 && part.depth === figure.depth;
+  if (isPlain && rightX === 1 && downY === 1) return from;
+
   const start = ((startY - area.y) * area.width + startX - area.x) * channels;
   const stepRight = (rightY * area.width + rightX) * channels;
   const stepDown = (downY * area.width + downX) * channels;

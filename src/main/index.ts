@@ -24,6 +24,7 @@ import {
   loadWorkingCopy,
   type HelperProcess,
 } from "./images/helper-host";
+import { messageOf } from "./message-of";
 import type { ImageMime } from "./mime";
 import { pickAndProbeImages } from "./open-images";
 import { saveProject, loadProjectFromPath } from "./project-io";
@@ -62,7 +63,7 @@ function forkExportHelper(): ExportProcess {
 
 const figureExports = createExports({
   fork: forkExportHelper,
-  probe: (filePath, mime) => imageHelper.probe(filePath, mime),
+  probe: imageHelper.probe,
   tempDir: app.getPath("temp"),
 });
 
@@ -203,7 +204,7 @@ function registerIpc(): void {
         parent !== null
           ? dialog.showOpenDialog(parent, options)
           : dialog.showOpenDialog(options),
-      probe: (filePath, mime) => imageHelper.probe(filePath, mime),
+      probe: imageHelper.probe,
     });
   });
 
@@ -254,9 +255,7 @@ function registerIpc(): void {
     if (picked.canceled || picked.filePath === undefined) {
       return { ok: false, reason: "canceled" } as const;
     }
-    const r = await loadProjectFromPath(picked.filePath, (filePath, mime) =>
-      imageHelper.probe(filePath, mime),
-    );
+    const r = await loadProjectFromPath(picked.filePath, imageHelper.probe);
     if (!r.ok) {
       return {
         ok: false,
@@ -288,9 +287,8 @@ app
     // A synchronous throw during setup would otherwise fail silently. Surface
     // it (log + native dialog) so the user isn't left with a dead app, then
     // quit — there's no recoverable state at this point.
-    const message = err instanceof Error ? err.message : String(err);
     console.error("Fatal error during startup:", err);
-    dialog.showErrorBox("Mosaic Builder failed to start", message);
+    dialog.showErrorBox("Mosaic Builder failed to start", messageOf(err));
     app.quit();
   });
 

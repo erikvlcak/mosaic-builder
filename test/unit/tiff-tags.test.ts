@@ -1,26 +1,17 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { writeFile } from "node:fs/promises";
 import {
   calibrationFromTags,
   readTiffTags,
   type TiffTags,
 } from "../../src/main/images/tiff-tags";
 import { tiffBytes, type TiffBytesOptions } from "../helpers/tiff-bytes";
+import { tempDir } from "../helpers/temp-dir";
 
-let dir: string;
-
-beforeAll(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), "mosaic-tiff-tags-"));
-});
-
-afterAll(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
+const inDir = tempDir("tiff-tags");
 
 async function tagsOf(bytes: Uint8Array): Promise<TiffTags> {
-  const file = path.join(dir, "image.tif");
+  const file = inDir("image.tif");
   await writeFile(file, bytes);
   return readTiffTags(file);
 }

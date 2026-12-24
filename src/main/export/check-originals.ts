@@ -21,22 +21,34 @@ export async function checkOriginals(
   originals: readonly ExportOriginal[],
   probe: ProbeImage,
 ): Promise<OriginalsCheck> {
+  // All at once, as for an import: one by one, a working copy could get into
+  // the helper's queue before each header.
+  const outcomes = await Promise.all(
+    originals.map((original) => checkOriginal(original, probe)),
+  );
   const result: OriginalsCheck = { missing: [], changed: [] };
-  for (const { imageId, filePath, mime, width, height, stamp } of originals) {
-    try {
-      const sameFile = isSame(await fileStamp(filePath), stamp);
-      const header = await probe(filePath, mime);
-      // Undo can bring back the size that a replaced file had before.
-      const sameSize = header.width === width && header.height === height;
-      if (sameFile && sameSize) continue;
-      result.changed.push({ imageId, header });
-    } catch (err) {
-      if (isMissing(err)) result.missing.push(imageId);
-      // It is there, but no longer an image that can be read.
-      else result.changed.push({ imageId, header: null });
-    }
+  for (const outcome of outcomes) {
+    if (typeof outcome === "string") result.missing.push(outcome);
+    else if (outcome !== null) result.changed.push(outcome);
   }
   return result;
+}
+
+/** Null when nothing changed, and the image's id when its file is gone. */
+async function checkOriginal(
+  { imageId, filePath, mime, width, height, stamp }: ExportOriginal,
+  probe: ProbeImage,
+): Promise<ChangedOriginal | string | null> {
+  try {
+    const sameFile = isSame(await fileStamp(filePath), stamp);
+    const header = await probe(filePath, mime);
+    // Undo can bring back the size that a replaced file had before.
+    const sameSize = header.width === width && header.height === height;
+    return sameFile && sameSize ? null : { imageId, header };
+  } catch (err) {
+    // Otherwise it is there, but no longer an image that can be read.
+    return isMissing(err) ? imageId : { imageId, header: null };
+  }
 }
 
 function isSame(a: FileStamp, b: FileStamp): boolean {

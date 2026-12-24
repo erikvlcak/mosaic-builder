@@ -188,11 +188,13 @@ function filteredRows(figure: FigureFile, y: number, rows: number): Buffer {
   const out = Buffer.allocUnsafe((rowBytes + 1) * rows);
   for (let row = 0; row < rows; row++) {
     const start = row * rowBytes;
-    let to = row * (rowBytes + 1);
-    out[to++] = 1; // Filter type "Sub"
-    for (let i = 0; i < rowBytes; i++) {
-      const left = i < bytesPerPixel ? 0 : from[start + i - bytesPerPixel]!;
-      out[to++] = from[start + i]! - left;
+    const to = row * (rowBytes + 1);
+    out[to] = 1; // Filter type "Sub"
+    // The first pixel has none to its left. Apart from the loop, which runs
+    // for every byte of the figure and is faster without the check.
+    from.copy(out, to + 1, start, start + bytesPerPixel);
+    for (let i = bytesPerPixel; i < rowBytes; i++) {
+      out[to + 1 + i] = from[start + i]! - from[start + i - bytesPerPixel]!;
     }
   }
   return out;

@@ -127,6 +127,13 @@ export function useFigureExport({
   // Closing the tab cancels its export (large images, design D21).
   useEffect(() => cancel, [cancel]);
 
+  const fail = (format: ExportFormat, message: string): void => {
+    pushToast({
+      kind: "error",
+      message: `${FORMATS[format].label} export failed: ${message}`,
+    });
+  };
+
   const stopForMissing = (images: readonly ImagePoolItem[]): void => {
     pushToast({
       kind: "error",
@@ -185,11 +192,6 @@ export function useFigureExport({
     originals: ExportOriginal[],
   ): Promise<void> => {
     const { label, defaultName } = FORMATS[format];
-    const fail = (message: string) =>
-      pushToast({
-        kind: "error",
-        message: `${label} export failed: ${message}`,
-      });
     const size = format === "tiff" ? options.tiff : options.limited;
     const { exportId } = run;
     const started = await window.api.startExport({
@@ -205,7 +207,7 @@ export function useFigureExport({
       if (started.reason === "busy") {
         pushToast({ kind: "info", message: BUSY });
       } else if (started.reason === "failed") {
-        fail(started.message);
+        fail(format, started.message);
       } else if (started.reason === "originals") {
         const { missing, changed } = started;
         if (changed.length > 0) stopForChanged(changed);
@@ -235,7 +237,7 @@ export function useFigureExport({
         message: `Saved ${basename(result.filePath)}${scaledDown}`,
       });
     } else if (result.reason === "failed") {
-      fail(result.message);
+      fail(format, result.message);
     }
   };
 
@@ -258,11 +260,7 @@ export function useFigureExport({
       await exportFigure(current, format, originals);
     } catch (err) {
       window.api.cancelExport(current.exportId);
-      const message = err instanceof Error ? err.message : String(err);
-      pushToast({
-        kind: "error",
-        message: `${label} export failed: ${message}`,
-      });
+      fail(format, err instanceof Error ? err.message : String(err));
     } finally {
       unsubscribe();
       runRef.current = null;

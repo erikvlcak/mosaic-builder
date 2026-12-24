@@ -9,6 +9,7 @@ import type {
   SaveProjectResult,
 } from "../preload/api";
 import type { ProbeImage } from "./images/helper-host";
+import { messageOf } from "./message-of";
 import { mimeFromExt } from "./mime";
 
 export type LoadProjectResult =
@@ -72,7 +73,7 @@ export async function saveProject(
     return {
       ok: false,
       reason: "write-failed",
-      message: e instanceof Error ? e.message : String(e),
+      message: messageOf(e),
     };
   }
 }
@@ -85,7 +86,7 @@ export async function loadProjectFromPath(
   try {
     raw = await readFile(target, "utf8");
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, error: messageOf(e) };
   }
   let parsed: unknown;
   try {
@@ -93,7 +94,7 @@ export async function loadProjectFromPath(
   } catch (e) {
     return {
       ok: false,
-      error: `JSON parse: ${e instanceof Error ? e.message : String(e)}`,
+      error: `JSON parse: ${messageOf(e)}`,
     };
   }
   const v = validateMosaicFile(parsed);

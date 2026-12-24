@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ExportFormat } from "../../../preload/api";
 import {
   pixelLabel,
@@ -33,6 +33,10 @@ export function ExportMenu({
   const [expanded, setExpanded] = useState<ExportFormat | null>(null);
   const wrapRef = useRef<HTMLSpanElement | null>(null);
   const documentActive = useDocumentActive();
+  const close = useCallback((): void => {
+    setOpen(false);
+    setExpanded(null);
+  }, []);
 
   const { limited } = options;
   const pxLabel = pixelLabel(limited);
@@ -48,16 +52,10 @@ export function ExportMenu({
     if (!open || !documentActive) return;
     function onDoc(e: PointerEvent): void {
       if (wrapRef.current === null) return;
-      if (!wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-        setExpanded(null);
-      }
+      if (!wrapRef.current.contains(e.target as Node)) close();
     }
     function onKey(e: KeyboardEvent): void {
-      if (e.key === "Escape") {
-        setOpen(false);
-        setExpanded(null);
-      }
+      if (e.key === "Escape") close();
     }
     document.addEventListener("pointerdown", onDoc);
     document.addEventListener("keydown", onKey);
@@ -65,14 +63,13 @@ export function ExportMenu({
       document.removeEventListener("pointerdown", onDoc);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open, documentActive]);
+  }, [open, documentActive, close]);
 
   // Close the menu after a run is dispatched so the toast (success/error) is
   // the single feedback surface.
   function start(format: ExportFormat): void {
     void onExport(format);
-    setOpen(false);
-    setExpanded(null);
+    close();
   }
 
   const item = {

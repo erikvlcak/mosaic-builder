@@ -15,6 +15,7 @@ import {
   TRANSPARENT_HEX,
   isTransparentHex,
 } from "../Properties/inputs/ColorField";
+import { BoldItalicButtons } from "../Properties/inputs/BoldItalicButtons";
 import { CornerField } from "../Properties/inputs/CornerField";
 import { SelectField } from "../Properties/inputs/SelectField";
 import { FONT_SELECT_OPTIONS } from "../Properties/inputs/font-options";
@@ -98,30 +99,12 @@ export function LettersStylePopover({
       />
       <div className="field">
         <span className="field-label">Style</span>
-        <div className="seg" role="group" aria-label="Letter style">
-          <button
-            type="button"
-            className="btn"
-            aria-label="Bold"
-            aria-pressed={letters.bold}
-            title="Bold"
-            onClick={() => patch({ bold: !letters.bold }, true)}
-            style={{ fontWeight: 700, minWidth: 32 }}
-          >
-            B
-          </button>
-          <button
-            type="button"
-            className="btn"
-            aria-label="Italic"
-            aria-pressed={letters.italic}
-            title="Italic"
-            onClick={() => patch({ italic: !letters.italic }, true)}
-            style={{ fontStyle: "italic", minWidth: 32 }}
-          >
-            I
-          </button>
-        </div>
+        <BoldItalicButtons
+          label="Letter style"
+          bold={letters.bold}
+          italic={letters.italic}
+          onChange={(p) => patch(p, true)}
+        />
       </div>
       <ColorField
         label="Color"

@@ -29,7 +29,6 @@ function open(images: ResolvedImageDto[]) {
     file: toMosaicFile({
       state: { ...initialFigureState(), pool: [SAVED] },
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      mosaicPath: "/old/fig.mosaic",
       appVersion: "0.1.0",
     }),
     images,

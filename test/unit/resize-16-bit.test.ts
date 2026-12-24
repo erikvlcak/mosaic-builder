@@ -1,22 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { closeSync, openSync, writeFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import sharp from "sharp";
 import { bytesOf } from "../../src/main/export/figure-file";
 import { resizedRows, type Kernel } from "../../src/main/export/resize-16-bit";
+import { tempDir } from "../helpers/temp-dir";
 
 const WHITE = [65535, 65535, 65535];
-let dir: string;
-
-beforeAll(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), "mosaic-resize-"));
-});
-
-afterAll(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
+const inDir = tempDir("resize");
 
 interface Source {
   pixels: Uint16Array;
@@ -33,7 +23,7 @@ function resized(
   kernel: Kernel,
   [x, y, w, h]: Place = [0, 0, toWidth, toHeight],
 ): number[][] {
-  const file = path.join(dir, "source");
+  const file = inDir("source");
   writeFileSync(file, bytesOf(pixels));
   const fd = openSync(file, "r");
   try {

@@ -1,23 +1,13 @@
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   chmod,
   mkdir,
-  mkdtemp,
   readdir,
   readFile,
   rm,
   stat,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { checkOriginals } from "../../src/main/export/check-originals";
 import type { ExportProcess } from "../../src/main/export/export-host";
@@ -35,30 +25,23 @@ import type {
   ExportRequest,
   ImageHeader,
 } from "../../src/preload/api";
+import { tempDir } from "../helpers/temp-dir";
 
 const HEADER: ImageHeader = { width: 5, height: 4, bitDepth: 8, pages: 1 };
 
-let root: string;
+const inRoot = tempDir("exports");
 let out: string;
 let temp: string;
 let original: ExportOriginal;
 
-beforeAll(async () => {
-  root = await mkdtemp(path.join(tmpdir(), "mosaic-exports-"));
-});
-
-afterAll(async () => {
-  await rm(root, { recursive: true, force: true });
-});
-
 beforeEach(async () => {
-  out = path.join(root, "out");
-  temp = path.join(root, "temp");
+  out = inRoot("out");
+  temp = inRoot("temp");
   for (const folder of [out, temp]) {
     await rm(folder, { recursive: true, force: true });
     await mkdir(folder);
   }
-  const filePath = path.join(root, "a.png");
+  const filePath = inRoot("a.png");
   await writeFile(filePath, "original");
   const { size, mtimeMs } = await stat(filePath);
   original = {
@@ -93,7 +76,7 @@ describe("checkOriginals", () => {
   );
 
   it("finds a file that is gone", async () => {
-    expect(await check(original.stamp, path.join(root, "gone.png"))).toEqual({
+    expect(await check(original.stamp, inRoot("gone.png"))).toEqual({
       missing: ["a"],
       changed: [],
     });

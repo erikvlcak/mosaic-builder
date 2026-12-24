@@ -2,7 +2,12 @@ import type { Figure, HardCodedPanel } from "../model/types";
 import type { PanelTransform } from "../model/panels";
 import type { ImagePoolItem } from "../model/pool";
 import type { ImageLoadStatus } from "../image/working-copy-store";
-import { computePanelRects, rotatedImageDims, type PanelRect } from "./coords";
+import {
+  computePanelRects,
+  placedScale,
+  rotatedImageDims,
+  type PanelRect,
+} from "./coords";
 import { drawAnnotations } from "./draw-annotations";
 
 /**
@@ -223,20 +228,12 @@ function drawPanelImage(
   ctx.translate(rect.x + rect.w / 2, rect.y + rect.h / 2);
   ctx.translate(t.panX, t.panY);
 
-  if (t.fit === "stretch") {
-    // Anisotropic — ignore zoom. Rotation in Stretch produces a useful
-    // 90°/270° anisotropic effect, so we still apply it below.
-    const { w: rw, h: rh } = rotatedImageDims(cw, ch, t.rotation);
-    ctx.scale(rect.w / rw, rect.h / rh);
-  } else {
-    const { w: rw, h: rh } = rotatedImageDims(cw, ch, t.rotation);
-    const S =
-      t.fit === "cover"
-        ? Math.max(rect.w / rw, rect.h / rh)
-        : Math.min(rect.w / rw, rect.h / rh);
-    ctx.scale(S * t.zoom, S * t.zoom);
-  }
+  const { w: rw, h: rh } = rotatedImageDims(cw, ch, t.rotation);
+  const scale = placedScale(rect.w, rect.h, rw, rh, t);
+  ctx.scale(scale.sx, scale.sy);
 
+  // Rotation in Stretch produces a useful 90°/270° anisotropic effect, so it
+  // applies to every fit.
   if (t.rotation !== 0) {
     ctx.rotate((t.rotation * Math.PI) / 180);
   }

@@ -1,8 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { readdirSync } from "node:fs";
-import { mkdtemp, rm, truncate } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { truncate } from "node:fs/promises";
 import sharp from "sharp";
 import { FigureFile } from "../../src/main/export/figure-file";
 import { paintPicture } from "../../src/main/export/paint-picture";
@@ -24,19 +22,10 @@ import {
 } from "../../src/renderer/render/coords";
 import { exportLayout } from "../../src/renderer/render/export-layout";
 import { picturesOf } from "../helpers/export-pictures";
+import { tempDir } from "../helpers/temp-dir";
 import { pixelsOf } from "../helpers/image-pixels";
 
-let dir: string;
-const inDir = (name: string) => path.join(dir, name);
-
-beforeAll(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), "mosaic-paint-picture-"));
-});
-
-afterAll(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
-
+const inDir = tempDir("paint-picture");
 interface Painting {
   width: number;
   height: number;
@@ -208,7 +197,9 @@ describe("paintPicture", () => {
       depth: 16,
       picture: { filePath: await flat16(1, 12345), mime: "image/tiff" },
     });
-    const left = readdirSync(dir).filter((name) => name.startsWith("scratch"));
+    const left = readdirSync(inDir()).filter((name) =>
+      name.startsWith("scratch"),
+    );
     expect(left).toEqual([]);
   });
 

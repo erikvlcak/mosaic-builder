@@ -2,6 +2,7 @@ import { statfsSync } from "node:fs";
 import path from "node:path";
 import type { ExportLayout } from "../../preload/api";
 import { ImageRefusedError } from "../images/refused";
+import { messageOf } from "../message-of";
 import { encodeJpeg, encodePdf, encodePng } from "./encode";
 import type { ExportCommand, ExportJob, ExportReport } from "./export-protocol";
 import { FigureFile } from "./figure-file";
@@ -129,7 +130,7 @@ function failureMessage(err: unknown, job: ExportJob | undefined): string {
   const folders =
     job === undefined ? [] : [job.scratchDir, path.dirname(job.outPath)];
   if (folders.some(isFull)) return "the disk is full";
-  return err instanceof Error ? err.message : String(err);
+  return messageOf(err);
 }
 
 function isFull(folder: string): boolean {

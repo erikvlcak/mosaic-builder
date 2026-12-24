@@ -1,7 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { stat, writeFile } from "node:fs/promises";
 import { deflateSync } from "node:zlib";
 import sharp, { type Sharp } from "sharp";
 import type { ImageMime } from "../../src/main/mime";
@@ -9,24 +7,17 @@ import type { WorkingCopyDto } from "../../src/preload/api";
 import { makeWorkingCopy, probeImage } from "../../src/main/images/read-image";
 import { ImageRefusedError } from "../../src/main/images/refused";
 import { tiffBytes, type TiffBytesOptions } from "../helpers/tiff-bytes";
+import { tempDir } from "../helpers/temp-dir";
 
 const PNG = "image/png";
 const JPEG = "image/jpeg";
 const TIFF = "image/tiff";
 const DAMAGED = "the file is damaged or its format is not supported";
 
-let dir: string;
-
-beforeAll(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), "mosaic-read-image-"));
-});
-
-afterAll(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
+const inDir = tempDir("read-image");
 
 async function saved(name: string, content: Sharp | Uint8Array) {
-  const file = path.join(dir, name);
+  const file = inDir(name);
   // sharp's types name a generic Buffer that this @types/node lacks.
   const bytes =
     content instanceof Uint8Array
@@ -232,7 +223,7 @@ describe("refusals", () => {
     ["gone.jpg", JPEG],
     ["gone.tif", TIFF],
   ])("calls %s missing", async (name, mime) => {
-    const file = path.join(dir, name);
+    const file = inDir(name);
     const missing = { code: "missing", reason: "the file is missing" };
     expect(await refusal(probeImage(file, mime))).toEqual(missing);
     expect(await refusal(makeWorkingCopy(file, mime))).toEqual(missing);

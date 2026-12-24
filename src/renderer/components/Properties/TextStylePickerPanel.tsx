@@ -1,8 +1,9 @@
-import { useId } from "react";
 import type { DefaultTextStyle } from "../../model/default-text-style";
 import { NumberField } from "./inputs/NumberField";
-import { ColorField } from "./inputs/ColorField";
-import { FONT_OPTIONS } from "./inputs/font-options";
+import { ColorField, TRANSPARENT_HEX } from "./inputs/ColorField";
+import { SelectField } from "./inputs/SelectField";
+import { BoldItalicButtons } from "./inputs/BoldItalicButtons";
+import { FONT_SELECT_OPTIONS } from "./inputs/font-options";
 
 interface Props {
   value: DefaultTextStyle;
@@ -10,29 +11,18 @@ interface Props {
 }
 
 export function TextStylePickerPanel({ value, onChange }: Props): JSX.Element {
-  const fontId = useId();
   function patch(p: Partial<DefaultTextStyle>): void {
     onChange({ ...value, ...p });
   }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <label htmlFor={fontId} className="field">
-        <span className="field-label">Font</span>
-        <select
-          id={fontId}
-          aria-label="Font"
-          className="input"
-          value={value.font}
-          onChange={(e) => patch({ font: e.currentTarget.value })}
-        >
-          {FONT_OPTIONS.map((f) => (
-            <option key={f} value={f}>
-              {f.split(",")[0]}
-            </option>
-          ))}
-        </select>
-      </label>
+      <SelectField
+        label="Font"
+        value={value.font}
+        options={FONT_SELECT_OPTIONS}
+        onChange={(font) => patch({ font })}
+      />
       <NumberField
         label="Size (pt)"
         value={value.sizePt}
@@ -42,30 +32,12 @@ export function TextStylePickerPanel({ value, onChange }: Props): JSX.Element {
       />
       <div className="field">
         <span className="field-label">Style</span>
-        <div className="seg" role="group" aria-label="Text style">
-          <button
-            type="button"
-            className="btn"
-            aria-label="Bold"
-            aria-pressed={value.bold}
-            title="Bold"
-            onClick={() => patch({ bold: !value.bold })}
-            style={{ fontWeight: 700, minWidth: 32 }}
-          >
-            B
-          </button>
-          <button
-            type="button"
-            className="btn"
-            aria-label="Italic"
-            aria-pressed={value.italic}
-            title="Italic"
-            onClick={() => patch({ italic: !value.italic })}
-            style={{ fontStyle: "italic", minWidth: 32 }}
-          >
-            I
-          </button>
-        </div>
+        <BoldItalicButtons
+          label="Text style"
+          bold={value.bold}
+          italic={value.italic}
+          onChange={patch}
+        />
       </div>
       <ColorField
         label="Color"
@@ -74,7 +46,7 @@ export function TextStylePickerPanel({ value, onChange }: Props): JSX.Element {
       />
       <ColorField
         label="Background"
-        value={value.bgColor ?? "#FFFFFF00"}
+        value={value.bgColor ?? TRANSPARENT_HEX}
         onChange={(bgColor) => {
           const isTransparent = bgColor.toLowerCase() === "#ffffff00";
           if (isTransparent && value.bgColor === undefined) return;

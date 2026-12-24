@@ -12,7 +12,7 @@ import type {
   LetterOverride,
   LetterPattern,
 } from "./figure-state";
-import { initialFigureState, newPanelId } from "./figure-state";
+import { newPanelId } from "./figure-state";
 import { resizePanels } from "./grid-resize";
 import {
   canMergeSelection,
@@ -103,7 +103,6 @@ export type FigureAction =
   | { type: "DELETE_PANEL"; panelId: string }
   | { type: "RESTORE_PANEL_AT"; row: number; col: number }
   | { type: "RESET_TO_STATE"; state: FigureState }
-  | { type: "RESET_FIGURE" }
   | {
       type: "SET_TRACK_WEIGHT";
       axis: "row" | "col";
@@ -278,7 +277,6 @@ export const resetToState = (state: FigureState): FigureAction => ({
   type: "RESET_TO_STATE",
   state,
 });
-export const resetFigureAction = (): FigureAction => ({ type: "RESET_FIGURE" });
 export const setTrackWeightAction = (
   axis: "row" | "col",
   index: number,
@@ -436,11 +434,12 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
     }
 
     case "RELINK_POOL_IMAGE": {
-      const idx = s.pool.findIndex((p) => p.id === a.imageId);
-      if (idx < 0) return s;
-      const pool = s.pool.map((p) =>
-        p.id === a.imageId ? { ...p, ...a.patch } : p,
-      );
+      const item = s.pool.find((p) => p.id === a.imageId);
+      if (item === undefined) return s;
+      const next = { ...item, ...a.patch };
+      const fields = Object.keys(a.patch) as (keyof typeof a.patch)[];
+      if (fields.every((k) => next[k] === item[k])) return s;
+      const pool = s.pool.map((p) => (p === item ? next : p));
       return { ...s, pool };
     }
 
@@ -1112,9 +1111,6 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
     case "RESET_TO_STATE": {
       return a.state;
     }
-
-    case "RESET_FIGURE":
-      return initialFigureState();
 
     case "SET_TRACK_WEIGHT": {
       if (s.layout.kind !== "uniform") return s;

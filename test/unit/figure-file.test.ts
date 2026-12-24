@@ -1,7 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtemp, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { stat } from "node:fs/promises";
 import sharp from "sharp";
 import {
   FigureFile,
@@ -9,21 +7,14 @@ import {
 } from "../../src/main/export/figure-file";
 import { tiffBytes } from "../../src/renderer/model/export-size";
 import { pixelsOf } from "../helpers/image-pixels";
+import { tempDir } from "../helpers/temp-dir";
 
-let dir: string;
+const inDir = tempDir("figure-file");
 let made = 0;
-
-beforeAll(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), "mosaic-figure-file-"));
-});
-
-afterAll(async () => {
-  await rm(dir, { recursive: true, force: true });
-});
 
 function figureFile(opts: Partial<FigureFileOptions> = {}): FigureFile {
   made += 1;
-  return new FigureFile(path.join(dir, `${made}.tif`), {
+  return new FigureFile(inDir(`${made}.tif`), {
     width: 6,
     height: 4,
     depth: 8,
