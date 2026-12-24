@@ -3,7 +3,14 @@ import type { CanvasZoom } from "../../hooks/useCanvasZoom";
 import type { OpenMenu } from "../../hooks/useDocumentMenu";
 import type { FigureAction } from "../../model/figure-actions";
 import type { FigureState } from "../../model/figure-state";
+import type { CellCoord } from "../../model/merge";
 import { ContextMenu } from "./ContextMenu";
+import {
+  EmptyPanelMenu,
+  GapMenu,
+  HiddenPanelMenu,
+  ImageMenu,
+} from "./PanelMenus";
 import { PaneMenu } from "./PaneMenu";
 
 /** What the menus read and call. */
@@ -12,6 +19,24 @@ export interface MenuEnv {
   dispatch: Dispatch<FigureAction>;
   zoom: Pick<CanvasZoom, "fit" | "actualSize" | "zoomIn" | "zoomOut">;
   onAddImages: () => void;
+  /** null when not framing. */
+  framedPanelId: string | null;
+  canFrame: (panelId: string) => boolean;
+  /** Whether the image can be shown: Crop and Calibrate need it. */
+  hasPicture: (imageId: string) => boolean;
+  onFrame: (panelId: string) => void;
+  onDoneFraming: () => void;
+  onCrop: (panelId: string) => void;
+  onCalibrate: (imageId: string) => void;
+  onAddText: (fx: number, fy: number) => void;
+  onAddSymbol: (fx: number, fy: number) => void;
+  /** Opens calibration first when the image has none. */
+  onAddScaleBar: (panelId: string) => void;
+  onBrowse: (panelId: string) => void;
+  /** The Shift-clicked cells. */
+  mergeSelection: readonly CellCoord[];
+  onMerge: () => void;
+  onUnmerge: (panelId: string) => void;
 }
 
 interface Props {
@@ -45,7 +70,7 @@ export function DocumentMenu({
 
 /** The menu's accessible name and its items. */
 function contentFor(
-  { target }: OpenMenu,
+  { target, fx, fy }: OpenMenu,
   env: MenuEnv,
 ): { label: string; items: JSX.Element } | null {
   switch (target.kind) {
@@ -55,9 +80,31 @@ function contentFor(
         items: <PaneMenu zoom={env.zoom} onAddImages={env.onAddImages} />,
       };
     case "image":
+      return {
+        label: "Image",
+        items: <ImageMenu panelId={target.panelId} fx={fx} fy={fy} env={env} />,
+      };
     case "empty-panel":
+      return {
+        label: "Empty panel",
+        items: (
+          <EmptyPanelMenu panelId={target.panelId} fx={fx} fy={fy} env={env} />
+        ),
+      };
     case "hidden-panel":
+      return {
+        label: "Hidden panel",
+        items: (
+          <HiddenPanelMenu panelId={target.panelId} dispatch={env.dispatch} />
+        ),
+      };
     case "gap":
+      return {
+        label: "Deleted panel",
+        items: (
+          <GapMenu row={target.row} col={target.col} dispatch={env.dispatch} />
+        ),
+      };
     case "gutter":
     case "text":
     case "symbol":

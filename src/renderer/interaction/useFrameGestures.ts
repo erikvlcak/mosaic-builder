@@ -218,6 +218,8 @@ export function useFrameGestures(args: {
       const cur = s.current;
       const t = cur.target;
       if (t === null) return;
+      // Text can be typed on the image while framing.
+      if (isTypingTarget(e.target)) return;
       const intent = resolvePointerDown({
         frameMode: true,
         spaceHeld: cur.spaceHeld,

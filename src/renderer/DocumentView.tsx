@@ -22,7 +22,14 @@ import {
   type Tool,
 } from "./components/Toolbar/AnnotationToolbar";
 import { DocumentMenu } from "./components/ContextMenu/DocumentMenu";
-import { AnnotationInteractionLayer } from "./components/Annotations/AnnotationInteractionLayer";
+import {
+  AnnotationInteractionLayer,
+  type AnnotationLayerHandle,
+} from "./components/Annotations/AnnotationInteractionLayer";
+import {
+  newScaleBar,
+  newSymbol,
+} from "./components/Annotations/new-annotation";
 import { CalibrationModal } from "./components/Annotations/CalibrationModal";
 import { RelinkModal } from "./components/Modals/RelinkModal";
 import { CropImageModal } from "./components/Modals/CropImageModal";
@@ -82,7 +89,6 @@ import {
   addAnnotation,
   unplacePanel,
 } from "./model/figure-actions";
-import type { ScaleBarAnnotation } from "./model/annotations";
 import type { Corner } from "./model/global-style";
 import { useHistoryReducer } from "./state/use-history-reducer";
 import { isDirty } from "./state/dirty";
@@ -90,7 +96,7 @@ import { projectStateFrom } from "./state/load-project";
 import { emptySelection, singleSelectedId } from "./state/anno-selection";
 import type { ImagePoolItem } from "./model/pool";
 import { deriveFigure } from "./model/figure-derivations";
-import { gridHitAt } from "./interaction/figure-hit";
+import { gridHitAt, type HitFigure } from "./interaction/figure-hit";
 import type { CanvasSelection } from "./interaction/menu-target";
 import { computePanelRects, type PanelRect } from "./render/coords";
 import {
@@ -138,9 +144,6 @@ import type {
 const CANVAS_BG = "#FFFFFF";
 const FIGURE_PX_W = 800;
 const FIGURE_PX_H = 600;
-// Matches the interaction layer's Z_SCALEBAR — scale bars sit above other
-// annotations so they can't be hidden behind them.
-const Z_SCALEBAR = 10;
 
 export interface DocumentViewProps {
   tabId: string;
@@ -248,6 +251,7 @@ export const DocumentView = memo(function DocumentView({
   // The cssW × cssH canvas box inside the scroll pane — panel rects are
   // relative to it (frame gestures hit-test against it).
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const annotationLayerRef = useRef<AnnotationLayerHandle | null>(null);
 
   const imagesByIdMemo = useMemo<Map<string, ImagePoolItem>>(() => {
     const m = new Map<string, ImagePoolItem>();
@@ -421,19 +425,35 @@ export const DocumentView = memo(function DocumentView({
 
   const onMerge = useCallback(() => {
     const cells = selection.asCoords();
-    const check = canMergeSelection(stateRef.current.panels, cells);
-    if (!check.ok) return;
+    const { panels } = stateRef.current;
+    if (!canMergeSelection(panels, cells).ok) return;
     dispatch(mergeCells(cells));
     selection.clear();
+    // The merged panel is a new one. Undo would bring an old one back selected.
+    setPanelInteraction((pi) => {
+      const focused = panels.find((p) => p.id === focusedIdOf(pi));
+      return focused !== undefined &&
+        selection.isSelected(focused.row, focused.col)
+        ? null
+        : pi;
+    });
   }, [selection, dispatch]);
+
+  const unmerge = useCallback(
+    (panelId: string) => {
+      dispatch(unmergePanelAction(panelId));
+      setPanelInteraction(null);
+    },
+    [dispatch],
+  );
 
   const onUnmerge = useCallback(() => {
     if (focusedPanelId === null) return;
     const p = stateRef.current.panels.find((x) => x.id === focusedPanelId);
     if (p === undefined) return;
     if (p.rowSpan === 1 && p.colSpan === 1) return;
-    dispatch(unmergePanelAction(focusedPanelId));
-  }, [focusedPanelId, dispatch]);
+    unmerge(focusedPanelId);
+  }, [focusedPanelId, unmerge]);
 
   const focusedPanel = useMemo(
     () =>
@@ -586,20 +606,31 @@ export const DocumentView = memo(function DocumentView({
     [dispatch, importFromPicker, selectedThumbId],
   );
 
+  // Stretch fit has no framing degrees of freedom (the image always fills the
+  // panel). The same without a picture: if it never came, the panel would be
+  // stuck editing.
+  const canFrame = useCallback(
+    (panelId: string): boolean => {
+      const panel = stateRef.current.panels.find((p) => p.id === panelId);
+      return (
+        panel?.imageId !== undefined &&
+        panel.transform?.fit !== "stretch" &&
+        bitmaps.has(panel.imageId)
+      );
+    },
+    [bitmaps],
+  );
+
   const onPanelDoubleClick = useCallback(
     (panelId: string) => {
       const panel = stateRef.current.panels.find((p) => p.id === panelId);
       if (panel === undefined || panel.imageId === undefined) return;
-      // Stretch fit has no framing degrees of freedom (the image always
-      // fills the panel) — select instead of entering Frame mode. The same
-      // without a picture: if it never came, the panel would be stuck editing.
-      if (panel.transform?.fit === "stretch" || !bitmaps.has(panel.imageId)) {
-        setPanelInteraction({ mode: "selected", panelId });
-        return;
-      }
-      setPanelInteraction({ mode: "editing", panelId });
+      setPanelInteraction({
+        mode: canFrame(panelId) ? "editing" : "selected",
+        panelId,
+      });
     },
-    [bitmaps],
+    [canFrame],
   );
 
   // Enter on a selected placed panel does what a double-click does.
@@ -854,9 +885,9 @@ export const DocumentView = memo(function DocumentView({
     return panel.transform?.fit;
   }, [panelInteraction, state.panels]);
   useEffect(() => {
-    const canFrame =
+    const isFramable =
       editingPanelFit !== undefined && editingPanelFit !== "stretch";
-    setPanelInteraction((pi) => demoteEditingIfUnframable(pi, canFrame));
+    setPanelInteraction((pi) => demoteEditingIfUnframable(pi, isFramable));
   }, [editingPanelFit]);
 
   const onExitFrame = useCallback(() => {
@@ -899,16 +930,17 @@ export const DocumentView = memo(function DocumentView({
     flushFieldCommit();
     history.commit();
   };
+  const hit: HitFigure = {
+    figure,
+    panelRectsById: panelRectsByIdMemo,
+    imagesById: imagesByIdMemo,
+  };
   const documentMenu = useDocumentMenu({
     scrollRef: scrollRef as React.RefObject<HTMLElement>,
     wrapperRef: wrapperRef as React.RefObject<HTMLElement>,
     figurePxPerCssPx: FIGURE_PX_W / zoom.cssW,
     state,
-    hit: {
-      figure,
-      panelRectsById: panelRectsByIdMemo,
-      imagesById: imagesByIdMemo,
-    },
+    hit,
     framedPanelId: frameTarget?.panelId ?? null,
     selection: {
       panelId: focusedPanelId,
@@ -967,11 +999,17 @@ export const DocumentView = memo(function DocumentView({
     [bitmaps, imageStatus, imagesByIdMemo, pushToast],
   );
 
+  const openCalibration = useCallback(
+    (imageId: string) => {
+      if (requirePicture(imageId)) setCalibratingImageId(imageId);
+    },
+    [requirePicture],
+  );
   const onCalibrate = useCallback(() => {
-    if (selectedImagePanel?.imageId === undefined) return;
-    if (!requirePicture(selectedImagePanel.imageId)) return;
-    setCalibratingImageId(selectedImagePanel.imageId);
-  }, [selectedImagePanel, requirePicture]);
+    if (selectedImagePanel?.imageId !== undefined) {
+      openCalibration(selectedImagePanel.imageId);
+    }
+  }, [selectedImagePanel, openCalibration]);
 
   // Scale tool clicked an uncalibrated panel: open the calibration modal for
   // its image and remember the panel so we can place the bar on success.
@@ -984,29 +1022,37 @@ export const DocumentView = memo(function DocumentView({
     [requirePicture],
   );
 
-  // Calibration succeeded — if it was triggered by the scale tool, place the
-  // scale bar the user originally asked for into the stashed panel.
+  const addScaleBar = useCallback(
+    (panelId: string) => {
+      const panel = stateRef.current.panels.find((p) => p.id === panelId);
+      if (panel?.imageId === undefined) return;
+      dispatch(
+        addAnnotation(
+          newScaleBar(panelId, panel.imageId, defaultScalebarStyle),
+        ),
+      );
+      history.commit();
+    },
+    [defaultScalebarStyle, dispatch, history],
+  );
+
+  // Calibration succeeded — if it was opened to add a scale bar, place the
+  // bar the user originally asked for into the stashed panel.
   const onScalebarCalibrated = useCallback(() => {
     if (pendingScalebarPanelId === null) return;
-    const panelId = pendingScalebarPanelId;
     setPendingScalebarPanelId(null);
-    const panel = stateRef.current.panels.find((p) => p.id === panelId);
-    if (panel === undefined || panel.imageId === undefined) return;
-    const bar: ScaleBarAnnotation = {
-      id: crypto.randomUUID(),
-      kind: "scalebar",
-      z: Z_SCALEBAR,
-      panelId,
-      imageId: panel.imageId,
-      lengthValue: defaultScalebarStyle.lengthValue,
-      lengthUnit: defaultScalebarStyle.lengthUnit,
-      ...(defaultScalebarStyle.cornerOverride !== undefined
-        ? { cornerOverride: defaultScalebarStyle.cornerOverride }
-        : {}),
-    };
-    dispatch(addAnnotation(bar));
-    history.commit();
-  }, [pendingScalebarPanelId, defaultScalebarStyle, dispatch, history]);
+    addScaleBar(pendingScalebarPanelId);
+  }, [pendingScalebarPanelId, addScaleBar]);
+
+  const onAddScaleBar = (panelId: string): void => {
+    const imageId = state.panels.find((p) => p.id === panelId)?.imageId;
+    if (imageId === undefined) return;
+    if (imagesByIdMemo.get(imageId)?.calibration === undefined) {
+      onRequestCalibration(imageId, panelId);
+    } else {
+      addScaleBar(panelId);
+    }
+  };
 
   const openCrop = useCallback(
     (panelId: string) => {
@@ -1471,6 +1517,7 @@ export const DocumentView = memo(function DocumentView({
                     );
                   })()}
                   <AnnotationInteractionLayer
+                    ref={annotationLayerRef}
                     activeTool={activeTool}
                     defaultSymbolStyle={defaultSymbolStyle}
                     defaultTextStyle={defaultTextStyle}
@@ -1543,6 +1590,24 @@ export const DocumentView = memo(function DocumentView({
                 dispatch,
                 zoom,
                 onAddImages: () => void onAddImagesClick(),
+                framedPanelId: frameTarget?.panelId ?? null,
+                canFrame,
+                hasPicture: (imageId) => bitmaps.has(imageId),
+                onFrame: onPanelDoubleClick,
+                onDoneFraming: onExitFrame,
+                onCrop: openCrop,
+                onCalibrate: openCalibration,
+                onAddText: (fx, fy) =>
+                  annotationLayerRef.current?.openTextAt(fx, fy),
+                onAddSymbol: (fx, fy) =>
+                  dispatch(
+                    addAnnotation(newSymbol(fx, fy, defaultSymbolStyle, hit)),
+                  ),
+                onAddScaleBar,
+                onBrowse: onPanelBrowseClick,
+                mergeSelection: selection.asCoords(),
+                onMerge,
+                onUnmerge: unmerge,
               }}
               onClose={closeMenu}
               onSettle={settleEdits}

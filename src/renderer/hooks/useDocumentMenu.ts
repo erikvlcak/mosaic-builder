@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { isMenuKey, isTextEntry } from "../components/ContextMenu/menu-keys";
-import { menuHitsAt, type HitFigure } from "../interaction/figure-hit";
+import { menuHitsAt, panelAt, type HitFigure } from "../interaction/figure-hit";
 import { isMenuPress } from "../interaction/hit-test";
 import type { MenuHits, MenuTarget } from "../interaction/intents";
 import {
@@ -27,7 +27,10 @@ export interface OpenMenu {
   /** Where it opens, in window coordinates. */
   x: number;
   y: number;
-  /** The same point in figure px; from the keyboard, the object's middle. */
+  /**
+   * The same point in figure px. The object's middle from the keyboard, and in
+   * Frame mode when the click was beside the image's panel.
+   */
   fx: number;
   fy: number;
 }
@@ -100,10 +103,14 @@ export function useDocumentMenu(args: Args): {
       // The system's Cut, Copy and Paste menu opens there (D21).
       if (isTextEntry(e.target)) return;
       e.preventDefault();
-      const { state, hit } = s.current;
+      const { state, hit, framedPanelId } = s.current;
       const { fx, fy } = figurePoint(s.current, e.clientX, e.clientY);
       const target = resolveAndSelect(menuHitsAt(state, hit, fx, fy));
-      open({ target, x: e.clientX, y: e.clientY, fx, fy });
+      const isBeside =
+        framedPanelId !== null &&
+        panelAt(hit.panelRectsById, fx, fy) !== framedPanelId;
+      const middle = isBeside ? targetMiddle(target, state, hit) : null;
+      open({ target, x: e.clientX, y: e.clientY, fx, fy, ...middle });
     },
     [open, resolveAndSelect],
   );
