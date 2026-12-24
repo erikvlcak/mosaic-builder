@@ -137,6 +137,8 @@ export type OpenImagesResult =
       refused: string[];
     };
 
+export type ExportFormat = "png" | "jpeg" | "tiff" | "pdf";
+
 /** In px of the finished file. */
 export interface PixelRect {
   x: number;
