@@ -27,6 +27,7 @@ import {
   type AnnotationLayerHandle,
 } from "./components/Annotations/AnnotationInteractionLayer";
 import {
+  duplicateAnnotations,
   newScaleBar,
   newSymbol,
 } from "./components/Annotations/new-annotation";
@@ -77,7 +78,7 @@ import {
   flipPanelH,
   flipPanelV,
   resetPanelTransform,
-  removeAnnotation,
+  bulkRemoveAnnos,
   placeIntoPanel,
   restorePanelAt,
   setTrackWeightAction,
@@ -87,16 +88,25 @@ import {
   removeFromPool,
   resetToState,
   addAnnotation,
+  addAnnotations,
   unplacePanel,
 } from "./model/figure-actions";
 import type { Corner } from "./model/global-style";
 import { useHistoryReducer } from "./state/use-history-reducer";
 import { isDirty } from "./state/dirty";
 import { projectStateFrom } from "./state/load-project";
-import { emptySelection, singleSelectedId } from "./state/anno-selection";
+import {
+  emptySelection,
+  setSelection,
+  singleSelectedId,
+} from "./state/anno-selection";
 import type { ImagePoolItem } from "./model/pool";
 import { deriveFigure } from "./model/figure-derivations";
-import { gridHitAt, type HitFigure } from "./interaction/figure-hit";
+import {
+  gridHitAt,
+  isUserAnno,
+  type HitFigure,
+} from "./interaction/figure-hit";
 import type { CanvasSelection } from "./interaction/menu-target";
 import { computePanelRects, type PanelRect } from "./render/coords";
 import {
@@ -724,23 +734,22 @@ export const DocumentView = memo(function DocumentView({
     selectedThumbId,
   ]);
 
+  const removeAnnotations = useCallback(
+    (ids: readonly string[]): void => {
+      dispatch(bulkRemoveAnnos([...ids]));
+      setSelectedAnnotationIds(emptySelection());
+    },
+    [dispatch],
+  );
+
   // Returns true when the keystroke was consumed — annotations keep
   // priority over panel unplacing in useKeyboardShortcuts' Delete branch.
   const onDeleteAnnotation = useCallback((): boolean => {
     if (annotationEditing) return true; // an inline editor owns the keystroke
     if (selectedAnnotationIds.size === 0) return false;
-    if (selectedAnnotationIds.size === 1) {
-      const id = singleSelectedId(selectedAnnotationIds);
-      if (id !== null) dispatch(removeAnnotation(id));
-    } else {
-      dispatch({
-        type: "BULK_REMOVE_ANNOS",
-        ids: Array.from(selectedAnnotationIds),
-      });
-    }
-    setSelectedAnnotationIds(emptySelection());
+    removeAnnotations([...selectedAnnotationIds]);
     return true;
-  }, [selectedAnnotationIds, annotationEditing, dispatch]);
+  }, [selectedAnnotationIds, annotationEditing, removeAnnotations]);
 
   // Delete/Backspace with a placed panel focused (and no annotation
   // selected): return the image to the tray. The panel stays selected —
@@ -967,6 +976,16 @@ export const DocumentView = memo(function DocumentView({
       missingImages.length === 0,
   });
   const closeMenu = documentMenu.close;
+
+  const duplicate = (ids: readonly string[]): void => {
+    // The figure leaves out what is on a hidden panel.
+    const visible = figure.annotations
+      .filter(isUserAnno)
+      .filter((a) => ids.includes(a.id));
+    const copies = duplicateAnnotations(visible, hit);
+    dispatch(addAnnotations(copies));
+    setSelectedAnnotationIds(setSelection(copies.map((a) => a.id)));
+  };
 
   // Hint bar context — a pure projection of the interaction state.
   const hintContext: HintContext = {
@@ -1608,6 +1627,8 @@ export const DocumentView = memo(function DocumentView({
                 mergeSelection: selection.asCoords(),
                 onMerge,
                 onUnmerge: unmerge,
+                onDuplicate: duplicate,
+                onDeleteAnnotations: removeAnnotations,
               }}
               onClose={closeMenu}
               onSettle={settleEdits}

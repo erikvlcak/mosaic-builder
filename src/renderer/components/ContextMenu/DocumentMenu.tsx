@@ -4,6 +4,7 @@ import type { OpenMenu } from "../../hooks/useDocumentMenu";
 import type { FigureAction } from "../../model/figure-actions";
 import type { FigureState } from "../../model/figure-state";
 import type { CellCoord } from "../../model/merge";
+import { SeveralMenu, SymbolMenu, TextMenu } from "./AnnotationMenus";
 import { ContextMenu } from "./ContextMenu";
 import {
   EmptyPanelMenu,
@@ -37,6 +38,8 @@ export interface MenuEnv {
   mergeSelection: readonly CellCoord[];
   onMerge: () => void;
   onUnmerge: (panelId: string) => void;
+  onDuplicate: (annotationIds: readonly string[]) => void;
+  onDeleteAnnotations: (annotationIds: readonly string[]) => void;
 }
 
 interface Props {
@@ -79,6 +82,28 @@ function contentFor(
         label: "Canvas",
         items: <PaneMenu zoom={env.zoom} onAddImages={env.onAddImages} />,
       };
+    case "text":
+    case "symbol": {
+      const anno = env.state.annotations.find(
+        (a) => a.id === target.annotationId,
+      );
+      if (anno?.kind === "text") {
+        return { label: "Text", items: <TextMenu anno={anno} env={env} /> };
+      }
+      if (anno?.kind === "symbol") {
+        return { label: "Symbol", items: <SymbolMenu anno={anno} env={env} /> };
+      }
+      return null;
+    }
+    case "annotations": {
+      const annos = env.state.annotations.filter((a) =>
+        target.annotationIds.includes(a.id),
+      );
+      return {
+        label: "Annotations",
+        items: <SeveralMenu annos={annos} env={env} />,
+      };
+    }
     case "image":
       return {
         label: "Image",
@@ -106,10 +131,7 @@ function contentFor(
         ),
       };
     case "gutter":
-    case "text":
-    case "symbol":
     case "scalebar":
-    case "annotations":
     case "letter":
     case "tray-image":
       return null;

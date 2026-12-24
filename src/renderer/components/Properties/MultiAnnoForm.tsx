@@ -220,7 +220,7 @@ export function MultiAnnoForm({
  * when no anno has a color at all (e.g. a scalebar-only selection, which
  * would already have hidden Color in a future iteration).
  */
-function firstColor(annos: Annotation[]): string {
+export function firstColor(annos: readonly Annotation[]): string {
   for (const a of annos) {
     if (a.kind === "text" && a.color !== undefined) return a.color;
     if (a.kind === "symbol" && a.color !== undefined) return a.color;
