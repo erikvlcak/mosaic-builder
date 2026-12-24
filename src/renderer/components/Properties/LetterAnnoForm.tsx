@@ -22,6 +22,7 @@ import type { LetterStyle } from "../../model/global-style";
 import type { FigureAction } from "../../model/figure-actions";
 import { setLetterOverride } from "../../model/figure-actions";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
+import { NumberInput } from "./inputs/NumberField";
 import { TextField } from "./inputs/TextField";
 import { ColorInputs, TRANSPARENT_HEX } from "./inputs/ColorField";
 import { BoldItalicButtons } from "./inputs/BoldItalicButtons";
@@ -175,23 +176,13 @@ export function LetterAnnoForm({
         overridden={sizeOverridden}
         onToggle={(on) => setOverrideEnabled("sizePt", on)}
       >
-        <input
-          type="number"
-          aria-label="Size (pt)"
-          className="input"
+        <NumberInput
+          label="Size (pt)"
           value={effSize}
           min={4}
           max={144}
-          onChange={(e) => {
-            const raw = e.currentTarget.value;
-            if (raw === "") return;
-            const n = Number(raw);
-            if (!Number.isFinite(n)) return;
-            const clamped = Math.max(4, Math.min(144, n));
-            patchStyle({ sizePt: clamped });
-          }}
+          onChange={(sizePt) => patchStyle({ sizePt })}
           onBlur={commit.flush}
-          style={{ width: "100%" }}
         />
       </OverrideRow>
 
