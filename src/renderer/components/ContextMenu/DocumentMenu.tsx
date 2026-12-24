@@ -71,6 +71,7 @@ export function DocumentMenu({
     <ContextMenu
       x={menu.x}
       y={menu.y}
+      beside={menu.beside}
       label={content.label}
       onClose={onClose}
       onSettle={onSettle}

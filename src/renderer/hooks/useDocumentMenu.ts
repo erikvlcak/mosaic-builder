@@ -7,6 +7,7 @@ import {
   type PointerEvent,
   type RefObject,
 } from "react";
+import type { Box } from "../components/ContextMenu/place-menu";
 import { isMenuKey, isTextEntry } from "../components/ContextMenu/menu-keys";
 import { menuHitsAt, panelAt, type HitFigure } from "../interaction/figure-hit";
 import { isMenuPress } from "../interaction/hit-test";
@@ -16,7 +17,7 @@ import {
   selectedUserAnnoIds,
   selectionFor,
   targetExists,
-  targetMiddle,
+  targetRect,
   type CanvasSelection,
 } from "../interaction/menu-target";
 import { resolveContextMenu } from "../interaction/resolve";
@@ -33,6 +34,8 @@ export interface OpenMenu {
    */
   fx: number;
   fy: number;
+  /** The label, letter, symbol or scale bar it edits, in window coordinates. */
+  beside?: Box;
 }
 
 interface Args {
@@ -112,8 +115,16 @@ export function useDocumentMenu(args: Args): {
       const isBeside =
         framedPanelId !== null &&
         panelAt(hit.panelRectsById, fx, fy) !== framedPanelId;
-      const middle = isBeside ? targetMiddle(target, state, hit) : null;
-      open({ target, x: e.clientX, y: e.clientY, fx, fy, ...middle });
+      const middle = isBeside ? targetMiddle(target, s.current) : null;
+      open({
+        target,
+        x: e.clientX,
+        y: e.clientY,
+        fx,
+        fy,
+        ...middle,
+        ...besideBox(target, s.current),
+      });
     },
     [open, resolveAndSelect],
   );
@@ -127,7 +138,11 @@ export function useDocumentMenu(args: Args): {
       e.preventDefault();
       const { state, selection } = s.current;
       const target = resolveAndSelect(hitsOfSelection(state, selection));
-      open({ target, ...keyboardAnchor(s.current, target) });
+      open({
+        target,
+        ...keyboardAnchor(s.current, target),
+        ...besideBox(target, s.current),
+      });
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -168,19 +183,59 @@ function figurePoint(
   };
 }
 
+/** In figure px, or null when the object has no place. */
+function targetMiddle(
+  target: MenuTarget,
+  { state, hit }: Args,
+): { fx: number; fy: number } | null {
+  const rect = targetRect(target, state, hit);
+  if (rect === null) return null;
+  return { fx: rect.x + rect.w / 2, fy: rect.y + rect.h / 2 };
+}
+
+/**
+ * The menu of a small object would hide just what it changes. A panel is
+ * large, and its menu opens at the click like any other.
+ */
+function besideBox(target: MenuTarget, args: Args): { beside?: Box } {
+  switch (target.kind) {
+    case "text":
+    case "symbol":
+    case "scalebar":
+    case "letter":
+      break;
+    default:
+      return {};
+  }
+  const { wrapperRef, figurePxPerCssPx, state, hit } = args;
+  const rect = targetRect(target, state, hit);
+  const box = wrapperRef.current?.getBoundingClientRect();
+  if (rect === null || box === undefined) return {};
+  const left = box.left + rect.x / figurePxPerCssPx;
+  const top = box.top + rect.y / figurePxPerCssPx;
+  return {
+    beside: {
+      left,
+      top,
+      right: left + rect.w / figurePxPerCssPx,
+      bottom: top + rect.h / figurePxPerCssPx,
+    },
+  };
+}
+
 /** The object's middle, or the nearest visible point of the pane. */
 function keyboardAnchor(
   args: Args,
   target: MenuTarget,
 ): Omit<OpenMenu, "target"> {
-  const { scrollRef, wrapperRef, figurePxPerCssPx, state, hit } = args;
+  const { scrollRef, wrapperRef, figurePxPerCssPx } = args;
   const pane = scrollRef.current;
   const box = wrapperRef.current?.getBoundingClientRect();
   if (pane === null || box === undefined) return { x: 0, y: 0, fx: 0, fy: 0 };
   const { left, top } = pane.getBoundingClientRect();
   // Without the scroll bars.
   const { clientWidth: width, clientHeight: height } = pane;
-  const middle = targetMiddle(target, state, hit);
+  const middle = targetMiddle(target, args);
   if (middle === null) {
     const x = left + width / 2;
     const y = top + height / 2;

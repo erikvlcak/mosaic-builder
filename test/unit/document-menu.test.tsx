@@ -611,6 +611,25 @@ describe("useDocumentMenu", () => {
     expect(result.current.menu).toMatchObject(place);
   });
 
+  it("opens beside what it edits, and on top of a panel", () => {
+    const besideWith = (selection: object) => {
+      const { result, unmount } = open(STATE, {
+        selection: { ...NOTHING, ...selection },
+      });
+      shiftF10();
+      const { beside } = result.current.menu!;
+      unmount();
+      return beside;
+    };
+    // The label is at (100, 100) in the figure.
+    const beside = besideWith({ annotationIds: new Set(["t1"]) });
+    expect(beside).toMatchObject({ left: 50, top: 50 });
+    expect(beside!.right).toBeGreaterThan(50);
+    expect(besideWith({ annotationIds: letter })).toBeDefined();
+    expect(besideWith({ panelId: A.id })).toBeUndefined();
+    expect(besideWith({ annotationIds: both })).toBeUndefined();
+  });
+
   it("Shift+F10 stays inside the pane when the object is scrolled away", () => {
     const wide = { ...STATE, annotations: [label("t1", 2), label("t2", 2)] };
     const selection = { ...NOTHING, annotationIds: new Set(["t1"]) };

@@ -156,19 +156,19 @@ export function targetExists(target: MenuTarget, state: FigureState): boolean {
   }
 }
 
-/** The middle of the object in figure px, or null when it has no place. */
-export function targetMiddle(
+/** The rect around the object in figure px, or null when it has no place. */
+export function targetRect(
   target: MenuTarget,
   state: FigureState,
   hit: HitFigure,
-): { fx: number; fy: number } | null {
+): PanelRect | null {
   const rects = targetRects(target, state, hit);
   if (rects.length === 0) return null;
   const left = Math.min(...rects.map((r) => r.x));
   const right = Math.max(...rects.map((r) => r.x + r.w));
   const top = Math.min(...rects.map((r) => r.y));
   const bottom = Math.max(...rects.map((r) => r.y + r.h));
-  return { fx: (left + right) / 2, fy: (top + bottom) / 2 };
+  return { x: left, y: top, w: right - left, h: bottom - top };
 }
 
 function targetRects(

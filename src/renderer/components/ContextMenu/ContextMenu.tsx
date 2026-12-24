@@ -16,7 +16,7 @@ import {
 import { createPortal } from "react-dom";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 import { controlForKey, isNumberStep, isTextEntry } from "./menu-keys";
-import { placeMenu } from "./place-menu";
+import { placeMenu, type Box } from "./place-menu";
 
 interface Menu {
   /** Makes an instant change its own undo step, apart from a pending edit. */
@@ -37,6 +37,8 @@ interface Props {
   /** The point it opens at, in window coordinates. */
   x: number;
   y: number;
+  /** What it edits, when that should stay in sight. */
+  beside?: Box | undefined;
   /** Accessible name of the menu. */
   label: string;
   onClose: () => void;
@@ -57,6 +59,7 @@ interface Props {
 export function ContextMenu({
   x,
   y,
+  beside,
   label,
   onClose,
   onSettle,
@@ -69,9 +72,12 @@ export function ContextMenu({
   onCloseRef.current = onClose;
   const onSettleRef = useRef(onSettle);
   onSettleRef.current = onSettle;
+  // Where the object was when the menu opened: a menu that followed a growing
+  // label would move away from the pointer on its "+".
+  const besideRef = useRef(beside);
   const documentActive = useDocumentActive();
   const [place, setPlace] = useState(() =>
-    placeMenu({ x, y, width: 0, height: 0, ...windowSize() }),
+    placeMenu({ x, y, width: 0, height: 0, ...windowSize(), beside }),
   );
 
   const menu = useMemo(() => {
@@ -102,6 +108,7 @@ export function ContextMenu({
         width: el.offsetWidth,
         height: el.scrollHeight + borders,
         ...windowSize(),
+        beside: besideRef.current,
       });
       setPlace((now) =>
         now.left === next.left &&
