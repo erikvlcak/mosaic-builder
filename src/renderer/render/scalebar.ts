@@ -1,5 +1,5 @@
 import type { ScaleBarAnnotation } from "../model/annotations";
-import type { Corner, ScaleBarStyle } from "../model/global-style";
+import type { ScaleBarStyle } from "../model/global-style";
 import type { Calibration, ImagePoolItem } from "../model/pool";
 import type { PanelCrop, PanelTransform } from "../model/panels";
 import {
@@ -143,7 +143,6 @@ export function scaleBarRect(
 
 export interface PlacedScaleBar {
   rect: PanelRect;
-  corner: Corner;
   /** Null when labels are off. `x` is its center, `y` its baseline. */
   label: { text: string; x: number; y: number } | null;
 }
@@ -181,7 +180,7 @@ export function placeScaleBar(
     barLength,
     style.thicknessPx,
   );
-  if (!style.showLabel) return { rect, corner, label: null };
+  if (!style.showLabel) return { rect, label: null };
 
   // µm rendered as the literal U+00B5 micro sign.
   const unitGlyph = bar.lengthUnit === "um" ? "µm" : bar.lengthUnit;
@@ -195,5 +194,5 @@ export function placeScaleBar(
     x: rect.x + rect.w / 2,
     y: isTopCorner ? rect.y + rect.h + 2 + style.sizePt : rect.y - 2,
   };
-  return { rect, corner, label };
+  return { rect, label };
 }

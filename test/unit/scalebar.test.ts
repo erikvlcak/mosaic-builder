@@ -295,11 +295,7 @@ describe("placeScaleBar", () => {
   ] as const)(
     "puts the bar and its label in the %s corner",
     (corner, rect, label) => {
-      const placed = {
-        rect,
-        corner: corner as Corner,
-        label: { text: "50 µm", ...label },
-      };
+      const placed = { rect, label: { text: "50 µm", ...label } };
       const other: Corner = corner === "br" ? "tl" : "br";
       const own = { ...BAR, cornerOverride: corner };
       expect(
