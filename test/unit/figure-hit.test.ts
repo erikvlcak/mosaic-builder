@@ -12,6 +12,7 @@ import type { MenuHits } from "../../src/renderer/interaction/intents";
 import type {
   ScaleBarAnnotation,
   SymbolAnnotation,
+  TextAnnotation,
 } from "../../src/renderer/model/annotations";
 import {
   initialFigureState,
@@ -134,6 +135,37 @@ describe("annotationRect of a scale bar", () => {
     const { calibration: _, ...uncalibrated } = IMAGE;
     expect(barRect({ image: uncalibrated })).toBeNull();
     expect(barRect({ bar: { lengthValue: 0 } })).toBeNull();
+  });
+});
+
+describe("annotationRect of a text", () => {
+  const TEXT: TextAnnotation = {
+    id: "text",
+    kind: "text",
+    z: 1,
+    x: 50,
+    y: 60,
+    text: "",
+    font: "Arial",
+    sizePt: 20,
+    bold: false,
+    italic: false,
+    color: "#000000",
+  };
+
+  // A character is 0.6 × 20 wide and a line 1.2 × 20 high.
+  it.each([
+    ["one line", "abc", 36, 24],
+    ["the widest of its lines", "ab\nabcd\nc", 48, 72],
+    ["empty lines", "ab\n\n", 24, 72],
+  ])("covers %s", (_, text, w, h) => {
+    const hit = hitFigure(initialFigureState());
+    expect(annotationRect({ ...TEXT, text }, hit)).toEqual({
+      x: 50,
+      y: 60,
+      w,
+      h,
+    });
   });
 });
 

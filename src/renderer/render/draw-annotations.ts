@@ -34,6 +34,7 @@ import type { ImagePoolItem } from "../model/pool";
 import type { PanelRect } from "./coords";
 import type { DrawCtx } from "./draw-figure";
 import { placeScaleBar } from "./scalebar";
+import { lineHeight, textLines } from "./text-lines";
 import { SYMBOL_LIBRARY_BY_ID } from "../symbols/library";
 
 export interface AnnotationDrawDeps {
@@ -251,25 +252,34 @@ function drawText(
   ctx.textBaseline = "top";
   ctx.textAlign = "left";
 
-  const textWidth = ctx.measureText(t.text).width;
+  const lines = textLines(t.text).map((text, i) => ({
+    text,
+    y: t.y + i * lineHeight(sizePx),
+  }));
 
   if (t.bgColor !== undefined) {
     const padX = 2;
     const padY = 1;
+    const textWidth = Math.max(
+      ...lines.map(({ text }) => ctx.measureText(text).width),
+    );
+    const textHeight = (lines.length - 1) * lineHeight(sizePx) + sizePx;
     ctx.fillStyle = t.bgColor;
     ctx.fillRect(
       t.x - padX,
       t.y - padY,
       textWidth + padX * 2,
-      sizePx + padY * 2,
+      textHeight + padY * 2,
     );
   }
 
   if (t.halo === true) {
-    drawHalo(ctx, t.text, t.x, t.y, t.color);
+    // All before the first fill, or a line's halo would cover the descenders
+    // of the line above it.
+    for (const { text, y } of lines) drawHalo(ctx, text, t.x, y, t.color);
   }
   ctx.fillStyle = t.color;
-  ctx.fillText(t.text, t.x, t.y);
+  for (const { text, y } of lines) ctx.fillText(text, t.x, y);
 }
 
 function drawSymbol(ctx: DrawCtx, a: SymbolAnnotation): void {

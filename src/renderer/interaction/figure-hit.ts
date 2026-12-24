@@ -16,6 +16,7 @@ import {
   type PanelRect,
 } from "../render/coords";
 import { placeScaleBar } from "../render/scalebar";
+import { lineHeight, textLines } from "../render/text-lines";
 import type { MenuHits, PanelMenuKind } from "./intents";
 
 /**
@@ -66,13 +67,9 @@ export const MIN_HIT_PX = 8;
 // In figure px, however thin the gutter is, so that it can be grabbed.
 export const GUTTER_STRIP_PX = 12;
 
-// Text is not measured: a character is about 0.6 of the size wide, and a line
-// 1.2 of it high.
+// Text is not measured: a character is about 0.6 of the size wide.
 function textWidth(text: string, sizePx: number): number {
   return text.length * sizePx * 0.6;
-}
-function lineHeight(sizePx: number): number {
-  return sizePx * 1.2;
 }
 
 function contains(r: PanelRect, fx: number, fy: number): boolean {
@@ -184,13 +181,16 @@ function scaleBarHitRect(
  */
 export function annotationRect(a: UserAnno, hit: HitFigure): PanelRect | null {
   switch (a.kind) {
-    case "text":
+    case "text": {
+      const lines = textLines(a.text);
+      const widths = lines.map((line) => textWidth(line, a.sizePt));
       return {
         x: a.x,
         y: a.y,
-        w: Math.max(MIN_HIT_PX, textWidth(a.text, a.sizePt)),
-        h: lineHeight(a.sizePt),
+        w: Math.max(MIN_HIT_PX, ...widths),
+        h: lines.length * lineHeight(a.sizePt),
       };
+    }
     case "symbol": {
       const half = a.sizePx / 2;
       return { x: a.x - half, y: a.y - half, w: a.sizePx, h: a.sizePx };
