@@ -36,7 +36,7 @@ export function hintFor(
     return "Click to place · Shift-click to place several · Esc cancel";
   }
   if (ctx.frameMode) {
-    return `Drag to position · ${zoomChord} to zoom · Arrows nudge · 0 reset · Esc done`;
+    return `Drag to position · ${zoomChord} to zoom · Arrows nudge · 0 reset · Right-click for actions · Esc done`;
   }
   if (ctx.selection === "placed-panel") {
     return "Drag image to another panel to move or swap · Double-click to frame · Right-click for actions · Delete removes · Shift-click cells to merge";

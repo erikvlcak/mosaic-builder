@@ -47,8 +47,8 @@ describe("hintFor — one hint per interaction state (spec Part 3 table)", () =>
     {
       name: "frame mode",
       ctx: { ...BASE, frameMode: true },
-      mac: "Drag to position · ⌘Scroll to zoom · Arrows nudge · 0 reset · Esc done",
-      pc: "Drag to position · Ctrl+Scroll to zoom · Arrows nudge · 0 reset · Esc done",
+      mac: "Drag to position · ⌘Scroll to zoom · Arrows nudge · 0 reset · Right-click for actions · Esc done",
+      pc: "Drag to position · Ctrl+Scroll to zoom · Arrows nudge · 0 reset · Right-click for actions · Esc done",
     },
     {
       name: "tool armed",
