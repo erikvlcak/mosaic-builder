@@ -8,6 +8,7 @@ import {
 } from "./history";
 import { figureReducer, type FigureAction } from "../model/figure-actions";
 import { type FigureState } from "../model/figure-state";
+import { sameValue } from "../model/same-value";
 
 /**
  * Action types whose dispatches do NOT push a history snapshot. They mutate
@@ -33,7 +34,7 @@ interface HistoryControls {
   /**
    * Push the *current* state onto the undo stack. Call this on
    * `pointerup` after a drag-driven sequence of transient dispatches.
-   * No-ops if the current state is identical (===) to the last commit.
+   * No-ops if the current state holds the same values as the last commit.
    */
   commit: (this: void) => void;
   canUndo: boolean;
@@ -56,6 +57,19 @@ type CombinedAction =
   | { kind: "redo" }
   | { kind: "commit" };
 
+/**
+ * `c` with its transient changes made into one undo step. An edit that ends
+ * where it began is no step: retyping a size of 12 goes by way of 1.
+ */
+function sealed(c: Combined): Combined {
+  if (c.state === c.lastCommitted) return c;
+  if (sameValue(c.state, c.lastCommitted)) {
+    return { ...c, state: c.lastCommitted };
+  }
+  const history = pushHistory(c.history, c.lastCommitted, c.state);
+  return { ...c, history, lastCommitted: c.state };
+}
+
 function combinedReducer(c: Combined, ca: CombinedAction): Combined {
   switch (ca.kind) {
     case "dispatch": {
@@ -73,21 +87,11 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
       const history = pushHistory(c.history, c.lastCommitted, next);
       return { state: next, history, lastCommitted: next };
     }
-    case "commit": {
-      if (c.state === c.lastCommitted) return c;
-      const history = pushHistory(c.history, c.lastCommitted, c.state);
-      return { ...c, history, lastCommitted: c.state };
-    }
+    case "commit":
+      return sealed(c);
     case "undo": {
       // First flush any uncommitted transient changes so undo affects them too.
-      const base =
-        c.state === c.lastCommitted
-          ? c
-          : {
-              ...c,
-              history: pushHistory(c.history, c.lastCommitted, c.state),
-              lastCommitted: c.state,
-            };
+      const base = sealed(c);
       const u = undoHistory(base.history, base.state);
       if (u === null) return base;
       return { state: u.next, history: u.history, lastCommitted: u.next };
@@ -98,14 +102,7 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
       // if committed. Flushing clears `future` (pushHistory), which correctly
       // makes redo a no-op here — new edits after an undo fork the timeline and
       // invalidate the redo stack.
-      const base =
-        c.state === c.lastCommitted
-          ? c
-          : {
-              ...c,
-              history: pushHistory(c.history, c.lastCommitted, c.state),
-              lastCommitted: c.state,
-            };
+      const base = sealed(c);
       const r = redoHistory(base.history, base.state);
       if (r === null) return base;
       return { state: r.next, history: r.history, lastCommitted: r.next };

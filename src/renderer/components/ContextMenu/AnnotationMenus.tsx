@@ -92,15 +92,11 @@ export function SymbolMenu({
     env.dispatch(updateAnnotation(anno.id, p));
 
   function fillButton(label: string, fillMode: FillMode): JSX.Element {
-    const pressed = anno.fillMode === fillMode;
     return (
       <MenuButton
         label={label}
-        pressed={pressed}
-        onPress={() => {
-          // Every patch makes a new state, so this would be an empty undo step.
-          if (!pressed) patch({ fillMode });
-        }}
+        pressed={anno.fillMode === fillMode}
+        onPress={() => patch({ fillMode })}
       />
     );
   }

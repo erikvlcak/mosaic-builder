@@ -649,6 +649,15 @@ describe("figureReducer (transform actions)", () => {
     );
   });
 
+  it("a reset, or the same calibration again, changes nothing twice", () => {
+    const s0 = withPool(IMG_CAL);
+    const pid = panelIdAt(s0, 0, 0);
+    const s = figureReducer(s0, placeIntoPanel("cal", pid));
+    expect(figureReducer(s, resetPanelTransform(pid))).toBe(s);
+    const same = { ...IMG_CAL.calibration! };
+    expect(figureReducer(s, setImageCalibration("cal", same))).toBe(s);
+  });
+
   it("RESET_PANEL_TRANSFORM no-ops on panel without image", () => {
     const s0 = initialFigureState();
     const pid = panelIdAt(s0, 0, 0);
@@ -967,6 +976,33 @@ describe("figureReducer (M6 annotations)", () => {
       updateAnnotation("t1", { id: "other" } as Partial<Annotation>),
     );
     expect(s.annotations[0]?.id).toBe("t1");
+  });
+
+  it("UPDATE_ANNOTATION and BULK_UPDATE_ANNOS no-op when no value changes", () => {
+    const bound = {
+      ...textAnno("t1"),
+      anchor: { imgU: 0.25, imgV: 0.5 },
+    };
+    const s = figureReducer(initialFigureState(), addAnnotation(bound));
+    const { color, sizePt } = bound;
+    const anchor = { imgU: 0.25, imgV: 0.5 };
+    const same = { color, sizePt, anchor };
+    expect(figureReducer(s, updateAnnotation("t1", same))).toBe(s);
+    expect(figureReducer(s, updateAnnotation("t1", {}))).toBe(s);
+    const bulk = bulkUpdateAnnos(["t1"], { color, sizePt });
+    expect(figureReducer(s, bulk)).toBe(s);
+    const moved = { anchor: { imgU: 0.25, imgV: 0.6 } };
+    expect(figureReducer(s, updateAnnotation("t1", moved))).not.toBe(s);
+  });
+
+  it("UPDATE_ANNOTATION takes a field that is set to undefined away", () => {
+    const s = [
+      addAnnotation({ ...textAnno("t1"), bgColor: "#FFFFFF" }),
+      updateAnnotation("t1", {
+        bgColor: undefined,
+      } as unknown as Partial<Annotation>),
+    ].reduce(figureReducer, initialFigureState());
+    expect(s.annotations[0]).not.toHaveProperty("bgColor");
   });
 
   it("UPDATE_ANNOTATION no-op on unknown id", () => {

@@ -44,7 +44,8 @@ export function ScaleBarMenu({
           label="Corner"
           value={corner}
           onChange={(cornerOverride) => {
-            // Every patch makes a new state, so this would be an empty step.
+            // The bar may only follow the figure's corner. Giving it that one
+            // as its own would be an undo step that shows nothing.
             if (cornerOverride === corner) return;
             menu.run(() => patch({ cornerOverride }));
           }}

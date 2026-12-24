@@ -11,6 +11,7 @@ import {
   type FigureState,
 } from "../../src/renderer/model/figure-state";
 import {
+  setGutterPx,
   setOuterGutter,
   setPanelTransform,
   setGlobalStyle,
@@ -31,6 +32,22 @@ function startCombined(): Combined {
   const s = initialFigureState();
   return { state: s, history: { past: [], future: [] }, lastCommitted: s };
 }
+
+describe("combinedReducer — an edit that ends where it began", () => {
+  it("is no step when only the last digit of a number differs", () => {
+    const s = { ...initialFigureState(), gutterPx: 0.3 };
+    const c = combinedReducer(
+      {
+        state: { ...s, gutterPx: 0.1 + 0.2 },
+        history: { past: [], future: [] },
+        lastCommitted: s,
+      },
+      { kind: "commit" },
+    );
+    expect(c.history.past).toHaveLength(0);
+    expect(c.state).toBe(s);
+  });
+});
 
 describe("combinedReducer — undo/redo", () => {
   it("non-transient action pushes prev state onto past", () => {
@@ -200,6 +217,28 @@ describe("transient actions coalesce until commit", () => {
     act(() => result.current[2].undo());
     expect(result.current[0].annotations).toEqual([]);
   });
+
+  it.each(["commit", "undo", "redo"] as const)(
+    "%s makes no step of an edit that ends where it began",
+    (kind) => {
+      const c0 = [setOuterGutter(false), setGutterPx(20)].reduce<Combined>(
+        (c, action) => combinedReducer(c, { kind: "dispatch", action }),
+        startCombined(),
+      );
+      // Two steps, the second one undone, then 12 typed again as 1 and 12.
+      const before = [{ kind: "commit" }, { kind: "undo" }] as const;
+      const c1 = before.reduce<Combined>(combinedReducer, c0);
+      const c2 = [setGutterPx(1), setGutterPx(12)].reduce<Combined>(
+        (c, action) => combinedReducer(c, { kind: "dispatch", action }),
+        c1,
+      );
+      expect(c2.state).not.toBe(c1.state);
+      expect(c2.state).toEqual(c1.state);
+      expect(combinedReducer(c2, { kind })).toEqual(
+        combinedReducer(c1, { kind }),
+      );
+    },
+  );
 
   it("ADD_ANNOTATIONS adds several in one undo step", () => {
     const { result } = renderHook(() =>

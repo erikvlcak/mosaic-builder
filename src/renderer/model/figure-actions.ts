@@ -23,6 +23,7 @@ import {
 import type { Annotation, AnnotationKind } from "./annotations";
 import type { Corner as AnnoCorner, GlobalAnnoStyle } from "./global-style";
 import { followImages } from "./relocate-anno";
+import { sameValue } from "./same-value";
 import {
   hasEqualTracks,
   setTrackWeight,
@@ -726,7 +727,9 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       const target = findPanelById(s.panels, a.panelId);
       if (target === undefined || target.transform === undefined) return s;
       const r = mapPanel(s.panels, a.panelId, (p) =>
-        p.transform === undefined ? p : { ...p, transform: DEFAULT_TRANSFORM },
+        sameValue(p.transform, DEFAULT_TRANSFORM)
+          ? p
+          : { ...p, transform: DEFAULT_TRANSFORM },
       );
       return r.changed ? { ...s, panels: r.panels } : s;
     }
@@ -821,7 +824,8 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
           }
         }
       }
-      const merged = { ...existing, ...rest } as Annotation;
+      const merged = patched(existing, rest);
+      if (merged === existing) return s;
       const next = s.annotations.slice();
       next[idx] = merged;
       return { ...s, annotations: next };
@@ -851,10 +855,12 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       let touched = false;
       const next = s.annotations.map((existing) => {
         if (!idSet.has(existing.id)) return existing;
-        const filteredPatch = filterPatchByKind(rawPatch, existing.kind);
-        if (Object.keys(filteredPatch).length === 0) return existing;
-        touched = true;
-        return { ...existing, ...filteredPatch } as Annotation;
+        const merged = patched(
+          existing,
+          filterPatchByKind(rawPatch, existing.kind),
+        );
+        if (merged !== existing) touched = true;
+        return merged;
       });
       return touched ? { ...s, annotations: next } : s;
     }
@@ -973,6 +979,7 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       }
       const ppu = a.calibration.pixelsPerUnit;
       if (!Number.isFinite(ppu) || ppu <= 0) return s;
+      if (sameValue(item.calibration, a.calibration)) return s;
       const next: ImagePoolItem = { ...item, calibration: a.calibration };
       const pool = s.pool.slice();
       pool[idx] = next;
@@ -1284,6 +1291,14 @@ function findPanelByCoord(
   col: number,
 ): Panel | undefined {
   return panels.find((p) => p.row === row && p.col === col);
+}
+
+/** `a` with the patch, or `a` itself. An undefined value removes its field. */
+function patched(a: Annotation, patch: Record<string, unknown>): Annotation {
+  const next: Record<string, unknown> = { ...a, ...patch };
+  if (sameValue(next, a)) return a;
+  for (const key in patch) if (patch[key] === undefined) delete next[key];
+  return next as unknown as Annotation;
 }
 
 /**
