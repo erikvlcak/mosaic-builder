@@ -10,10 +10,6 @@ import type { MosaicFile } from "../renderer/model/schema";
 
 export const API_CHANNELS = {
   ping: "mosaic:ping",
-  exportPng: "mosaic:export-png",
-  exportJpeg: "mosaic:export-jpeg",
-  exportTiff: "mosaic:export-tiff",
-  exportPdf: "mosaic:export-pdf",
   startExport: "mosaic:start-export",
   addExportOverlay: "mosaic:add-export-overlay",
   finishExport: "mosaic:finish-export",
@@ -89,14 +85,8 @@ export type DiscardChoice = "save" | "discard" | "cancel";
 
 export type ExportResult =
   | { ok: true; filePath: string; bytesWritten: number }
-  | {
-      ok: false;
-      reason: "canceled" | "render-failed" | "ipc-failed" | "write-failed";
-      message?: string;
-    };
-
-/** Back-compat alias so `export/png.ts` and existing tests still type-check. */
-export type ExportPngResult = ExportResult;
+  | { ok: false; reason: "canceled" }
+  | { ok: false; reason: "failed"; message: string };
 
 export type OpenImagesMime = "image/png" | "image/jpeg" | "image/tiff";
 
@@ -297,10 +287,6 @@ export type LoadProjectResult =
 
 export interface MosaicApi {
   ping(): Promise<number>;
-  exportPng(bytes: Uint8Array, defaultName: string): Promise<ExportResult>;
-  exportJpeg(bytes: Uint8Array, defaultName: string): Promise<ExportResult>;
-  exportTiff(bytes: Uint8Array, defaultName: string): Promise<ExportResult>;
-  exportPdf(bytes: Uint8Array, defaultName: string): Promise<ExportResult>;
   /**
    * Checks the originals, asks where to save and starts to paint them. Then
    * come any overlays, one after another, and `finishExport`.

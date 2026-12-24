@@ -50,86 +50,14 @@ describe("pickExportPath", () => {
       });
     },
   );
-});
-
-describe("pickPngSavePath", () => {
-  it("forwards filters and returns canonical shape", async () => {
-    showSaveDialog.mockResolvedValueOnce({
-      canceled: false,
-      filePath: "/tmp/x.png",
-    });
-    const { pickPngSavePath } = await import("../../src/main/dialogs");
-    const r = await pickPngSavePath({
-      parentWindow: null,
-      defaultName: "x.png",
-    });
-    expect(r).toEqual({ canceled: false, filePath: "/tmp/x.png" });
-    expect(callOpts().filters).toEqual([
-      { name: "PNG image", extensions: ["png"] },
-    ]);
-  });
-});
-
-describe("pickJpegSavePath", () => {
-  it("uses jpg + jpeg extensions", async () => {
-    showSaveDialog.mockResolvedValueOnce({
-      canceled: false,
-      filePath: "/tmp/x.jpg",
-    });
-    const { pickJpegSavePath } = await import("../../src/main/dialogs");
-    const r = await pickJpegSavePath({
-      parentWindow: null,
-      defaultName: "x.jpg",
-    });
-    expect(r.canceled).toBe(false);
-    expect(callOpts().filters).toEqual([
-      { name: "JPEG image", extensions: ["jpg", "jpeg"] },
-    ]);
-  });
-});
-
-describe("pickTiffSavePath", () => {
-  it("uses tif + tiff extensions", async () => {
-    showSaveDialog.mockResolvedValueOnce({
-      canceled: false,
-      filePath: "/tmp/x.tif",
-    });
-    const { pickTiffSavePath } = await import("../../src/main/dialogs");
-    const r = await pickTiffSavePath({
-      parentWindow: null,
-      defaultName: "x.tif",
-    });
-    expect(r.canceled).toBe(false);
-    expect(callOpts().filters).toEqual([
-      { name: "TIFF image", extensions: ["tif", "tiff"] },
-    ]);
-  });
-});
-
-describe("pickPdfSavePath", () => {
-  it("uses pdf extension", async () => {
-    showSaveDialog.mockResolvedValueOnce({
-      canceled: false,
-      filePath: "/tmp/x.pdf",
-    });
-    const { pickPdfSavePath } = await import("../../src/main/dialogs");
-    const r = await pickPdfSavePath({
-      parentWindow: null,
-      defaultName: "x.pdf",
-    });
-    expect(r.canceled).toBe(false);
-    expect(callOpts().filters).toEqual([
-      { name: "PDF document", extensions: ["pdf"] },
-    ]);
-  });
 
   it("propagates canceled state", async () => {
     showSaveDialog.mockResolvedValueOnce({
       canceled: true,
       filePath: undefined,
     });
-    const { pickPdfSavePath } = await import("../../src/main/dialogs");
-    const r = await pickPdfSavePath({
+    const { pickExportPath } = await import("../../src/main/dialogs");
+    const r = await pickExportPath("pdf", {
       parentWindow: null,
       defaultName: "x.pdf",
     });

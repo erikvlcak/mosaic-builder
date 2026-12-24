@@ -194,7 +194,7 @@ export function createExports({ fork, probe, tempDir }: ExportsDeps): Exports {
       } catch (err) {
         result = s.canceled
           ? CANCELED
-          : { ok: false, reason: "write-failed", message: messageOf(err) };
+          : { ok: false, reason: "failed", message: messageOf(err) };
       }
       await release(s);
       return result;

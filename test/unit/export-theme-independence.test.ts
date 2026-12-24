@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
-import { paintFlattenedFigure } from "../../src/renderer/render/export-renderer";
 import {
   drawFigureOverlay,
   type DrawCtx,
@@ -80,13 +79,12 @@ describe("export is theme-independent", () => {
   it("never emits dark placeholder chrome even when the DOM is in dark mode", () => {
     document.documentElement.setAttribute("data-theme", "dark");
     const ctx = recorderFills();
-    paintFlattenedFigure(ctx, exportFigure(), new Map(), 80, 60, 1);
+    drawFigureOverlay(ctx, exportFigure(), new Map());
     for (const c of DARK_CHROME) {
       expect(ctx.fills).not.toContain(c);
       expect(ctx.strokes).not.toContain(c);
     }
-    // It emits the LIGHT placeholder chrome (export path uses drawFigure with
-    // no theme opt → default light).
+    // It emits the LIGHT placeholder chrome.
     expect(ctx.fills).toContain("#EEEEEE");
     document.documentElement.removeAttribute("data-theme");
   });
@@ -94,11 +92,11 @@ describe("export is theme-independent", () => {
   it("produces an identical op-stream across a DOM theme flip", () => {
     document.documentElement.setAttribute("data-theme", "light");
     const light = recorderFills();
-    paintFlattenedFigure(light, exportFigure(), new Map(), 80, 60, 1);
+    drawFigureOverlay(light, exportFigure(), new Map());
 
     document.documentElement.setAttribute("data-theme", "dark");
     const dark = recorderFills();
-    paintFlattenedFigure(dark, exportFigure(), new Map(), 80, 60, 1);
+    drawFigureOverlay(dark, exportFigure(), new Map());
 
     document.documentElement.removeAttribute("data-theme");
     expect(dark.fills).toEqual(light.fills);

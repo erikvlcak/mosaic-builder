@@ -7,8 +7,7 @@ import { drawFigure } from "./draw-figure";
 // 850 MB (design D8), and a high-res image drives editorScale (and thus
 // model×editorScale×dpr) that far. It is also well below the size at which
 // browsers silently stop painting a canvas (~16384px in Chromium). The accepted
-// cost is softer letters when zoomed far in. Exports use their own
-// full-resolution OffscreenCanvas path and are unaffected by this editor cap.
+// cost is softer letters when zoomed far in.
 export const MAX_EDITOR_CANVAS_PX = 4096;
 
 export interface EditorRenderer {

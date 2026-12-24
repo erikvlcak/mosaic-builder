@@ -83,18 +83,15 @@ const PLACEHOLDER_CAPTION_DARK = "#7B8494";
 /**
  * Editor-only rendering hints. These affordances (e.g. the "Drag an image
  * here" caption on empty panels) MUST NOT appear in exports — exports are
- * figure content only. The editor renderer passes these; export renderers
- * leave them off (the default), so the same `drawFigure` serves both.
+ * figure content only, drawn by `drawFigureOverlay`, which takes none.
  */
 export interface DrawFigureOpts {
   /** Render editor-only affordances such as empty-panel drag captions. */
   editorHints?: boolean;
   /** Editor CHROME theme. Selects the empty-panel placeholder palette only —
-   *  figure content (background, gutter, annotations) never reads this, so
-   *  exports (which never pass it) stay byte-identical across themes. */
+   *  figure content (background, gutter, annotations) never reads this. */
   theme?: "light" | "dark";
-  /** Why an image has no bitmap. Read only with `editorHints` on: an export
-   *  must never say that a picture is still loading. */
+  /** Why an image has no bitmap. Read only with `editorHints` on. */
   imageStatus?: ReadonlyMap<string, ImageLoadStatus>;
 }
 
@@ -102,7 +99,7 @@ export interface DrawFigureOpts {
  * @param pool Pool items by image id, for a scale bar's calibration and the
  *   original's dimensions: without its item a bar is not drawn. Default empty
  *   so callers that draw no scale bars don't need to plumb it through.
- * @param opts Editor-only rendering hints; omitted (all off) on the export path.
+ * @param opts Editor-only rendering hints, all off by default.
  */
 export function drawFigure(
   ctx: DrawCtx,
@@ -149,8 +146,7 @@ export function drawFigure(
       }
     } else {
       // Empty panel: invite a drag whenever we're in the editor. Shown even
-      // with an empty pool so the very first run tells the user what to do
-      // (exports never pass editorHints, so it stays out of output).
+      // with an empty pool so the very first run tells the user what to do.
       const caption = opts.editorHints === true ? captionFor(rect) : null;
       drawPlaceholder(ctx, rect, panel.label, caption, opts.theme);
     }
@@ -269,7 +265,7 @@ function captionFor(rect: PanelRect): string | null {
   return rect.w >= CAPTION_FULL_MIN_W ? DRAG_HINT_TEXT : DRAG_HINT_TEXT_SHORT;
 }
 
-/** `null` stands for "(missing)", the only thing an export may say. */
+/** `null` stands for "(missing)". */
 function pictureNotice(imageId: string, opts: DrawFigureOpts): string | null {
   if (opts.editorHints !== true) return null;
   switch (opts.imageStatus?.get(imageId)) {

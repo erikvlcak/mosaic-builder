@@ -21,30 +21,6 @@ import {
 
 const api: MosaicApi = {
   ping: () => ipcRenderer.invoke(API_CHANNELS.ping) as Promise<number>,
-  exportPng: (bytes, defaultName) =>
-    ipcRenderer.invoke(
-      API_CHANNELS.exportPng,
-      bytes,
-      defaultName,
-    ) as Promise<ExportResult>,
-  exportJpeg: (bytes, defaultName) =>
-    ipcRenderer.invoke(
-      API_CHANNELS.exportJpeg,
-      bytes,
-      defaultName,
-    ) as Promise<ExportResult>,
-  exportTiff: (bytes, defaultName) =>
-    ipcRenderer.invoke(
-      API_CHANNELS.exportTiff,
-      bytes,
-      defaultName,
-    ) as Promise<ExportResult>,
-  exportPdf: (bytes, defaultName) =>
-    ipcRenderer.invoke(
-      API_CHANNELS.exportPdf,
-      bytes,
-      defaultName,
-    ) as Promise<ExportResult>,
   startExport: (request) =>
     ipcRenderer.invoke(
       API_CHANNELS.startExport,

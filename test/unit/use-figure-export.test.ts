@@ -276,7 +276,7 @@ describe("useFigureExport", () => {
         finish = () =>
           Promise.resolve({
             ok: false,
-            reason: "write-failed",
+            reason: "failed",
             message: "the disk is full",
           });
       },

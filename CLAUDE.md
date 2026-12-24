@@ -53,8 +53,9 @@ recommended rules — keep all four `tsbuildinfo` paths green or lint fails.
 
 ```
 src/main/      Node-side: window, menu, IPC handlers, fs writes, dialogs,
-               project-io. Entry: src/main/index.ts. A second entry,
-               image-helper.ts, runs in a helper process: `sharp` lives there.
+               project-io. Entry: src/main/index.ts. Two more entries,
+               image-helper.ts and export-helper.ts, run in helper
+               processes: `sharp` lives there.
 src/preload/   Bridges main↔renderer. preload.ts exposes `window.api`
                (typed `MosaicApi`) via contextBridge.
 src/renderer/  React 18 UI. No Node access; all OS work goes through `window.api`.
@@ -110,19 +111,20 @@ Key modules (all under `src/renderer/`):
   **`DrawCtx` interface** (a structural subset of CanvasRenderingContext2D),
   so it works against the editor's HTMLCanvas, the export OffscreenCanvas,
   AND a recorder fake in tests. Don't add to `DrawCtx` casually; the
-  surface area is intentional.
+  surface area is intentional. `drawFigureOverlay` draws only what an export
+  puts on top of its pictures: empty panels and annotations.
 
-- **`render/editor-renderer.ts` vs `render/export-renderer.ts`** — the
-  editor renderer paints into the on-screen canvas at DPR scale; the
-  export renderer paints into an `OffscreenCanvas` with optional
-  `exportScale` to enlarge output. Both call the same `drawFigure`.
+- **`render/editor-renderer.ts`** paints the working copies into the
+  on-screen canvas at DPR scale. **`render/export-layout.ts`** tells main
+  where each original goes in an exported file. Its numbers must mirror
+  `drawPanelImage`, or the file no longer matches the editor.
 
 - **`state/use-history-reducer.ts`** — wraps `figureReducer` with undo/redo.
   **Transient actions (`SET_PANEL_TRANSFORM`, `UPDATE_ANNOTATION`,
   `SET_GLOBAL_STYLE`) mutate state without pushing history.** Call
   `history.commit()` on `pointerup`/blur to seal a drag/edit into one undo
   step. `RESET_TO_STATE` (project load) clears history wholesale.
-  Capped at `MAX_HISTORY = 10` entries (`state/history.ts`).
+  Capped at `MAX_HISTORY = 50` entries (`state/history.ts`).
 
 - **`hooks/useFieldCommit.ts`** — debounced commit helper for property-form
   inputs; pairs with the transient-action pattern above.
@@ -139,23 +141,37 @@ Key modules (all under `src/renderer/`):
   `ImagePoolItem.width`/`height` are always the original's. Loading,
   unreadable and missing are the store's state, not `FigureState`'s.
 
-- **`export/{png,jpeg,tiff,pdf}.ts`** — all four route through one
-  OffscreenCanvas pipeline. PNG/TIFF/PDF are byte-faithful to the figure
-  canvas; JPEG is opt-in lossy. PDF pages are sized to physical dimensions
-  at `PDF_DPI = 160` (`pdf-lib`; see
-  `docs/superpowers/specs/2026-05-08-qa-feedback/04-fix-pdf-export.md`).
+- **`hooks/useFigureExport.ts`** — runs all four exports, for the toolbar
+  menu and the native one. It sends main the layout, then the annotations in
+  tiles (`export/overlay-tiles.ts`). Sizes and limits: `model/export-size.ts`,
+  which main uses too.
 
 ### Reading images (`src/main/images/`)
 
-- **`sharp` is imported only here and in `image-helper.ts`**, never by
-  `src/main/index.ts`: a crash in native decoding must not take the unsaved
-  tabs with it. `helper-host.ts` (main's side) sends the helper one request
-  at a time and starts a new one after a crash.
+- **`sharp` runs only in the two helper processes** (`image-helper.ts` and
+  `export-helper.ts`), so nothing that `src/main/index.ts` imports may import
+  it: a crash in native decoding must not take the unsaved tabs with it.
+  `helper-host.ts` (main's side) sends the image helper one request at a time
+  and starts a new one after a crash.
 - `read-image.ts` reads headers and makes the working copies. A file it can't
   use is refused with an `ImageRefusedError`, whose reason the user reads.
 - `tiff-tags.ts` reads a TIFF's tags itself, before `sharp` sees the file:
   `sharp` rounds the resolution, which calibration comes from, and decodes
   some formats wrongly without an error.
+
+### Exporting (`src/main/export/`)
+
+- `exports.ts` (main's side) holds the one export of all tabs: it checks the
+  originals, asks for a path, and gives the file its name only when it is
+  complete. Each export has a process of its own, and **Cancel is ending that
+  process**. Its files are removed once it is gone.
+- In that process, `run-export.ts` paints the originals one at a time
+  (`paint-picture.ts`) into an uncompressed TIFF on disk (`figure-file.ts`).
+  That file is the TIFF export; `encode.ts` makes the other formats from it.
+  Nothing may hold the whole figure in memory.
+- **`sharp` changes 16-bit values** in `composite`, `flatten` and `resize`
+  (a flat 12345 comes out up to 0.3% off). So our own code assembles the
+  panels, fills the background and resizes 16-bit images (`resize-16-bit.ts`).
 
 ### Interaction model (the One Rule)
 

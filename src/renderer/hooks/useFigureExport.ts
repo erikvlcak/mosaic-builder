@@ -236,8 +236,8 @@ export function useFigureExport({
         kind: "success",
         message: `Saved ${basename(result.filePath)}${scaledDown}`,
       });
-    } else if (result.reason !== "canceled") {
-      fail(result.message ?? result.reason);
+    } else if (result.reason === "failed") {
+      fail(result.message);
     }
   };
 

@@ -96,7 +96,7 @@ function fontString(opts: {
 
 /**
  * Halo stroke width in figure-px. The editor and export contexts are already
- * transformed (`ctx.scale(dpr)` / `ctx.scale(exportScale)`) before the draw
+ * transformed (`ctx.scale(dpr)` / the export's own scale) before the draw
  * pass, so a constant figure-px width scales to device-px for free — the
  * outline stays ~1.5 px relative to the glyph at any output size.
  */

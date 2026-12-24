@@ -314,7 +314,7 @@ describe("createExports", () => {
     child.say({ kind: "failed", message: "the disk is full" });
     expect(await finished).toEqual({
       ok: false,
-      reason: "write-failed",
+      reason: "failed",
       message: "the disk is full",
     });
     expect(await readFile(target(), "utf8")).toBe("before");
