@@ -360,16 +360,25 @@ describe("keys", () => {
 
   it("up and down move between rows and wrap", () => {
     openFullMenu();
-    const visited = ["ArrowDown", "ArrowDown", "ArrowDown"].map((key) => {
-      press(key);
-      return focused();
-    });
-    expect(visited).toEqual(["Rotate 90°", "Text", "Unit"]);
-    item("Delete").focus();
-    press("ArrowDown");
-    expect(focused()).toBe("Rotate 90°");
-    press("ArrowUp");
-    expect(focused()).toBe("Delete");
+    const visited = (key: string): (string | null)[] =>
+      Array.from({ length: 5 }, () => {
+        press(key);
+        return focused();
+      });
+    expect(visited("ArrowDown")).toEqual([
+      "Rotate 90°",
+      "Text",
+      "Unit",
+      "Delete",
+      "Rotate 90°",
+    ]);
+    expect(visited("ArrowUp")).toEqual([
+      "Delete",
+      "Unit",
+      "Text",
+      "Rotate 90°",
+      "Delete",
+    ]);
   });
 
   it("up from the menu itself goes to the last row", () => {
@@ -425,8 +434,10 @@ describe("keys", () => {
       ...sideways,
       ...upDown,
     ]);
-    expect(kept(screen.getByLabelText("Unit"))).toEqual(upDown);
-    // Up and down would change the number: they move on, as from a button.
+    // Up and down would change the unit or the number: they move on, as from a
+    // button.
+    const unit = screen.getByLabelText("Unit");
+    expect(kept(unit)).toEqual([]);
     const size = screen.getByRole("spinbutton");
     expect(kept(size)).toEqual(sideways);
     size.focus();
@@ -434,6 +445,21 @@ describe("keys", () => {
       expect(press(key, { shiftKey: true })).toBe(false);
       expect(document.activeElement).toBe(size);
     }
+  });
+
+  it("a list still opens from the keyboard", () => {
+    const seen = vi.fn();
+    openFullMenu();
+    const unit = screen.getByLabelText("Unit");
+    unit.focus();
+    // The hand tool listens for Space there, and cancels it for most targets.
+    window.addEventListener("keydown", seen);
+    expect(press(" ", { code: "Space" })).toBe(true);
+    expect(press("ArrowDown", { altKey: true })).toBe(true);
+    window.removeEventListener("keydown", seen);
+    expect(seen).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(unit);
+    expect(isOpen()).toBe(true);
   });
 
   it("Tab goes through every control and around", () => {

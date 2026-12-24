@@ -63,10 +63,13 @@ export function controlForKey(
   return neighbour(row ?? [], current, direction);
 }
 
+/**
+ * A select doesn't keep ↑/↓: they would open it or change its value, and the
+ * rows after it could not be reached. Space and Alt+↓ still open it.
+ */
 function keepsArrow(control: HTMLElement, vertical: boolean): boolean {
   if (control instanceof HTMLTextAreaElement) return true;
-  if (!vertical) return isTextEntry(control);
-  return control instanceof HTMLSelectElement;
+  return !vertical && isTextEntry(control);
 }
 
 function rowsOf(controls: HTMLElement[]): HTMLElement[][] {
