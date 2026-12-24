@@ -138,6 +138,27 @@ describe("TextField", () => {
   });
 });
 
+function ControlledColor({
+  onChange,
+  onBlur = noop,
+}: {
+  onChange?: (hex: string) => void;
+  onBlur?: () => void;
+}): JSX.Element {
+  const [v, setV] = useState("#FF0000");
+  return (
+    <ColorField
+      label="C"
+      value={v}
+      onChange={(hex) => {
+        setV(hex);
+        onChange?.(hex);
+      }}
+      onBlur={onBlur}
+    />
+  );
+}
+
 describe("ColorField", () => {
   it("rejects invalid hex from the text input", () => {
     const onChange = vi.fn();
@@ -147,6 +168,40 @@ describe("ColorField", () => {
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.change(text, { target: { value: "#00FF00" } });
     expect(onChange).toHaveBeenLastCalledWith("#00FF00");
+  });
+
+  it("lets a hex be typed, and emits it once it is whole", async () => {
+    const onChange = vi.fn();
+    render(<ControlledColor onChange={onChange} />);
+    const text = screen.getByLabelText<HTMLInputElement>("C hex");
+    await userEvent.clear(text);
+    await userEvent.type(text, "#00ff0");
+    expect(text.value).toBe("#00ff0");
+    expect(onChange).not.toHaveBeenCalled();
+    await userEvent.type(text, "0");
+    expect(onChange.mock.calls).toEqual([["#00ff00"]]);
+    expect(text.value).toBe("#00ff00");
+  });
+
+  it("goes back to the last whole hex when it is left", async () => {
+    const onBlur = vi.fn();
+    render(<ControlledColor onBlur={onBlur} />);
+    const text = screen.getByLabelText<HTMLInputElement>("C hex");
+    await userEvent.type(text, "{Backspace}{Backspace}");
+    expect(text.value).toBe("#FF00");
+    fireEvent.blur(text);
+    expect(text.value).toBe("#FF0000");
+    expect(onBlur).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a color that changes while a hex is typed", async () => {
+    render(<ControlledColor />);
+    const text = screen.getByLabelText<HTMLInputElement>("C hex");
+    await userEvent.type(text, "{Backspace}");
+    fireEvent.change(screen.getByLabelText("C"), {
+      target: { value: "#0000ff" },
+    });
+    expect(text.value).toBe("#0000ff");
   });
 
   it("offers a transparent toggle only with allowAlpha", async () => {
