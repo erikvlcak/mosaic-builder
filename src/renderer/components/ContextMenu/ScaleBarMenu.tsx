@@ -38,7 +38,7 @@ export function ScaleBarMenu({
           label="Unit"
           value={anno.lengthUnit}
           options={LENGTH_UNITS}
-          onChange={(lengthUnit) => patch({ lengthUnit })}
+          onChange={(lengthUnit) => menu.run(() => patch({ lengthUnit }))}
         />
         <CornerField
           label="Corner"

@@ -239,6 +239,19 @@ describe("the items and their undo steps", () => {
     expect(state.annotations).toEqual([BAR]);
   });
 
+  it("a new unit is one step, apart from the length still being typed", () => {
+    open(SCALE_BAR, WITH_BAR);
+    input("Length", "5");
+    input("Length", "50");
+    fireEvent.change(inMenu("Unit"), { target: { value: "mm" } });
+    const typed = { ...BAR, lengthValue: 50 };
+    expect(state.annotations).toEqual([{ ...typed, lengthUnit: "mm" }]);
+    undo();
+    expect(state.annotations).toEqual([typed]);
+    undo();
+    expect(state.annotations).toEqual([BAR]);
+  });
+
   it("shows the figure's corner for a scale bar without its own", () => {
     const { cornerOverride: _own, ...bar } = BAR;
     const { letters, scalebar } = BLANK.globalStyle;
