@@ -22,15 +22,12 @@ import {
   type Tool,
 } from "./components/Toolbar/AnnotationToolbar";
 import { DocumentMenu } from "./components/ContextMenu/DocumentMenu";
+import { menuCommands } from "./components/ContextMenu/menu-commands";
 import {
   AnnotationInteractionLayer,
   type AnnotationLayerHandle,
 } from "./components/Annotations/AnnotationInteractionLayer";
-import {
-  duplicateAnnotations,
-  newScaleBar,
-  newSymbol,
-} from "./components/Annotations/new-annotation";
+import { newScaleBar } from "./components/Annotations/new-annotation";
 import { CalibrationModal } from "./components/Annotations/CalibrationModal";
 import { RelinkModal } from "./components/Modals/RelinkModal";
 import { CropImageModal } from "./components/Modals/CropImageModal";
@@ -85,30 +82,20 @@ import {
   setTrackWeightAction,
   resizePanelFreeformAction,
   resetToUniformGridAction,
-  setLettersEnabled,
   relinkPoolImage,
   removeFromPool,
   resetToState,
   addAnnotation,
-  addAnnotations,
   unplacePanel,
 } from "./model/figure-actions";
 import type { Corner } from "./model/global-style";
 import { useHistoryReducer } from "./state/use-history-reducer";
 import { isDirty } from "./state/dirty";
 import { projectStateFrom } from "./state/load-project";
-import {
-  emptySelection,
-  setSelection,
-  singleSelectedId,
-} from "./state/anno-selection";
+import { emptySelection, singleSelectedId } from "./state/anno-selection";
 import type { ImagePoolItem } from "./model/pool";
 import { deriveFigure } from "./model/figure-derivations";
-import {
-  gridHitAt,
-  isUserAnno,
-  type HitFigure,
-} from "./interaction/figure-hit";
+import { gridHitAt, type HitFigure } from "./interaction/figure-hit";
 import type { CanvasSelection } from "./interaction/menu-target";
 import { computePanelRects, type PanelRect } from "./render/coords";
 import {
@@ -982,32 +969,6 @@ export const DocumentView = memo(function DocumentView({
   });
   const closeMenu = documentMenu.close;
 
-  const duplicate = (ids: readonly string[]): void => {
-    // The figure leaves out what is on a hidden panel.
-    const visible = figure.annotations
-      .filter(isUserAnno)
-      .filter((a) => ids.includes(a.id));
-    const copies = duplicateAnnotations(visible, hit);
-    dispatch(addAnnotations(copies));
-    setSelectedAnnotationIds(setSelection(copies.map((a) => a.id)));
-  };
-
-  // Selecting alone never scrolls (right-click menu, design D18).
-  const onShowInFigure = (imageId: string): void => {
-    const panel = state.panels.find((p) => p.imageId === imageId);
-    if (panel === undefined) return;
-    // The image being framed stays in Frame mode, as when it is clicked.
-    setPanelInteraction((pi) =>
-      pi?.panelId === panel.id ? pi : { mode: "selected", panelId: panel.id },
-    );
-    setSelectedAnnotationIds(emptySelection());
-    selection.clear();
-    // Inside this document: panel ids repeat across tabs.
-    wrapperRef.current
-      ?.querySelector(`[data-panel-id="${panel.id}"]`)
-      ?.scrollIntoView({ block: "center", inline: "center" });
-  };
-
   // Hint bar context — a pure projection of the interaction state.
   const hintContext: HintContext = {
     spaceHeld,
@@ -1084,15 +1045,18 @@ export const DocumentView = memo(function DocumentView({
     addScaleBar(pendingScalebarPanelId);
   }, [pendingScalebarPanelId, addScaleBar]);
 
-  const onAddScaleBar = (panelId: string): void => {
-    const imageId = state.panels.find((p) => p.id === panelId)?.imageId;
-    if (imageId === undefined) return;
-    if (imagesByIdMemo.get(imageId)?.calibration === undefined) {
-      onRequestCalibration(imageId, panelId);
-    } else {
-      addScaleBar(panelId);
-    }
-  };
+  const menuOnlyCommands = menuCommands({
+    state,
+    dispatch,
+    hit,
+    symbolStyle: defaultSymbolStyle,
+    wrapperRef,
+    setPanelInteraction,
+    selectAnnotations: setSelectedAnnotationIds,
+    clearCells: selection.clear,
+    addScaleBar,
+    calibrateForScaleBar: onRequestCalibration,
+  });
 
   const openCrop = useCallback(
     (panelId: string) => {
@@ -1633,6 +1597,7 @@ export const DocumentView = memo(function DocumentView({
             <DocumentMenu
               menu={documentMenu.menu}
               env={{
+                ...menuOnlyCommands,
                 state,
                 dispatch,
                 zoom,
@@ -1646,25 +1611,14 @@ export const DocumentView = memo(function DocumentView({
                 onCalibrate: openCalibration,
                 onAddText: (fx, fy) =>
                   annotationLayerRef.current?.openTextAt(fx, fy),
-                onAddSymbol: (fx, fy) =>
-                  dispatch(
-                    addAnnotation(newSymbol(fx, fy, defaultSymbolStyle, hit)),
-                  ),
-                onAddScaleBar,
                 onBrowse: onPanelBrowseClick,
                 mergeSelection: selection.asCoords(),
                 onMerge,
                 onUnmerge: unmerge,
-                onDuplicate: duplicate,
                 onDeleteAnnotations: removeAnnotations,
                 onOpenStyle: setOpenStylePopover,
-                onHideLetters: () => {
-                  dispatch(setLettersEnabled(false));
-                  setSelectedAnnotationIds(emptySelection());
-                },
                 onPlaceIntoFirstEmpty,
                 onRemoveImage,
-                onShowInFigure,
               }}
               onClose={closeMenu}
               onSettle={settleEdits}
