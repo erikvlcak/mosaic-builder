@@ -14,7 +14,7 @@ import { NumberField } from "../Properties/inputs/NumberField";
 import { ColorField } from "../Properties/inputs/ColorField";
 import { CornerField } from "../Properties/inputs/CornerField";
 import { SelectField } from "../Properties/inputs/SelectField";
-import { FONT_OPTIONS } from "../Properties/inputs/font-options";
+import { FONT_SELECT_OPTIONS } from "../Properties/inputs/font-options";
 
 interface Props {
   globalStyle: GlobalAnnoStyle;
@@ -27,11 +27,6 @@ interface Props {
    */
   onCornerAll: (corner: Corner) => void;
 }
-
-const FONT_SELECT_OPTIONS = FONT_OPTIONS.map((f) => ({
-  value: f,
-  label: f.split(",")[0] ?? f,
-}));
 
 /**
  * Body of STYLE ▸ Scale bar: every figure-wide `ScaleBarStyle` field (design

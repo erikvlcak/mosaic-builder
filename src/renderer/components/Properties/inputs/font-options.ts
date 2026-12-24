@@ -10,3 +10,9 @@ export const FONT_OPTIONS: readonly string[] = [
   "Georgia, serif",
   "Courier New, monospace",
 ];
+
+/** The same, for a `SelectField`. */
+export const FONT_SELECT_OPTIONS = FONT_OPTIONS.map((font) => ({
+  value: font,
+  label: font.split(",")[0] ?? font,
+}));

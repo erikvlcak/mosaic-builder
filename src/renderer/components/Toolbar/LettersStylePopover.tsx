@@ -17,7 +17,7 @@ import {
 } from "../Properties/inputs/ColorField";
 import { CornerField } from "../Properties/inputs/CornerField";
 import { SelectField } from "../Properties/inputs/SelectField";
-import { FONT_OPTIONS } from "../Properties/inputs/font-options";
+import { FONT_SELECT_OPTIONS } from "../Properties/inputs/font-options";
 
 interface Props {
   state: FigureState;
@@ -34,11 +34,6 @@ const PATTERN_OPTIONS: ReadonlyArray<{ value: LetterPattern; label: string }> =
     { value: "uppercase-bracket", label: "[A], [B]…" },
     { value: "rowcol-mixed", label: "1a, 1b… 2a, 2b…" },
   ];
-
-const FONT_SELECT_OPTIONS = FONT_OPTIONS.map((f) => ({
-  value: f,
-  label: f.split(",")[0] ?? f,
-}));
 
 /**
  * Body of STYLE ▸ Letters: every figure-wide `LetterStyle` field (design
