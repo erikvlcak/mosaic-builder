@@ -18,6 +18,7 @@ import {
   addAnnotations,
   figureReducer,
   rotatePanel90,
+  updateAnnotation,
 } from "../../src/renderer/model/figure-actions";
 import { deriveFigure } from "../../src/renderer/model/figure-derivations";
 import {
@@ -134,30 +135,56 @@ describe("new annotations", () => {
 });
 
 describe("movePatch", () => {
+  const TWO_IMAGES: FigureState = {
+    ...STATE,
+    pool: [...STATE.pool, { ...STATE.pool[0]!, id: "other" }],
+    panels: [
+      STATE.panels[0]!,
+      { ...STATE.panels[0]!, id: "right", col: 1, imageId: "other" },
+    ],
+  };
+
+  function moved(a: TextAnnotation, dx: number, state = STATE): Annotation {
+    const patch = movePatch(a, dx, 0, hitFigure(state))!;
+    const s = [addAnnotations([a]), updateAnnotation(a.id, patch)].reduce(
+      figureReducer,
+      state,
+    );
+    return s.annotations[0]!;
+  }
+
   it("anchors a label again where it lands on its image", () => {
     expect(movePatch(textAt(100, 300), 100, 75, HIT)).toEqual({
       x: 200,
       y: 375,
+      imageId: "img",
+      panelId: "left",
       anchor: { imgU: 0.5, imgV: 0.75 },
     });
   });
 
-  it("only moves a label that leaves its image, and never a scale bar", () => {
-    expect(movePatch(textAt(100, 300), 400, 0, HIT)).toEqual({
-      x: 500,
-      y: 300,
-    });
-    const [left, right] = STATE.panels;
-    const twoImages = hitFigure({
-      ...STATE,
-      pool: [...STATE.pool, { ...STATE.pool[0]!, id: "other" }],
-      panels: [left!, { ...left!, ...right!, imageId: "other" }],
-    });
-    expect(movePatch(textAt(100, 300), 400, 0, twoImages)).toEqual({
-      x: 500,
-      y: 300,
-    });
+  it("frees a label that leaves its image", () => {
+    const free = moved(textAt(100, 300), 400);
+    expect(free).toMatchObject({ x: 500, y: 300 });
+    for (const key of ["imageId", "panelId", "anchor"]) {
+      expect(free).not.toHaveProperty(key);
+    }
+  });
 
+  it("binds a label to the image it is dropped on", () => {
+    const onOther = {
+      x: 500,
+      y: 300,
+      imageId: "other",
+      panelId: "right",
+      anchor: { imgU: 0.25, imgV: 0.5 },
+    };
+    expect(moved(textAt(100, 300), 400, TWO_IMAGES)).toMatchObject(onOther);
+    const free = { ...textAt(790, 5), y: 300, x: 900 };
+    expect(moved(free, -400, TWO_IMAGES)).toMatchObject(onOther);
+  });
+
+  it("never moves a scale bar", () => {
     const bar = newScaleBar("left", "img", initialDefaultScalebarStyle());
     expect(
       movePatch({ ...bar, resolvedPanelId: "left" }, 10, 10, HIT),

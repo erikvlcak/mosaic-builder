@@ -129,25 +129,11 @@ export function newScaleBar(
   };
 }
 
-function movedPoint(
-  a: PointAnnotation,
-  dx: number,
-  dy: number,
-  hit: HitFigure,
-): Pick<PointAnnotation, "x" | "y" | "anchor"> {
-  const x = a.x + dx;
-  const y = a.y + dy;
-  if (a.imageId === undefined) return { x, y };
-  const binding = imageBinding(x, y, hit);
-  return binding?.imageId === a.imageId
-    ? { x, y, anchor: binding.anchor }
-    : { x, y };
-}
-
 /**
- * The patch that moves an annotation by `(dx, dy)` figure px. On its own image
- * it gets a new anchor, so that turning or swapping the image later doesn't
- * send it back. Null for a scale bar, which has a corner instead of a point.
+ * The patch that moves an annotation by `(dx, dy)` figure px, and binds it to
+ * the image it is now on, or to none. Bound to an image it isn't on, it would
+ * jump there as soon as that image is drawn differently. Null for a scale bar,
+ * which has a corner instead of a point.
  */
 export function movePatch(
   a: UserAnno,
@@ -155,24 +141,28 @@ export function movePatch(
   dy: number,
   hit: HitFigure,
 ): Partial<Annotation> | null {
-  return a.kind === "scalebar" ? null : movedPoint(a, dx, dy, hit);
+  if (a.kind === "scalebar") return null;
+  const x = a.x + dx;
+  const y = a.y + dy;
+  const none = { imageId: undefined, panelId: undefined, anchor: undefined };
+  // The reducer removes a field that is undefined, but the type of a patch has
+  // no word for it (exactOptionalPropertyTypes).
+  return {
+    x,
+    y,
+    ...(imageBinding(x, y, hit) ?? none),
+  } as Partial<PointAnnotation>;
 }
 
-/**
- * `a` moved. Off its image it is bound to nothing: with the old anchor, it
- * would land on the original as soon as the image is turned.
- */
 function movedCopy(
   a: PointAnnotation,
   [dx, dy]: readonly [number, number],
   hit: HitFigure,
 ): PointAnnotation {
-  const point = movedPoint(a, dx, dy, hit);
-  if (a.imageId === undefined || point.anchor !== undefined) {
-    return { ...a, ...point };
-  }
-  const { imageId: _image, panelId: _panel, anchor: _anchor, ...free } = a;
-  return { ...free, ...point };
+  const { imageId: _image, panelId: _panel, anchor: _anchor, ...rest } = a;
+  const x = a.x + dx;
+  const y = a.y + dy;
+  return { ...rest, x, y, ...imageBinding(x, y, hit) };
 }
 
 /**
@@ -184,7 +174,8 @@ export function duplicateAnnotations(
   hit: HitFigure,
 ): Annotation[] {
   const { widthPx, heightPx } = hit.figure.canvas;
-  // One that was dragged off its image starts out free.
+  // In files from before, one that was dragged off its image is still bound
+  // to it. Its copy is bound to what it is on.
   const originals = annotations
     .filter((a): a is PointAnnotation => a.kind !== "scalebar")
     .map((a) => movedCopy(a, [0, 0], hit));
