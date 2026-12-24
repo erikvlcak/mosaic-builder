@@ -23,6 +23,18 @@ export function isTextEntry(target: EventTarget | null): boolean {
   );
 }
 
+/** ↑ and ↓ in a number field, where the browser would change the number. */
+export function isNumberStep(e: {
+  key: string;
+  target: EventTarget | null;
+}): boolean {
+  return (
+    (e.key === "ArrowUp" || e.key === "ArrowDown") &&
+    e.target instanceof HTMLInputElement &&
+    e.target.type === "number"
+  );
+}
+
 /** Shift+F10, which opens the menu of what is selected. */
 export function isMenuKey(e: MenuKey): boolean {
   return e.key === "F10" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
@@ -54,10 +66,7 @@ export function controlForKey(
 function keepsArrow(control: HTMLElement, vertical: boolean): boolean {
   if (control instanceof HTMLTextAreaElement) return true;
   if (!vertical) return isTextEntry(control);
-  return (
-    control instanceof HTMLSelectElement ||
-    (control instanceof HTMLInputElement && control.type === "number")
-  );
+  return control instanceof HTMLSelectElement;
 }
 
 function rowsOf(controls: HTMLElement[]): HTMLElement[][] {

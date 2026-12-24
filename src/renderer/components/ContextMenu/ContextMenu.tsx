@@ -15,7 +15,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
-import { controlForKey, isTextEntry } from "./menu-keys";
+import { controlForKey, isNumberStep, isTextEntry } from "./menu-keys";
 import { placeMenu } from "./place-menu";
 
 interface Menu {
@@ -180,6 +180,7 @@ export function ContextMenu({
       menu.close();
       return;
     }
+    if (isNumberStep(e)) e.preventDefault();
     const next = controlForKey(e.currentTarget, e);
     if (next === null) return;
     e.preventDefault();

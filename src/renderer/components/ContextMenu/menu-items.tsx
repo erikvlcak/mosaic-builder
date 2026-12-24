@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { minAttribute } from "../Properties/inputs/NumberField";
 import { useMenu } from "./ContextMenu";
 
 /*
@@ -176,7 +177,7 @@ export function MenuStepper({
         className="input"
         aria-label={label}
         value={draft ?? value}
-        min={min}
+        {...minAttribute(min, step)}
         max={max}
         step={step}
         onChange={(e) => {

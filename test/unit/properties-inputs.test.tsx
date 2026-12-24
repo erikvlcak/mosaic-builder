@@ -12,10 +12,10 @@ import { CornerField } from "../../src/renderer/components/Properties/inputs/Cor
 // NOTE on test mechanisms:
 //   - userEvent.type/click/selectOptions: preferred where supported.
 //   - fireEvent.change: used for NumberField (jsdom doesn't support selection
-//     APIs on <input type="number">, so userEvent.clear+type misbehaves) and for
-//     ColorField (the regex rejects every intermediate keystroke, so per-character
-//     typing never advances the controlled `value`). In both cases fireEvent.change
+//     APIs on <input type="number">, so userEvent.clear+type misbehaves). It
 //     sets the DOM value directly, which is what a paste/instant-set would do.
+
+const noop = (): void => {};
 
 describe("NumberField", () => {
   it("clamps within [min,max] and calls onChange with parsed number", () => {
@@ -49,13 +49,44 @@ describe("NumberField", () => {
     render(<ControlledNumber />);
     const input = screen.getByLabelText<HTMLInputElement>("Length");
     for (const typed of ["", "0", "0.5"]) {
-      fireEvent.change(input, { target: { value: typed } });
+      fireEvent.input(input, { target: { value: typed } });
       expect(input.value).toBe(typed);
     }
     expect(screen.getByText("Now 0.5")).toBeTruthy();
-    fireEvent.change(input, { target: { value: "0" } });
+    fireEvent.input(input, { target: { value: "0" } });
     fireEvent.blur(input);
     expect(input.value).toBe("0.001");
+  });
+
+  it("takes no step below the minimum", () => {
+    render(<ControlledNumber />);
+    const input = screen.getByLabelText<HTMLInputElement>("Length");
+    fireEvent.input(input, { target: { value: "1" } });
+    // Unlike typing, a step of the arrows is a plain Event.
+    fireEvent.change(input, { target: { value: "0" } });
+    expect(input.value).toBe("1");
+    expect(screen.getByText("Now 1")).toBeTruthy();
+  });
+
+  // The browser counts its steps from `min`: 100 down would be 99.001.
+  it("leaves out a minimum that lies between two steps", () => {
+    const minOf = (min: number, step: number): string | null => {
+      const { unmount } = render(
+        <NumberField
+          label="N"
+          value={100}
+          min={min}
+          step={step}
+          onChange={noop}
+        />,
+      );
+      const attribute = screen.getByLabelText("N").getAttribute("min");
+      unmount();
+      return attribute;
+    };
+    expect(minOf(0.001, 1)).toBeNull();
+    expect(minOf(4, 1)).toBe("4");
+    expect(minOf(10, 5)).toBe("10");
   });
 
   it("shows a value that changes while it has the focus", () => {

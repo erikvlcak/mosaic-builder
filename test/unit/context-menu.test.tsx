@@ -426,10 +426,14 @@ describe("keys", () => {
       ...upDown,
     ]);
     expect(kept(screen.getByLabelText("Unit"))).toEqual(upDown);
-    expect(kept(screen.getByRole("spinbutton"))).toEqual([
-      ...sideways,
-      ...upDown,
-    ]);
+    // Up and down would change the number: they move on, as from a button.
+    const size = screen.getByRole("spinbutton");
+    expect(kept(size)).toEqual(sideways);
+    size.focus();
+    for (const key of upDown) {
+      expect(press(key, { shiftKey: true })).toBe(false);
+      expect(document.activeElement).toBe(size);
+    }
   });
 
   it("Tab goes through every control and around", () => {
