@@ -123,6 +123,8 @@ interface Props {
   /** When the text-input is open we need to suppress the global Delete shortcut. */
   onEditingChange?: (editing: boolean) => void;
   dispatch: Dispatch<FigureAction>;
+  /** A move, resize or rotate drag ended: the whole drag is one undo step. */
+  onCommit?: () => void;
   /**
    * Forward HTML5 tray drops that land on this layer to the panel
    * underneath. The layer sits at zIndex 3 above the GridCells panels and
@@ -548,6 +550,7 @@ export function AnnotationInteractionLayer({
   onSelectionChange,
   onEditingChange,
   dispatch,
+  onCommit,
   onTrayDrop,
   onTrayDragHoverChange,
   onPanelDoubleClick,
@@ -1192,6 +1195,7 @@ export function AnnotationInteractionLayer({
     setDrag(null);
     setGuidelines([]);
     lastSnapBucketRef.current = null;
+    onCommit?.();
   }
 
   // -------------------------------------------------------------------
@@ -1283,6 +1287,7 @@ export function AnnotationInteractionLayer({
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
     setDrag(null);
+    onCommit?.();
   }
 
   function onSymbolRotatePointerDown(
@@ -1362,6 +1367,7 @@ export function AnnotationInteractionLayer({
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
     setDrag(null);
+    onCommit?.();
   }
 
   // -------------------------------------------------------------------

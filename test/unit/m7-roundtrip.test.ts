@@ -6,7 +6,7 @@ import {
 import {
   addToPool,
   placeIntoPanel,
-  setGutterPx,
+  setOuterGutter,
   resetToState,
 } from "../../src/renderer/model/figure-actions";
 import {
@@ -46,9 +46,9 @@ describe("M7 round-trip — reducer × history × serialize × validate", () => 
     });
     combined = combinedReducer(combined, {
       kind: "dispatch",
-      action: setGutterPx(20),
+      action: setOuterGutter(false),
     });
-    expect(combined.state.gutterPx).toBe(20);
+    expect(combined.state.outerGutter).toBe(false);
     expect(combined.history.past.length).toBe(3);
 
     // Save snapshot 1.
@@ -60,9 +60,9 @@ describe("M7 round-trip — reducer × history × serialize × validate", () => 
     });
     expect(validateMosaicFile(file1).ok).toBe(true);
 
-    // Undo back to gutter=12 and save snapshot 2.
+    // Undo back to outer gutter on and save snapshot 2.
     combined = combinedReducer(combined, { kind: "undo" });
-    expect(combined.state.gutterPx).toBe(12);
+    expect(combined.state.outerGutter).toBe(true);
     const file2 = toMosaicFile({
       state: combined.state,
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
@@ -70,7 +70,7 @@ describe("M7 round-trip — reducer × history × serialize × validate", () => 
       now: () => "2026-05-02T10:00:01Z",
     });
     expect(validateMosaicFile(file2).ok).toBe(true);
-    expect(file2.state.gutterPx).toBe(12);
+    expect(file2.state.outerGutter).toBe(true);
 
     // Reload snapshot 1 via fromMosaicFile + RESET_TO_STATE.
     const r = fromMosaicFile(file1);
@@ -78,7 +78,7 @@ describe("M7 round-trip — reducer × history × serialize × validate", () => 
       kind: "dispatch",
       action: resetToState(r.state),
     });
-    expect(combined.state.gutterPx).toBe(20);
+    expect(combined.state.outerGutter).toBe(false);
     expect(
       combined.state.panels.find((p) => p.id === firstPanel.id)?.imageId,
     ).toBe("img1");

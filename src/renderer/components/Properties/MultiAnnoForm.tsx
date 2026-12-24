@@ -241,9 +241,10 @@ function TextOnlyControls({
   dispatch,
   commit,
 }: KindOnlyProps<TextAnnotation>): JSX.Element {
-  function patchAll(p: Partial<TextAnnotation>): void {
+  function patchAll(p: Partial<TextAnnotation>, immediate = false): void {
     dispatch(bulkUpdateAnnos(ids, p as Partial<Annotation>));
     commit.markDirty();
+    if (immediate) commit.flush();
   }
   return (
     <>
@@ -262,14 +263,14 @@ function TextOnlyControls({
         <button
           type="button"
           className={`btn ${anno.bold ? "btn-primary" : ""}`}
-          onClick={() => patchAll({ bold: !anno.bold })}
+          onClick={() => patchAll({ bold: !anno.bold }, true)}
         >
           Bold
         </button>
         <button
           type="button"
           className={`btn ${anno.italic ? "btn-primary" : ""}`}
-          onClick={() => patchAll({ italic: !anno.italic })}
+          onClick={() => patchAll({ italic: !anno.italic }, true)}
         >
           Italic
         </button>

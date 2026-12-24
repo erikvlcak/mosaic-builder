@@ -11,7 +11,7 @@ import {
   type FigureState,
 } from "../../src/renderer/model/figure-state";
 import {
-  setGutterPx,
+  setOuterGutter,
   setPanelTransform,
   setGlobalStyle,
   addAnnotation,
@@ -35,27 +35,27 @@ describe("combinedReducer — undo/redo", () => {
     const c0 = startCombined();
     const c1 = combinedReducer(c0, {
       kind: "dispatch",
-      action: setGutterPx(20),
+      action: setOuterGutter(false),
     });
-    expect(c1.state.gutterPx).toBe(20);
+    expect(c1.state.outerGutter).toBe(false);
     expect(c1.history.past).toHaveLength(1);
-    expect(c1.history.past[0]!.gutterPx).toBe(c0.state.gutterPx);
+    expect(c1.history.past[0]!.outerGutter).toBe(true);
   });
 
   it("undo restores prior state", () => {
     let c = startCombined();
-    c = combinedReducer(c, { kind: "dispatch", action: setGutterPx(20) });
+    c = combinedReducer(c, { kind: "dispatch", action: setOuterGutter(false) });
     c = combinedReducer(c, { kind: "undo" });
-    expect(c.state.gutterPx).toBe(12); // initialFigureState default
+    expect(c.state.outerGutter).toBe(true); // initialFigureState default
     expect(c.history.future).toHaveLength(1);
   });
 
   it("redo replays the undone state", () => {
     let c = startCombined();
-    c = combinedReducer(c, { kind: "dispatch", action: setGutterPx(20) });
+    c = combinedReducer(c, { kind: "dispatch", action: setOuterGutter(false) });
     c = combinedReducer(c, { kind: "undo" });
     c = combinedReducer(c, { kind: "redo" });
-    expect(c.state.gutterPx).toBe(20);
+    expect(c.state.outerGutter).toBe(false);
     expect(c.history.future).toHaveLength(0);
   });
 
@@ -65,11 +65,11 @@ describe("combinedReducer — undo/redo", () => {
     // mid-drag transient onto `past` as if committed, so a following undo would
     // restore that mid-drag state.
     let c = startCombined();
-    // Commit a real change (state "B"): gutter 20.
-    c = combinedReducer(c, { kind: "dispatch", action: setGutterPx(20) });
-    // Undo back to "A" (initial gutter 12); "B" now sits in future (redoable).
+    // Commit a real change (state "B"): outer gutter off.
+    c = combinedReducer(c, { kind: "dispatch", action: setOuterGutter(false) });
+    // Undo back to "A" (outer gutter on); "B" now sits in future (redoable).
     c = combinedReducer(c, { kind: "undo" });
-    expect(c.state.gutterPx).toBe(12);
+    expect(c.state.outerGutter).toBe(true);
     expect(c.history.future).toHaveLength(1);
 
     // Begin a transient drag: scrub the global style with no commit().
@@ -90,12 +90,12 @@ describe("combinedReducer — undo/redo", () => {
     expect(c.history.future).toHaveLength(0);
 
     // The next undo backs out the flushed transient scrub, landing on the
-    // committed pre-drag state (gutter 12) — NOT a mid-drag artifact.
+    // committed pre-drag state (outer gutter on) — NOT a mid-drag artifact.
     c = combinedReducer(c, { kind: "undo" });
     expect(c.state.globalStyle.letters.sizePt).toBe(
       initialFigureState().globalStyle.letters.sizePt,
     );
-    expect(c.state.gutterPx).toBe(12);
+    expect(c.state.outerGutter).toBe(true);
   });
 
   it("transient SET_PANEL_TRANSFORM does not push a history entry", () => {
@@ -147,7 +147,7 @@ describe("combinedReducer — undo/redo", () => {
 
   it("RESET_TO_STATE clears history", () => {
     let c = startCombined();
-    c = combinedReducer(c, { kind: "dispatch", action: setGutterPx(20) });
+    c = combinedReducer(c, { kind: "dispatch", action: setOuterGutter(false) });
     expect(c.history.past).toHaveLength(1);
     const fresh = initialFigureState();
     c = combinedReducer(c, {
@@ -227,9 +227,9 @@ describe("transient actions coalesce until commit", () => {
       useHistoryReducer(initialFigureState()),
     );
     // Pre-existing committed history entry that must survive the drag.
-    act(() => result.current[1](setGutterPx(20)));
+    act(() => result.current[1](setOuterGutter(false)));
     act(() => result.current[2].commit());
-    expect(result.current[0].gutterPx).toBe(20);
+    expect(result.current[0].outerGutter).toBe(false);
 
     // Simulate a track-handle drag: many pointermove-driven dispatches,
     // no commit() between them (the real commit fires on pointerup).
@@ -244,19 +244,19 @@ describe("transient actions coalesce until commit", () => {
     // pre-drag (but post-gutter) state.
     act(() => result.current[2].undo());
     expect(result.current[0].layout).toEqual(initialFigureState().layout);
-    expect(result.current[0].gutterPx).toBe(20);
+    expect(result.current[0].outerGutter).toBe(false);
 
     // Undo #2 backs out the pre-existing gutter change — it was never
     // evicted by the drag's interim positions.
     act(() => result.current[2].undo());
-    expect(result.current[0].gutterPx).toBe(12);
+    expect(result.current[0].outerGutter).toBe(true);
   });
 
   it("a multi-move RESIZE_PANEL_FREEFORM drag + commit is one undo step and preserves prior history", () => {
     const { result } = renderHook(() =>
       useHistoryReducer(initialFigureState()),
     );
-    act(() => result.current[1](setGutterPx(20)));
+    act(() => result.current[1](setOuterGutter(false)));
     act(() => result.current[2].commit());
     const panelId = result.current[0].panels[0]!.id;
     const canvas = { widthPx: 400, heightPx: 400 };
@@ -276,10 +276,10 @@ describe("transient actions coalesce until commit", () => {
 
     act(() => result.current[2].undo());
     expect(result.current[0].layout).toEqual(initialFigureState().layout);
-    expect(result.current[0].gutterPx).toBe(20);
+    expect(result.current[0].outerGutter).toBe(false);
 
     act(() => result.current[2].undo());
-    expect(result.current[0].gutterPx).toBe(12);
+    expect(result.current[0].outerGutter).toBe(true);
   });
 });
 
@@ -301,8 +301,10 @@ describe("TRANSIENT_ACTIONS categorization is exhaustive", () => {
       REMOVE_FROM_POOL: "history",
       RELINK_POOL_IMAGE: "history",
       RESIZE_GRID: "history",
-      SET_GUTTER_PX: "history",
-      SET_GUTTER_COLOR: "history",
+      // Field-driven: dispatched on every keystroke, or every movement in the
+      // color picker; coalesced on commit().
+      SET_GUTTER_PX: "transient",
+      SET_GUTTER_COLOR: "transient",
       SET_OUTER_GUTTER: "history",
       MERGE_CELLS: "history",
       UNMERGE_PANEL: "history",
@@ -321,9 +323,11 @@ describe("TRANSIENT_ACTIONS categorization is exhaustive", () => {
       // an annotation or typing in its inline editor; coalesced on commit().
       UPDATE_ANNOTATION: "transient",
       REMOVE_ANNOTATION: "history",
-      BULK_UPDATE_ANNOS: "history",
+      // Field-driven, like the gutter fields.
+      BULK_UPDATE_ANNOS: "transient",
       BULK_REMOVE_ANNOS: "history",
-      SET_LETTER_OVERRIDE: "history",
+      // Field-driven, like the gutter fields.
+      SET_LETTER_OVERRIDE: "transient",
       SET_LETTER_PATTERN: "history",
       CLEAR_ALL_LETTER_OVERRIDES: "history",
       // Drag-driven: dispatched continuously while scrubbing a style control

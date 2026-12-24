@@ -131,14 +131,16 @@ Key modules (all under `src/renderer/`):
   editor.
 
 - **`state/use-history-reducer.ts`** — wraps `figureReducer` with undo/redo.
-  **Transient actions (`SET_PANEL_TRANSFORM`, `UPDATE_ANNOTATION`,
-  `SET_GLOBAL_STYLE`) mutate state without pushing history.** Call
-  `history.commit()` on `pointerup`/blur to seal a drag/edit into one undo
-  step. `RESET_TO_STATE` (project load) clears history wholesale.
+  **Transient actions (`TRANSIENT_ACTIONS`: canvas drags, and the annotation,
+  letter, style and gutter fields) mutate state without pushing history.**
+  Call `history.commit()` on `pointerup`/blur to seal a drag/edit into one
+  undo step. `RESET_TO_STATE` (project load) clears history wholesale.
   Capped at `MAX_HISTORY = 50` entries (`state/history.ts`).
 
 - **`hooks/useFieldCommit.ts`** — debounced commit helper for property-form
-  inputs; pairs with the transient-action pattern above.
+  inputs; pairs with the transient-action pattern above. A change that is
+  complete at once (a toggle, a select) calls `markDirty()`, then `flush()`:
+  `flush()` alone does nothing.
 
 - **`dnd/`** — HTML5 drag/drop payloads (`drag-payload.ts`) and the
   reducer-action mapper (`dispatch-drop.ts`). Drops dispatch one of

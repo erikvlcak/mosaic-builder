@@ -617,9 +617,8 @@ export const DocumentView = memo(function DocumentView({
   const onTrackWeightChange = useCallback(
     (axis: "row" | "col", index: number, weight: number) => {
       dispatch(setTrackWeightAction(axis, index, weight));
-      history.commit();
     },
-    [dispatch, history],
+    [dispatch],
   );
 
   // "Corner (all bars)" also points the Scale tool's picker at that corner,
@@ -1195,8 +1194,15 @@ export const DocumentView = memo(function DocumentView({
                 outerGutter={state.outerGutter}
                 onChangeRows={(rows) => dispatch(resizeGrid(rows, state.cols))}
                 onChangeCols={(cols) => dispatch(resizeGrid(state.rows, cols))}
-                onChangeGutterPx={(px) => dispatch(setGutterPx(px))}
-                onChangeGutterColor={(c) => dispatch(setGutterColor(c))}
+                onChangeGutterPx={(px) => {
+                  dispatch(setGutterPx(px));
+                  fieldCommit.markDirty();
+                }}
+                onChangeGutterColor={(c) => {
+                  dispatch(setGutterColor(c));
+                  fieldCommit.markDirty();
+                }}
+                onGutterDone={fieldCommit.flush}
                 onChangeOuterGutter={(v) => dispatch(setOuterGutter(v))}
                 layoutKind={state.layout.kind}
                 onResetUniform={() => {
@@ -1353,6 +1359,7 @@ export const DocumentView = memo(function DocumentView({
                     onPanelCropBadgeClick={openCrop}
                     onPanelBrowseClick={onPanelBrowseClick}
                     onTrackWeightChange={onTrackWeightChange}
+                    onTrackWeightDone={history.commit}
                   />
                   {frameTarget !== null && (
                     <FrameChrome
@@ -1411,6 +1418,7 @@ export const DocumentView = memo(function DocumentView({
                     onSelectionChange={setSelectedAnnotationIds}
                     onEditingChange={setAnnotationEditing}
                     dispatch={dispatch}
+                    onCommit={history.commit}
                     onTrayDrop={onDrop}
                     onTrayDragHoverChange={setHoverPanelRaf}
                     onPanelDoubleClick={onPanelDoubleClick}

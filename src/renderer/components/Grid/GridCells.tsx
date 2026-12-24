@@ -67,6 +67,8 @@ interface Props {
     index: number,
     weight: number,
   ) => void;
+  /** A track handle was let go: the whole drag is one undo step. */
+  onTrackWeightDone?: () => void;
 }
 
 function GridCellsImpl({
@@ -89,6 +91,7 @@ function GridCellsImpl({
   onPanelCropBadgeClick,
   onPanelBrowseClick,
   onTrackWeightChange,
+  onTrackWeightDone,
 }: Props): JSX.Element {
   // Read here (not inside the browse-zone button below) because hooks can't
   // live inside the state.panels.map callback.
@@ -262,6 +265,7 @@ function GridCellsImpl({
               pairWidthFigPx={pairWidthFigPx}
               pairTotalWeight={pairTotalWeight}
               onChange={(weight) => onTrackWeightChange("col", i, weight)}
+              onDone={onTrackWeightDone}
             />
           );
         })}
@@ -303,6 +307,7 @@ function GridCellsImpl({
               pairWidthFigPx={pairWidthFigPx}
               pairTotalWeight={pairTotalWeight}
               onChange={(weight) => onTrackWeightChange("row", i, weight)}
+              onDone={onTrackWeightDone}
             />
           );
         })}
@@ -553,6 +558,7 @@ interface TrackHandleProps {
   pairWidthFigPx: number;
   pairTotalWeight: number;
   onChange: (weight: number) => void;
+  onDone: (() => void) | undefined;
 }
 
 function TrackHandle({
@@ -571,6 +577,7 @@ function TrackHandle({
   pairWidthFigPx,
   pairTotalWeight,
   onChange,
+  onDone,
 }: TrackHandleProps): JSX.Element {
   const ref = useRef<HTMLDivElement | null>(null);
   const spaceHeld = useSpaceHeld();
@@ -619,6 +626,7 @@ function TrackHandle({
       ref.current.releasePointerCapture(e.pointerId);
     }
     dragRef.current = null;
+    onDone?.();
   }
 
   return (

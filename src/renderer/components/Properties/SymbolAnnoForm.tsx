@@ -17,8 +17,8 @@ interface Props {
 export function SymbolAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
   function patch(p: Partial<SymbolAnnotation>, immediate = false): void {
     dispatch(updateAnnotation(anno.id, p));
+    commit.markDirty();
     if (immediate) commit.flush();
-    else commit.markDirty();
   }
   const def = SYMBOL_LIBRARY_BY_ID.get(anno.symbolId);
   const canFill = def?.geometry === "closed";

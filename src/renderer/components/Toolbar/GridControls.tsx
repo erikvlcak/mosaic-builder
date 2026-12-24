@@ -8,6 +8,8 @@ interface Props {
   onChangeCols: (cols: number) => void;
   onChangeGutterPx: (px: number) => void;
   onChangeGutterColor: (color: string) => void;
+  /** A gutter field lost the focus: its edit is one undo step. */
+  onGutterDone?: () => void;
   onChangeOuterGutter: (outerGutter: boolean) => void;
   /**
    * Spec 11: which layout regime is active. The "Reset grid" button only
@@ -29,6 +31,7 @@ export function GridControls({
   onChangeCols,
   onChangeGutterPx,
   onChangeGutterColor,
+  onGutterDone,
   onChangeOuterGutter,
   layoutKind,
   onResetUniform,
@@ -83,6 +86,7 @@ export function GridControls({
           max={40}
           value={gutterPx}
           onChange={(e) => onChangeGutterPx(Number(e.target.value))}
+          onBlur={onGutterDone}
           data-testid="gutter-px-input"
           aria-label="Gutter (pixels)"
           title="Gutter width in pixels"
@@ -94,6 +98,7 @@ export function GridControls({
           className="input-color"
           value={gutterColor.length === 7 ? gutterColor : "#FFFFFF"}
           onChange={(e) => onChangeGutterColor(e.target.value.toUpperCase())}
+          onBlur={onGutterDone}
           data-testid="gutter-color-input"
           aria-label="Gutter color"
           title="Gutter color"

@@ -21,6 +21,10 @@ export const TRANSIENT_ACTIONS: ReadonlySet<FigureAction["type"]> = new Set([
   "SET_GLOBAL_STYLE",
   "SET_TRACK_WEIGHT",
   "RESIZE_PANEL_FREEFORM",
+  "SET_GUTTER_PX",
+  "SET_GUTTER_COLOR",
+  "SET_LETTER_OVERRIDE",
+  "BULK_UPDATE_ANNOS",
 ]);
 
 interface HistoryControls {

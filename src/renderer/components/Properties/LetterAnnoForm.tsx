@@ -75,8 +75,8 @@ export function LetterAnnoForm({
     if (overrideText !== undefined) next.text = overrideText;
     if (Object.keys(nextStyle).length > 0) next.style = nextStyle;
     dispatch(setLetterOverride(panelId, next));
+    commit.markDirty();
     if (immediate) commit.flush();
-    else commit.markDirty();
   }
 
   function patchText(s: string): void {
@@ -89,6 +89,7 @@ export function LetterAnnoForm({
 
   function resetToGlobal(): void {
     dispatch(setLetterOverride(panelId, null));
+    commit.markDirty();
     commit.flush();
   }
 

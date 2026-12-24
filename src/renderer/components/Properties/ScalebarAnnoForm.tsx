@@ -21,8 +21,8 @@ export function ScalebarAnnoForm({
 }: Props): JSX.Element {
   function patch(p: Partial<ScaleBarAnnotation>, immediate = false): void {
     dispatch(updateAnnotation(anno.id, p));
+    commit.markDirty();
     if (immediate) commit.flush();
-    else commit.markDirty();
   }
   const corner: Corner = anno.cornerOverride ?? "br";
   return (
