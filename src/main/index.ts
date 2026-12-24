@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, utilityProcess } from "electron";
 import path from "node:path";
 import { resolveWindowConfig } from "./window";
+import { installEditMenu } from "./edit-menu";
 import { installMenu } from "./menu";
 import {
   API_CHANNELS,
@@ -118,6 +119,7 @@ function createWindow(): void {
   });
 
   installMenu(mainWindow);
+  installEditMenu(mainWindow);
   const windowId = mainWindow.id;
 
   mainWindow.once("ready-to-show", () => {
