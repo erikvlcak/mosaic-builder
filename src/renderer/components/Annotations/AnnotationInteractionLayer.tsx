@@ -1616,6 +1616,7 @@ export const AnnotationInteractionLayer = forwardRef<
               <div
                 key={`symbol-handle-${corner}`}
                 data-testid={`anno-symbol-handle-${corner}`}
+                data-handle-of={selected.id}
                 data-interactive="true"
                 onPointerDown={(e) =>
                   onSymbolCornerPointerDown(e, selected, corner)
@@ -1639,6 +1640,7 @@ export const AnnotationInteractionLayer = forwardRef<
             {/* Rotation handle: small disc 16 figure-px above the top edge. */}
             <div
               data-testid="anno-symbol-handle-rotate"
+              data-handle-of={selected.id}
               data-interactive="true"
               onPointerDown={(e) => onSymbolRotatePointerDown(e, selected)}
               onPointerMove={onSymbolRotatePointerMove}

@@ -6,6 +6,7 @@ import {
   render,
   renderHook,
   screen,
+  within,
 } from "@testing-library/react";
 import { App } from "../../src/renderer/App";
 import { useDocumentMenu } from "../../src/renderer/hooks/useDocumentMenu";
@@ -256,6 +257,21 @@ describe("a right-click on the canvas", () => {
     expect(screen.queryByTestId("browse-zone-1-0")).toBeNull();
     fireEvent.click(screen.getByTestId("browse-zone-0-1"));
     expect(openImages).toHaveBeenCalledTimes(1);
+  });
+
+  it("on a symbol's handle is about the symbol", () => {
+    menuClick(panel("0-0"), IMAGE);
+    fireEvent.click(
+      within(screen.getByRole("menu")).getByRole("button", { name: "Symbol" }),
+    );
+    const handle = () => screen.getByTestId("anno-symbol-handle-rotate");
+    fireEvent.pointerDown(screen.getByTestId(/^anno-hit-(?!t|letter)/));
+    fireEvent.pointerUp(screen.getByTestId(/^anno-hit-(?!t|letter)/));
+    const id = selected().at(-1);
+    const { left, top } = handle().style;
+    menuClick(handle(), [parseFloat(left) + 4, parseFloat(top) + 4]);
+    expect(screen.getByRole("menu", { name: "Symbol" })).toBeTruthy();
+    expect(selected()).toEqual([id]);
   });
 
   it("keeps several selected labels, and only if it hits one of them", () => {

@@ -105,7 +105,10 @@ export function useDocumentMenu(args: Args): {
       e.preventDefault();
       const { state, hit, framedPanelId } = s.current;
       const { fx, fy } = figurePoint(s.current, e.clientX, e.clientY);
-      const target = resolveAndSelect(menuHitsAt(state, hit, fx, fy));
+      const target = resolveAndSelect({
+        ...menuHitsAt(state, hit, fx, fy),
+        ...handleHit(e.target, state),
+      });
       const isBeside =
         framedPanelId !== null &&
         panelAt(hit.panelRectsById, fx, fy) !== framedPanelId;
@@ -139,6 +142,18 @@ export function useDocumentMenu(args: Args): {
  */
 export function stopMenuPress(e: PointerEvent): void {
   if (isMenuPress(e)) e.stopPropagation();
+}
+
+/** A symbol's handles stick out of it, and are drawn on top of the rest. */
+function handleHit(
+  el: EventTarget,
+  state: FigureState,
+): Pick<MenuHits, "annotation"> | null {
+  const id = el instanceof HTMLElement ? el.dataset.handleOf : undefined;
+  const annotation = state.annotations.find((a) => a.id === id);
+  return annotation === undefined
+    ? null
+    : { annotation: { id: annotation.id, kind: annotation.kind } };
 }
 
 function figurePoint(
