@@ -1,5 +1,8 @@
-import { describe, it, expect } from "vitest";
+// @vitest-environment jsdom
+import { renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import {
+  useCanvasZoom,
   nextViewForZoomIn,
   nextViewForZoomOut,
   nextViewForActualSize,
@@ -61,5 +64,56 @@ describe("useCanvasZoom pure helpers", () => {
     expect(d.cssW).toBe(800 * SOURCE);
     expect(d.cssH).toBe(600 * SOURCE);
     expect(d.displayPct).toBe(100); // zoom === sourceScale
+  });
+});
+
+describe("useCanvasZoom fit", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  function fitIn(
+    clientWidth: number,
+    clientHeight: number,
+    padding: string,
+  ): { cssW: number; cssH: number } {
+    const pane = document.createElement("section");
+    pane.style.padding = padding;
+    // jsdom has no layout. As in a browser, these sizes include the padding.
+    Object.defineProperty(pane, "clientWidth", { value: clientWidth });
+    Object.defineProperty(pane, "clientHeight", { value: clientHeight });
+    const scrollRef = { current: pane };
+    const { result } = renderHook(() =>
+      useCanvasZoom({
+        scrollRef,
+        sourceScale: 5,
+        modelW: 800,
+        modelH: 600,
+      }),
+    );
+    return result.current;
+  }
+
+  it("fits the figure inside the pane's padding, limited by the width", () => {
+    const { cssW, cssH } = fitIn(848, 900, "24px");
+    expect(cssW).toBeCloseTo(800, 6);
+    expect(cssH).toBeCloseTo(600, 6);
+  });
+
+  it("fits the figure inside the pane's padding, limited by the height", () => {
+    const { cssW, cssH } = fitIn(1200, 348, "24px");
+    expect(cssH).toBeCloseTo(300, 6);
+    expect(cssW).toBeCloseTo(400, 6);
+  });
+
+  it("fills a pane without padding", () => {
+    expect(fitIn(1600, 1200, "0").cssW).toBeCloseTo(1600, 6);
   });
 });

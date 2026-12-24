@@ -36,9 +36,6 @@ interface Params {
   figure: Figure;
   pool: Map<string, ImagePoolItem>;
   poolList: readonly ImagePoolItem[];
-  rows: number;
-  cols: number;
-  gutterPx: number;
   settings: ExportSettings;
   imageStatus: ReadonlyMap<string, ImageLoadStatus>;
   stamps: ReadonlyMap<string, FileStamp>;
@@ -80,9 +77,6 @@ export function useFigureExport({
   figure,
   pool,
   poolList,
-  rows,
-  cols,
-  gutterPx,
   settings,
   imageStatus,
   stamps,
@@ -93,6 +87,7 @@ export function useFigureExport({
   const [status, setStatus] = useState<ExportStatus>({ kind: "idle" });
   const runRef = useRef<Run | null>(null);
   const { widthPx, heightPx } = figure.canvas;
+  const { rows, cols, gutterPx, outerGutter = true } = figure.grid;
 
   // Placed images only — an unplaced tray image adds no pixels to the export
   // and must not inflate its resolution.
@@ -112,10 +107,26 @@ export function useFigureExport({
       exportOptions(
         { widthPx, heightPx },
         placed,
-        computeExportScale(placed, rows, cols, gutterPx, widthPx, heightPx),
+        computeExportScale(
+          figure.panels.filter((p) => p.kind === "image"),
+          pool,
+          { rows, cols, gutterPx, outerGutter },
+          { widthPx, heightPx },
+        ),
         settings,
       ),
-    [placed, rows, cols, gutterPx, widthPx, heightPx, settings],
+    [
+      figure.panels,
+      pool,
+      placed,
+      rows,
+      cols,
+      gutterPx,
+      outerGutter,
+      widthPx,
+      heightPx,
+      settings,
+    ],
   );
 
   const cancel = useCallback((): void => {
