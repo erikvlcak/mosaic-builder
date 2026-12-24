@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, createEvent } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  fireEvent,
+  createEvent,
+} from "@testing-library/react";
 import { GridCells } from "../../src/renderer/components/Grid/GridCells";
 import { initialFigureState } from "../../src/renderer/model/figure-state";
 import type { FigureState } from "../../src/renderer/model/figure-state";
@@ -128,6 +134,22 @@ describe("GridCells — selected vs editing modes", () => {
     // Stamped as an interactive panel so the viewport pan owner never
     // starts a pan on it.
     expect(el.getAttribute("data-interactive")).toBe("panel");
+  });
+
+  it("no panel's image can be picked up in Frame mode or with Space held", () => {
+    // The browser would take the drag, and the frame or the canvas stay put.
+    const isDraggable = (interaction: PanelInteraction, spaceHeld: boolean) => {
+      const { state } = renderGrid({ interaction, spaceHeld });
+      const p = state.panels[0]!;
+      const el = screen.getByTestId(`panel-${p.row}-${p.col}`);
+      const draggable = el.getAttribute("draggable");
+      cleanup();
+      return draggable;
+    };
+    const { id } = stateWithImage().panels[0]!;
+    expect(isDraggable({ mode: "editing", panelId: id }, false)).toBe("false");
+    expect(isDraggable({ mode: "selected", panelId: id }, true)).toBe("false");
+    expect(isDraggable({ mode: "selected", panelId: id }, false)).toBe("true");
   });
 
   it("empty panel is NOT draggable and is pannable background (no data-interactive)", () => {

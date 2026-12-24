@@ -297,9 +297,10 @@ function GridCellsImpl({
         const isEditing = editingId === panel.id;
 
         // Occupied panels are HTML5-draggable — drag moves the thing under
-        // the cursor. Panning never collides: the viewport pan owner skips
-        // data-interactive targets, and this panel is stamped "panel".
-        const draggable = occupied && !isHidden;
+        // the cursor. Framing and the hand tool own every drag, and the
+        // browser ends their pointer events once it starts one of its own.
+        const draggable =
+          occupied && !isHidden && !spaceHeld && editingId === null;
 
         // editing: no outline here — FrameChrome owns Frame-mode chrome.
         // Hover outline switches to a "not allowed" treatment for invalid drops
