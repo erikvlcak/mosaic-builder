@@ -64,6 +64,16 @@ export function deriveCss(
   return { cssW, cssH, displayPct };
 }
 
+/** The pane's size without its padding, which `clientWidth` includes. */
+function contentSize(pane: HTMLElement): [width: number, height: number] {
+  const s = getComputedStyle(pane);
+  const px = (length: string): number => parseFloat(length) || 0;
+  return [
+    pane.clientWidth - px(s.paddingLeft) - px(s.paddingRight),
+    pane.clientHeight - px(s.paddingTop) - px(s.paddingBottom),
+  ];
+}
+
 // --- The hook ---------------------------------------------------------------
 
 export interface CanvasZoom {
@@ -109,12 +119,7 @@ export function useCanvasZoom(args: {
   const recomputeFitFloor = useCallback((): number => {
     const el = scrollRef.current;
     if (el === null) return Infinity;
-    const f = fitZoom(
-      el.clientWidth,
-      el.clientHeight,
-      s.current.modelW,
-      s.current.modelH,
-    );
+    const f = fitZoom(...contentSize(el), s.current.modelW, s.current.modelH);
     fitFloorRef.current = f;
     return f;
   }, [scrollRef]);
@@ -134,8 +139,7 @@ export function useCanvasZoom(args: {
       recomputeFitFloor();
       if (s.current.view.mode !== "fit") return;
       const z = fitZoom(
-        el!.clientWidth,
-        el!.clientHeight,
+        ...contentSize(el!),
         s.current.modelW,
         s.current.modelH,
         s.current.sourceScale,
