@@ -197,16 +197,27 @@ function targetMiddle(
  * The menu of a small object would hide just what it changes. A panel is
  * large, and its menu opens at the click like any other.
  */
-function besideBox(target: MenuTarget, args: Args): { beside?: Box } {
+function opensBeside(target: MenuTarget): boolean {
   switch (target.kind) {
     case "text":
     case "symbol":
     case "scalebar":
     case "letter":
-      break;
-    default:
-      return {};
+      return true;
+    case "image":
+    case "empty-panel":
+    case "hidden-panel":
+    case "annotations":
+    case "gap":
+    case "gutter":
+    case "pane":
+    case "tray-image":
+      return false;
   }
+}
+
+function besideBox(target: MenuTarget, args: Args): { beside?: Box } {
+  if (!opensBeside(target)) return {};
   const { wrapperRef, figurePxPerCssPx, state, hit } = args;
   const rect = targetRect(target, state, hit);
   const box = wrapperRef.current?.getBoundingClientRect();
