@@ -12,10 +12,10 @@ import { CornerField } from "../../src/renderer/components/Properties/inputs/Cor
 // NOTE on test mechanisms:
 //   - userEvent.type/click/selectOptions: preferred where supported.
 //   - fireEvent.change: used for NumberField (jsdom doesn't support selection
-//     APIs on <input type="number">, so userEvent.clear+type misbehaves) and for
-//     ColorField (the regex rejects every intermediate keystroke, so per-character
-//     typing never advances the controlled `value`). In both cases fireEvent.change
+//     APIs on <input type="number">, so userEvent.clear+type misbehaves). It
 //     sets the DOM value directly, which is what a paste/instant-set would do.
+
+const noop = (): void => {};
 
 describe("NumberField", () => {
   it("clamps within [min,max] and calls onChange with parsed number", () => {
@@ -44,7 +44,70 @@ describe("NumberField", () => {
     fireEvent.change(input, { target: { value: "" } });
     for (const c of onChange.mock.calls) expect(Number.isNaN(c[0])).toBe(false);
   });
+
+  it("leaves a number below the minimum alone while it is typed", () => {
+    render(<ControlledNumber />);
+    const input = screen.getByLabelText<HTMLInputElement>("Length");
+    for (const typed of ["", "0", "0.5"]) {
+      fireEvent.input(input, { target: { value: typed } });
+      expect(input.value).toBe(typed);
+    }
+    expect(screen.getByText("Now 0.5")).toBeTruthy();
+    fireEvent.input(input, { target: { value: "0" } });
+    fireEvent.blur(input);
+    expect(input.value).toBe("0.001");
+  });
+
+  it("takes no step below the minimum", () => {
+    render(<ControlledNumber />);
+    const input = screen.getByLabelText<HTMLInputElement>("Length");
+    fireEvent.input(input, { target: { value: "1" } });
+    // Unlike typing, a step of the arrows is a plain Event.
+    fireEvent.change(input, { target: { value: "0" } });
+    expect(input.value).toBe("1");
+    expect(screen.getByText("Now 1")).toBeTruthy();
+  });
+
+  // The browser counts its steps from `min`: 100 down would be 99.001.
+  it("leaves out a minimum that lies between two steps", () => {
+    const minOf = (min: number, step: number): string | null => {
+      const { unmount } = render(
+        <NumberField
+          label="N"
+          value={100}
+          min={min}
+          step={step}
+          onChange={noop}
+        />,
+      );
+      const attribute = screen.getByLabelText("N").getAttribute("min");
+      unmount();
+      return attribute;
+    };
+    expect(minOf(0.001, 1)).toBeNull();
+    expect(minOf(4, 1)).toBe("4");
+    expect(minOf(10, 5)).toBe("10");
+  });
+
+  it("shows a value that changes while it has the focus", () => {
+    render(<ControlledNumber />);
+    const input = screen.getByLabelText<HTMLInputElement>("Length");
+    fireEvent.change(input, { target: { value: "0" } });
+    fireEvent.click(screen.getByText("Undo"));
+    expect(input.value).toBe("100");
+  });
 });
+
+function ControlledNumber(): JSX.Element {
+  const [v, setV] = useState(100);
+  return (
+    <>
+      <NumberField label="Length" value={v} min={0.001} onChange={setV} />
+      <span>Now {v}</span>
+      <button onClick={() => setV(100)}>Undo</button>
+    </>
+  );
+}
 
 function ControlledText({
   onChange,
@@ -75,6 +138,27 @@ describe("TextField", () => {
   });
 });
 
+function ControlledColor({
+  onChange,
+  onBlur = noop,
+}: {
+  onChange?: (hex: string) => void;
+  onBlur?: () => void;
+}): JSX.Element {
+  const [v, setV] = useState("#FF0000");
+  return (
+    <ColorField
+      label="C"
+      value={v}
+      onChange={(hex) => {
+        setV(hex);
+        onChange?.(hex);
+      }}
+      onBlur={onBlur}
+    />
+  );
+}
+
 describe("ColorField", () => {
   it("rejects invalid hex from the text input", () => {
     const onChange = vi.fn();
@@ -84,6 +168,40 @@ describe("ColorField", () => {
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.change(text, { target: { value: "#00FF00" } });
     expect(onChange).toHaveBeenLastCalledWith("#00FF00");
+  });
+
+  it("lets a hex be typed, and emits it once it is whole", async () => {
+    const onChange = vi.fn();
+    render(<ControlledColor onChange={onChange} />);
+    const text = screen.getByLabelText<HTMLInputElement>("C hex");
+    await userEvent.clear(text);
+    await userEvent.type(text, "#00ff0");
+    expect(text.value).toBe("#00ff0");
+    expect(onChange).not.toHaveBeenCalled();
+    await userEvent.type(text, "0");
+    expect(onChange.mock.calls).toEqual([["#00ff00"]]);
+    expect(text.value).toBe("#00ff00");
+  });
+
+  it("goes back to the last whole hex when it is left", async () => {
+    const onBlur = vi.fn();
+    render(<ControlledColor onBlur={onBlur} />);
+    const text = screen.getByLabelText<HTMLInputElement>("C hex");
+    await userEvent.type(text, "{Backspace}{Backspace}");
+    expect(text.value).toBe("#FF00");
+    fireEvent.blur(text);
+    expect(text.value).toBe("#FF0000");
+    expect(onBlur).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a color that changes while a hex is typed", async () => {
+    render(<ControlledColor />);
+    const text = screen.getByLabelText<HTMLInputElement>("C hex");
+    await userEvent.type(text, "{Backspace}");
+    fireEvent.change(screen.getByLabelText("C"), {
+      target: { value: "#0000ff" },
+    });
+    expect(text.value).toBe("#0000ff");
   });
 
   it("offers a transparent toggle only with allowAlpha", async () => {

@@ -1,3 +1,6 @@
+import { isSpinnerStep, NumberInput } from "../Properties/inputs/NumberField";
+import { useDraft } from "../Properties/inputs/useDraft";
+
 interface Props {
   rows: number;
   cols: number;
@@ -8,6 +11,8 @@ interface Props {
   onChangeCols: (cols: number) => void;
   onChangeGutterPx: (px: number) => void;
   onChangeGutterColor: (color: string) => void;
+  /** A gutter field lost the focus: its edit is one undo step. */
+  onGutterDone?: () => void;
   onChangeOuterGutter: (outerGutter: boolean) => void;
   /**
    * Spec 11: which layout regime is active. The "Reset grid" button only
@@ -29,6 +34,7 @@ export function GridControls({
   onChangeCols,
   onChangeGutterPx,
   onChangeGutterColor,
+  onGutterDone,
   onChangeOuterGutter,
   layoutKind,
   onResetUniform,
@@ -46,16 +52,11 @@ export function GridControls({
         style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
         title="Grid size — rows × columns (1–10 each)"
       >
-        <input
-          type="number"
-          className="input input-num"
-          min={1}
-          max={10}
-          value={rows}
-          onChange={(e) => onChangeRows(Number(e.target.value))}
-          data-testid="grid-rows-input"
-          aria-label="Rows"
-          title="Rows (1–10)"
+        <TrackCountInput
+          label="Rows"
+          count={rows}
+          onChange={onChangeRows}
+          testId="grid-rows-input"
         />
         <span
           aria-hidden="true"
@@ -63,29 +64,24 @@ export function GridControls({
         >
           ×
         </span>
-        <input
-          type="number"
-          className="input input-num"
-          min={1}
-          max={10}
-          value={cols}
-          onChange={(e) => onChangeCols(Number(e.target.value))}
-          data-testid="grid-cols-input"
-          aria-label="Columns"
-          title="Columns (1–10)"
+        <TrackCountInput
+          label="Columns"
+          count={cols}
+          onChange={onChangeCols}
+          testId="grid-cols-input"
         />
       </span>
       <Field label="Gutter">
-        <input
-          type="number"
+        <NumberInput
+          label="Gutter (pixels)"
           className="input input-num"
+          title="Gutter width in pixels"
           min={0}
           max={40}
           value={gutterPx}
-          onChange={(e) => onChangeGutterPx(Number(e.target.value))}
+          onChange={onChangeGutterPx}
+          onBlur={onGutterDone}
           data-testid="gutter-px-input"
-          aria-label="Gutter (pixels)"
-          title="Gutter width in pixels"
         />
         {/* The swatch is self-evident next to the gutter size; the word
             "Color" was label-for-a-label. */}
@@ -94,6 +90,7 @@ export function GridControls({
           className="input-color"
           value={gutterColor.length === 7 ? gutterColor : "#FFFFFF"}
           onChange={(e) => onChangeGutterColor(e.target.value.toUpperCase())}
+          onBlur={onGutterDone}
           data-testid="gutter-color-input"
           aria-label="Gutter color"
           title="Gutter color"
@@ -130,6 +127,55 @@ export function GridControls({
         </button>
       )}
     </div>
+  );
+}
+
+/**
+ * A typed number waits for Enter or for the field to be left: a smaller grid
+ * takes images out of the figure, and 10 begins with a 1.
+ */
+function TrackCountInput({
+  label,
+  count,
+  onChange,
+  testId,
+}: {
+  label: string;
+  count: number;
+  onChange: (count: number) => void;
+  testId: string;
+}): JSX.Element {
+  const [typed, setTyped] = useDraft(count);
+
+  function apply(): void {
+    setTyped(null);
+    if (typed !== null && typed !== "") onChange(Number(typed));
+  }
+
+  return (
+    <input
+      type="number"
+      className="input input-num"
+      min={1}
+      max={10}
+      value={typed ?? count}
+      onChange={(e) => {
+        const raw = e.currentTarget.value;
+        if (isSpinnerStep(e)) {
+          setTyped(null);
+          onChange(Number(raw));
+        } else {
+          setTyped(raw);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") apply();
+      }}
+      onBlur={apply}
+      data-testid={testId}
+      aria-label={label}
+      title={`${label} (1–10)`}
+    />
   );
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { DocumentView } from "./DocumentView";
+import { TabMenu, type OpenTabMenu } from "./components/ContextMenu/TabMenu";
 import { TabStrip } from "./components/Tabs/TabStrip";
 import { ThemeToggle } from "./components/Toolbar/ThemeToggle";
 import { ToastTray } from "./components/Toasts/ToastTray";
@@ -26,6 +27,16 @@ export function App(): JSX.Element {
   // The active document portals its Save/Undo/name and Export into these.
   const [barLeft, setBarLeft] = useState<HTMLElement | null>(null);
   const [barRight, setBarRight] = useState<HTMLElement | null>(null);
+
+  const [tabMenu, setTabMenu] = useState<OpenTabMenu | null>(null);
+  // The native tab commands work while the menu is open.
+  if (
+    tabMenu !== null &&
+    (tabMenu.activeId !== tabs.activeId ||
+      !tabs.infos.some((t) => t.id === tabMenu.tabId))
+  ) {
+    setTabMenu(null);
+  }
 
   const latest = useRef(tabs);
   latest.current = tabs;
@@ -112,6 +123,9 @@ export function App(): JSX.Element {
         onSelect={tabs.select}
         onClose={(id) => void tabs.closeTab(id)}
         onNew={tabs.newTab}
+        onTabContextMenu={(tabId, x, y) =>
+          setTabMenu({ tabId, x, y, activeId: tabs.activeId })
+        }
       />
       {tabs.entries.map((entry) => (
         <DocumentView
@@ -128,6 +142,9 @@ export function App(): JSX.Element {
           onMetaChange={tabs.reportMeta}
         />
       ))}
+      {tabMenu !== null && (
+        <TabMenu menu={tabMenu} tabs={tabs} onClose={() => setTabMenu(null)} />
+      )}
       <ToastTray toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </main>
   );

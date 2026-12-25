@@ -3,7 +3,7 @@ import type { SymbolAnnotation } from "../../model/annotations";
 import type { FigureAction } from "../../model/figure-actions";
 import { updateAnnotation, removeAnnotation } from "../../model/figure-actions";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
-import { SYMBOL_LIBRARY_BY_ID } from "../../symbols/library";
+import { canFillSymbol } from "../../symbols/library";
 import { NumberField } from "./inputs/NumberField";
 import { SymbolGrid } from "./SymbolGrid";
 import { SymbolStyleControls } from "./SymbolStyleControls";
@@ -17,11 +17,9 @@ interface Props {
 export function SymbolAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
   function patch(p: Partial<SymbolAnnotation>, immediate = false): void {
     dispatch(updateAnnotation(anno.id, p));
+    commit.markDirty();
     if (immediate) commit.flush();
-    else commit.markDirty();
   }
-  const def = SYMBOL_LIBRARY_BY_ID.get(anno.symbolId);
-  const canFill = def?.geometry === "closed";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -46,7 +44,7 @@ export function SymbolAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
           strokeWidthPx: anno.strokeWidthPx,
           color: anno.color,
         }}
-        canFill={canFill}
+        canFill={canFillSymbol(anno.symbolId)}
         onChange={(p) => patch(p)}
         onCommit={commit.flush}
       />

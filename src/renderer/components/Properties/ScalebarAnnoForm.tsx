@@ -8,6 +8,12 @@ import { NumberField } from "./inputs/NumberField";
 import { SelectField } from "./inputs/SelectField";
 import { CornerField } from "./inputs/CornerField";
 
+export const LENGTH_UNITS = [
+  { value: "um", label: "µm" },
+  { value: "mm", label: "mm" },
+  { value: "px", label: "px" },
+] as const;
+
 interface Props {
   anno: ScaleBarAnnotation;
   dispatch: Dispatch<FigureAction>;
@@ -21,8 +27,8 @@ export function ScalebarAnnoForm({
 }: Props): JSX.Element {
   function patch(p: Partial<ScaleBarAnnotation>, immediate = false): void {
     dispatch(updateAnnotation(anno.id, p));
+    commit.markDirty();
     if (immediate) commit.flush();
-    else commit.markDirty();
   }
   const corner: Corner = anno.cornerOverride ?? "br";
   return (
@@ -38,13 +44,7 @@ export function ScalebarAnnoForm({
       <SelectField
         label="Unit"
         value={anno.lengthUnit}
-        options={
-          [
-            { value: "um", label: "µm" },
-            { value: "mm", label: "mm" },
-            { value: "px", label: "px" },
-          ] as const
-        }
+        options={LENGTH_UNITS}
         onChange={(lengthUnit) => patch({ lengthUnit }, true)}
       />
       <CornerField

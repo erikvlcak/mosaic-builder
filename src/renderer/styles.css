@@ -510,27 +510,34 @@ body {
 .app-bar {
   background: var(--c-surface);
   border-bottom: 1px solid var(--c-divider);
-  padding: 0 14px;
-  height: 42px;
+  padding: 4px 14px;
+  min-height: 42px;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: nowrap;
+  gap: 6px 10px;
+  /* Only a narrow window needs the second row, as for .tool-ribbon. */
+  flex-wrap: wrap;
 }
 .app-bar-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
   min-width: 0;
 }
 .app-doc-name {
+  /* A long name is cut short; it must not count as a reason to wrap. */
+  flex: 1 1 0;
+  contain: inline-size;
   margin-left: 4px;
   font-size: 12px;
   color: var(--c-text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  min-width: 0;
+  min-width: 48px;
 }
 .app-doc-dirty {
   color: var(--c-accent);
@@ -810,6 +817,142 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* Right-click menu: a `.menu` over the whole window, below dialogs and toasts
+   (1000). Its layer is transparent and takes the press that closes it. */
+.context-menu-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+}
+.context-menu {
+  position: fixed;
+  box-sizing: border-box;
+  /* Not the width left of the window's edge: that would squeeze the menu
+     before it is moved. */
+  width: max-content;
+  min-width: 220px;
+  max-width: min(300px, 100vw - 16px);
+  overflow-y: auto;
+  font-size: 12px;
+  user-select: none;
+}
+.context-menu:focus-visible {
+  outline: none;
+}
+.context-menu > * {
+  flex-shrink: 0;
+}
+.context-menu .menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.context-menu .menu-item.is-danger {
+  color: var(--c-danger);
+}
+.context-menu .menu-item.is-danger:hover:not([aria-disabled="true"]) {
+  background: var(--c-danger-soft);
+}
+.context-menu .menu-item:focus-visible {
+  outline-offset: -2px;
+}
+.context-menu .menu-item[aria-disabled="true"],
+.context-menu .btn[aria-disabled="true"] {
+  color: var(--c-text-faint);
+  background: transparent;
+  cursor: not-allowed;
+}
+.context-menu .btn[aria-disabled="true"] {
+  border-color: var(--c-border);
+}
+.context-menu .btn:focus-visible {
+  outline-offset: -2px;
+  z-index: 2;
+}
+.context-menu .menu-shortcut {
+  color: var(--c-text-faint);
+  font-size: 11px;
+}
+.menu-row,
+.menu-fields {
+  padding: 4px 10px;
+}
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.menu-row .seg {
+  flex: 1;
+}
+.menu-row .seg .btn {
+  flex: 1 0 auto;
+  padding: 5px 6px;
+}
+.menu-row .menu-shortcut {
+  margin-left: 4px;
+}
+.menu-row .input {
+  flex: 1;
+  width: 48px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* The buttons on both sides do the same. */
+.menu-row .input::-webkit-inner-spin-button {
+  display: none;
+}
+.menu-label,
+.menu-fields .field-label {
+  flex: 0 0 auto;
+  min-width: 74px;
+  color: var(--c-text-muted);
+  font-weight: 500;
+}
+/* Bold and Italic have no label: they start where the fields do. */
+.menu-fields > .seg {
+  margin-left: 80px;
+}
+.menu-unit {
+  color: var(--c-text-muted);
+}
+.menu-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.menu-fields .field {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.menu-fields .field > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+.menu-check {
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 1px solid var(--c-border-strong);
+  border-radius: var(--r-sm);
+  font-size: 11px;
+  line-height: 12px;
+  text-align: center;
+}
+[aria-checked="true"] > .menu-check {
+  background: var(--c-accent);
+  border-color: var(--c-accent);
+  color: var(--c-on-accent);
+}
+.menu-divider {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--c-divider);
 }
 
 /* Popover (STYLE ▸ Letters / Scale bar): a `.menu` panel that holds a form.

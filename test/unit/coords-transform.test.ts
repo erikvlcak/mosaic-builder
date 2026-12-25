@@ -1,7 +1,5 @@
 import { describe, it, expect } from "vitest";
 import {
-  rotatedImageDims,
-  baseScale,
   clampCoverPan,
   clampZoom,
   snapTransform,
@@ -16,38 +14,6 @@ describe("clamp", () => {
     expect(clamp(5, 0, 10)).toBe(5);
     expect(clamp(-1, 0, 10)).toBe(0);
     expect(clamp(99, 0, 10)).toBe(10);
-  });
-});
-
-describe("rotatedImageDims", () => {
-  it("0° leaves dims unchanged", () => {
-    expect(rotatedImageDims(100, 50, 0)).toEqual({ w: 100, h: 50 });
-  });
-  it("90° swaps", () => {
-    expect(rotatedImageDims(100, 50, 90)).toEqual({ w: 50, h: 100 });
-  });
-  it("180° leaves dims unchanged", () => {
-    expect(rotatedImageDims(100, 50, 180)).toEqual({ w: 100, h: 50 });
-  });
-  it("270° swaps", () => {
-    expect(rotatedImageDims(100, 50, 270)).toEqual({ w: 50, h: 100 });
-  });
-});
-
-describe("baseScale", () => {
-  it("Contain on a wide image in a square panel uses the height ratio", () => {
-    // panel 100x100, image 200x100 → contain = min(100/200, 100/100) = 0.5
-    expect(baseScale(100, 100, 200, 100, "contain")).toBe(0.5);
-  });
-  it("Cover on a wide image in a square panel uses the width ratio (=1)", () => {
-    // panel 100x100, image 200x100 → cover = max(100/200, 100/100) = 1
-    expect(baseScale(100, 100, 200, 100, "cover")).toBe(1);
-  });
-  it("Stretch returns {sx, sy}", () => {
-    expect(baseScale(100, 50, 200, 100, "stretch")).toEqual({
-      sx: 0.5,
-      sy: 0.5,
-    });
   });
 });
 

@@ -248,4 +248,65 @@ describe("useTabs", () => {
     act(() => hook.result.current.select("t1"));
     expect(hook.result.current.activeHandle()).toBe(h1);
   });
+
+  describe("closing the other tabs", () => {
+    /** Four tabs, t2 without changes, and prompts answered one by one. */
+    function setupFour() {
+      const { api, hook } = setup();
+      const answers: ((choice: DiscardChoice) => void)[] = [];
+      api.confirmDiscard.mockImplementation(
+        () => new Promise((done) => answers.push(done)),
+      );
+      act(() => {
+        for (let i = 0; i < 3; i++) hook.result.current.newTab();
+        for (const id of ["t1", "t3", "t4"]) {
+          hook.result.current.reportMeta(id, {
+            path: `/${id}.mosaic`,
+            dirty: true,
+            untouched: false,
+          });
+        }
+      });
+      return {
+        api,
+        tabs: () => hook.result.current,
+        ids: () => hook.result.current.infos.map((t) => t.id),
+        asked: () => api.confirmDiscard.mock.calls.map(([name]) => name),
+        answer: (choice: DiscardChoice) =>
+          act(() => Promise.resolve(answers.shift()!(choice))),
+      };
+    }
+
+    it("shows each unsaved tab while it asks, and leaves the clicked one active", async () => {
+      const { tabs, ids, asked, answer } = setupFour();
+      act(() => void tabs().closeOthers("t3"));
+      expect([asked(), tabs().activeId]).toEqual([["t1.mosaic"], "t1"]);
+      await answer("discard");
+      expect([asked(), tabs().activeId]).toEqual([
+        ["t1.mosaic", "t4.mosaic"],
+        "t4",
+      ]);
+      await answer("discard");
+      expect([ids(), tabs().activeId]).toEqual([["t3"], "t3"]);
+    });
+
+    it("stops at Cancel, which keeps that tab and the ones after it", async () => {
+      const { tabs, ids, asked, answer } = setupFour();
+      act(() => void tabs().closeOthers("t2"));
+      await answer("discard");
+      await answer("cancel");
+      expect(asked()).toEqual(["t1.mosaic", "t3.mosaic"]);
+      expect([ids(), tabs().activeId]).toEqual([["t2", "t3", "t4"], "t3"]);
+    });
+
+    it("starts nothing while another prompt is open", async () => {
+      const { tabs, ids, asked, answer } = setupFour();
+      act(() => void tabs().closeTab("t4"));
+      act(() => void tabs().closeOthers("t2"));
+      expect([asked(), tabs().activeId]).toEqual([["t4.mosaic"], "t4"]);
+      await answer("cancel");
+      expect(asked()).toHaveLength(1);
+      expect(ids()).toHaveLength(4);
+    });
+  });
 });

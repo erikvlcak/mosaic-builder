@@ -4,6 +4,11 @@ import { renderHook, cleanup } from "@testing-library/react";
 import { useViewportGestures } from "../../src/renderer/interaction/useViewportGestures";
 import { hitFromTarget } from "../../src/renderer/interaction/hit-test";
 
+// Read once on import: only a Mac takes Ctrl+click for a right-click.
+vi.hoisted(() =>
+  Object.defineProperty(navigator, "userAgent", { value: "Macintosh" }),
+);
+
 // jsdom doesn't ship PointerEvent; polyfill with MouseEvent so clientX/Y
 // and button pass through.
 beforeAll(() => {
@@ -97,6 +102,14 @@ describe("useViewportGestures — pointer pan", () => {
     drag(obj, {});
     expect(el.scrollLeft).toBe(100);
     expect(el.scrollTop).toBe(100);
+  });
+
+  it("Ctrl+click on a Mac doesn't pan, not even with Space held", () => {
+    for (const spaceHeld of [false, true]) {
+      const { el } = setup({ spaceHeld });
+      drag(el, { ctrlKey: true });
+      expect(el.scrollLeft).toBe(100);
+    }
   });
 
   it("Space+drag pans even over an interactive target", () => {

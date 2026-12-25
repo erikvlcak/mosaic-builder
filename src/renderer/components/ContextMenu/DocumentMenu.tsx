@@ -1,0 +1,169 @@
+import type { Dispatch } from "react";
+import type { CanvasZoom } from "../../hooks/useCanvasZoom";
+import type { OpenMenu } from "../../hooks/useDocumentMenu";
+import type { FigureAction } from "../../model/figure-actions";
+import type { FigureState } from "../../model/figure-state";
+import type { CellCoord } from "../../model/merge";
+import { SeveralMenu, SymbolMenu, TextMenu } from "./AnnotationMenus";
+import { ContextMenu } from "./ContextMenu";
+import { GutterMenu } from "./GutterMenu";
+import { LetterMenu } from "./LetterMenu";
+import {
+  EmptyPanelMenu,
+  GapMenu,
+  HiddenPanelMenu,
+  ImageMenu,
+} from "./PanelMenus";
+import { PaneMenu } from "./PaneMenu";
+import { ScaleBarMenu } from "./ScaleBarMenu";
+import { TrayMenu } from "./TrayMenu";
+
+/** What the menus read and call. */
+export interface MenuEnv {
+  state: FigureState;
+  dispatch: Dispatch<FigureAction>;
+  zoom: Pick<CanvasZoom, "fit" | "actualSize" | "zoomIn" | "zoomOut">;
+  onAddImages: () => void;
+  /** null when not framing. */
+  framedPanelId: string | null;
+  canFrame: (panelId: string) => boolean;
+  /** Whether the image can be shown: Crop and Calibrate need it. */
+  hasPicture: (imageId: string) => boolean;
+  onFrame: (panelId: string) => void;
+  onDoneFraming: () => void;
+  onCrop: (panelId: string) => void;
+  onCalibrate: (imageId: string) => void;
+  onAddText: (fx: number, fy: number) => void;
+  onAddSymbol: (fx: number, fy: number) => void;
+  /** Opens calibration first when the image has none. */
+  onAddScaleBar: (panelId: string) => void;
+  onBrowse: (panelId: string) => void;
+  /** The Shift-clicked cells. */
+  mergeSelection: readonly CellCoord[];
+  onMerge: () => void;
+  onUnmerge: (panelId: string) => void;
+  onDuplicate: (annotationIds: readonly string[]) => void;
+  onDeleteAnnotations: (annotationIds: readonly string[]) => void;
+  /** Opens a popover of the toolbar's STYLE group. */
+  onOpenStyle: (popover: "letters" | "scalebar") => void;
+  onHideLetters: () => void;
+  onPlaceIntoFirstEmpty: (imageId: string) => void;
+  onRemoveImage: (imageId: string) => void;
+  onShowInFigure: (imageId: string) => void;
+}
+
+interface Props {
+  menu: OpenMenu;
+  env: MenuEnv;
+  onClose: () => void;
+  onSettle: () => void;
+}
+
+export function DocumentMenu({
+  menu,
+  env,
+  onClose,
+  onSettle,
+}: Props): JSX.Element | null {
+  const content = contentFor(menu, env);
+  if (content === null) return null;
+  return (
+    <ContextMenu
+      x={menu.x}
+      y={menu.y}
+      beside={menu.beside}
+      label={content.label}
+      onClose={onClose}
+      onSettle={onSettle}
+    >
+      {content.items}
+    </ContextMenu>
+  );
+}
+
+function contentFor(
+  { target, fx, fy }: OpenMenu,
+  env: MenuEnv,
+): { label: string; items: JSX.Element } | null {
+  switch (target.kind) {
+    case "pane":
+      return {
+        label: "Canvas",
+        items: <PaneMenu zoom={env.zoom} onAddImages={env.onAddImages} />,
+      };
+    case "text":
+    case "symbol": {
+      const anno = env.state.annotations.find(
+        (a) => a.id === target.annotationId,
+      );
+      if (anno?.kind === "text") {
+        return { label: "Text", items: <TextMenu anno={anno} env={env} /> };
+      }
+      if (anno?.kind === "symbol") {
+        return { label: "Symbol", items: <SymbolMenu anno={anno} env={env} /> };
+      }
+      return null;
+    }
+    case "annotations": {
+      const annos = env.state.annotations.filter((a) =>
+        target.annotationIds.includes(a.id),
+      );
+      return {
+        label: "Annotations",
+        items: <SeveralMenu annos={annos} env={env} />,
+      };
+    }
+    case "image":
+      return {
+        label: "Image",
+        items: <ImageMenu panelId={target.panelId} fx={fx} fy={fy} env={env} />,
+      };
+    case "empty-panel":
+      return {
+        label: "Empty panel",
+        items: (
+          <EmptyPanelMenu panelId={target.panelId} fx={fx} fy={fy} env={env} />
+        ),
+      };
+    case "hidden-panel":
+      return {
+        label: "Hidden panel",
+        items: (
+          <HiddenPanelMenu panelId={target.panelId} dispatch={env.dispatch} />
+        ),
+      };
+    case "gap":
+      return {
+        label: "Deleted panel",
+        items: (
+          <GapMenu row={target.row} col={target.col} dispatch={env.dispatch} />
+        ),
+      };
+    case "gutter":
+      return { label: "Gutter", items: <GutterMenu env={env} /> };
+    case "scalebar": {
+      const anno = env.state.annotations.find(
+        (a) => a.id === target.annotationId,
+      );
+      if (anno?.kind !== "scalebar") return null;
+      return {
+        label: "Scale bar",
+        items: <ScaleBarMenu anno={anno} env={env} />,
+      };
+    }
+    case "letter":
+      return {
+        label: "Letter",
+        items: <LetterMenu panelId={target.panelId} env={env} />,
+      };
+    case "tray-image":
+      return {
+        label: "Tray image",
+        items: <TrayMenu imageId={target.imageId} env={env} />,
+      };
+    default: {
+      const _exhaustive: never = target;
+      return _exhaustive;
+    }
+  }
+}

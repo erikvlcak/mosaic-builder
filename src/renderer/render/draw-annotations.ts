@@ -33,7 +33,8 @@ import type { LetterStyle } from "../model/global-style";
 import type { ImagePoolItem } from "../model/pool";
 import type { PanelRect } from "./coords";
 import type { DrawCtx } from "./draw-figure";
-import { scaleBarFigurePx, scaleBarRect, visibleImageDims } from "./scalebar";
+import { placeScaleBar } from "./scalebar";
+import { lineHeight, textLines } from "./text-lines";
 import { SYMBOL_LIBRARY_BY_ID } from "../symbols/library";
 
 export interface AnnotationDrawDeps {
@@ -251,25 +252,34 @@ function drawText(
   ctx.textBaseline = "top";
   ctx.textAlign = "left";
 
-  const textWidth = ctx.measureText(t.text).width;
+  const lines = textLines(t.text).map((text, i) => ({
+    text,
+    y: t.y + i * lineHeight(sizePx),
+  }));
 
   if (t.bgColor !== undefined) {
     const padX = 2;
     const padY = 1;
+    const textWidth = Math.max(
+      ...lines.map(({ text }) => ctx.measureText(text).width),
+    );
+    const textHeight = (lines.length - 1) * lineHeight(sizePx) + sizePx;
     ctx.fillStyle = t.bgColor;
     ctx.fillRect(
       t.x - padX,
       t.y - padY,
       textWidth + padX * 2,
-      sizePx + padY * 2,
+      textHeight + padY * 2,
     );
   }
 
   if (t.halo === true) {
-    drawHalo(ctx, t.text, t.x, t.y, t.color);
+    // All before the first fill, or a line's halo would cover the descenders
+    // of the line above it.
+    for (const { text, y } of lines) drawHalo(ctx, text, t.x, y, t.color);
   }
   ctx.fillStyle = t.color;
-  ctx.fillText(t.text, t.x, t.y);
+  for (const { text, y } of lines) ctx.fillText(text, t.x, y);
 }
 
 function drawSymbol(ctx: DrawCtx, a: SymbolAnnotation): void {
@@ -346,53 +356,22 @@ function drawScaleBar(
   const image = deps.imagesById.get(panel.imageId);
   if (image === undefined) return;
 
-  const visible = visibleImageDims(image, panel.transform.crop);
-  const barLength = scaleBarFigurePx(
-    s.lengthValue,
-    s.lengthUnit,
-    image.calibration,
-    panel.transform,
-    panelRect.w,
-    panelRect.h,
-    visible.w,
-    visible.h,
-  );
-  if (barLength <= 0) return;
-
   const style = figure.globalStyle.scalebar;
-  const corner = s.cornerOverride ?? style.corner;
-  const rect = scaleBarRect(
-    corner,
-    style.paddingPx,
-    panelRect,
-    barLength,
-    style.thicknessPx,
-  );
+  const placed = placeScaleBar(s, style, panelRect, panel.transform, image);
+  if (placed === null) return;
+  const { rect, label } = placed;
 
   // Bar fill.
   ctx.fillStyle = style.barColor;
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
 
-  if (!style.showLabel) return;
+  if (label === null) return;
 
-  // Label sits above the bar. M6: 1pt = 1px.
-  const sizePx = style.sizePt;
-  ctx.font = `${sizePx}px ${style.font}`;
+  ctx.font = `${style.sizePt}px ${style.font}`;
   ctx.fillStyle = style.color;
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
-
-  // µm rendered as the literal U+00B5 micro sign.
-  const unitGlyph = s.lengthUnit === "um" ? "µm" : s.lengthUnit;
-  const labelText = `${s.lengthValue} ${unitGlyph}`;
-  const labelX = rect.x + rect.w / 2;
-  // Place the label on the side of the bar facing INTO the panel: above the
-  // bar for bottom-anchored corners, below it for top-anchored ones. This
-  // keeps the label inside the panel rather than spilling into the gutter.
-  const isTopCorner = corner === "tl" || corner === "tr";
-  const labelY = isTopCorner ? rect.y + rect.h + 2 + sizePx : rect.y - 2;
-
-  ctx.fillText(labelText, labelX, labelY);
+  ctx.fillText(label.text, label.x, label.y);
 }
 
 /**

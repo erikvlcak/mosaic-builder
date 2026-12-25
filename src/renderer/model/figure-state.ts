@@ -107,6 +107,8 @@ export interface FigureState {
   layout: GridLayout;
 }
 
+// Only for the panels of a new figure, which has no others yet. Any later
+// panel gets a `newPanelId`.
 let __panelIdCounter = 0;
 function nextPanelId(): string {
   __panelIdCounter += 1;
@@ -149,11 +151,5 @@ export function initialFigureState(): FigureState {
 }
 
 export type { GridLayout } from "./grid-layout";
-
-export { newPanelId };
-
-function newPanelId(): string {
-  return nextPanelId();
-}
 
 export { figureReducer } from "./figure-actions";

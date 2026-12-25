@@ -32,6 +32,7 @@ import {
   flipPanelV,
   resetPanelTransform,
   addAnnotation,
+  addAnnotations,
   updateAnnotation,
   removeAnnotation,
   bulkUpdateAnnos,
@@ -648,6 +649,15 @@ describe("figureReducer (transform actions)", () => {
     );
   });
 
+  it("a reset, or the same calibration again, changes nothing twice", () => {
+    const s0 = withPool(IMG_CAL);
+    const pid = panelIdAt(s0, 0, 0);
+    const s = figureReducer(s0, placeIntoPanel("cal", pid));
+    expect(figureReducer(s, resetPanelTransform(pid))).toBe(s);
+    const same = { ...IMG_CAL.calibration! };
+    expect(figureReducer(s, setImageCalibration("cal", same))).toBe(s);
+  });
+
   it("RESET_PANEL_TRANSFORM no-ops on panel without image", () => {
     const s0 = initialFigureState();
     const pid = panelIdAt(s0, 0, 0);
@@ -913,6 +923,22 @@ describe("figureReducer (M6 annotations)", () => {
     expect(s2).toBe(s1);
   });
 
+  it("ADD_ANNOTATIONS adds the valid ones, in order", () => {
+    const s0 = initialFigureState();
+    const pid = panelIdAt(s0, 0, 0);
+    const [a, b] = [textAnno("a", pid), symbolAnno("b")];
+    const batch = [a, textAnno("lost", "ghost"), b, scalebarAnno("sb", pid), a];
+    const s1 = figureReducer(s0, addAnnotations(batch));
+    expect(s1.annotations).toEqual([a, b]);
+  });
+
+  it("ADD_ANNOTATIONS no-op when nothing is added", () => {
+    const s0 = initialFigureState();
+    const ghost = textAnno("lost", "ghost");
+    expect(figureReducer(s0, addAnnotations([ghost]))).toBe(s0);
+    expect(figureReducer(s0, addAnnotations([]))).toBe(s0);
+  });
+
   it("UPDATE_ANNOTATION shallow-merges patch", () => {
     let s = initialFigureState();
     s = figureReducer(s, addAnnotation(textAnno("t1")));
@@ -950,6 +976,33 @@ describe("figureReducer (M6 annotations)", () => {
       updateAnnotation("t1", { id: "other" } as Partial<Annotation>),
     );
     expect(s.annotations[0]?.id).toBe("t1");
+  });
+
+  it("UPDATE_ANNOTATION and BULK_UPDATE_ANNOS no-op when no value changes", () => {
+    const bound = {
+      ...textAnno("t1"),
+      anchor: { imgU: 0.25, imgV: 0.5 },
+    };
+    const s = figureReducer(initialFigureState(), addAnnotation(bound));
+    const { color, sizePt } = bound;
+    const anchor = { imgU: 0.25, imgV: 0.5 };
+    const same = { color, sizePt, anchor };
+    expect(figureReducer(s, updateAnnotation("t1", same))).toBe(s);
+    expect(figureReducer(s, updateAnnotation("t1", {}))).toBe(s);
+    const bulk = bulkUpdateAnnos(["t1"], { color, sizePt });
+    expect(figureReducer(s, bulk)).toBe(s);
+    const moved = { anchor: { imgU: 0.25, imgV: 0.6 } };
+    expect(figureReducer(s, updateAnnotation("t1", moved))).not.toBe(s);
+  });
+
+  it("UPDATE_ANNOTATION takes a field that is set to undefined away", () => {
+    const s = [
+      addAnnotation({ ...textAnno("t1"), bgColor: "#FFFFFF" }),
+      updateAnnotation("t1", {
+        bgColor: undefined,
+      } as unknown as Partial<Annotation>),
+    ].reduce(figureReducer, initialFigureState());
+    expect(s.annotations[0]).not.toHaveProperty("bgColor");
   });
 
   it("UPDATE_ANNOTATION no-op on unknown id", () => {
@@ -1789,6 +1842,14 @@ describe("RESET_TO_UNIFORM_GRID", () => {
     const s0 = initialFigureState();
     const s1 = figureReducer(s0, resetToUniformGridAction());
     expect(s1).toBe(s0);
+  });
+
+  it("is a ===-no-op for thirds dragged away and back", () => {
+    let s = figureReducer(initialFigureState(), resizeGrid(1, 3));
+    for (const weight of [0.5, 1 / 3]) {
+      s = figureReducer(s, setTrackWeightAction("col", 0, weight));
+    }
+    expect(figureReducer(s, resetToUniformGridAction())).toBe(s);
   });
 });
 

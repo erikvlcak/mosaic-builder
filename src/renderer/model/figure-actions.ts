@@ -6,13 +6,17 @@ import type {
   FitMode,
   Rotation,
 } from "./panels";
-import { DEFAULT_TRANSFORM, findPanelAt, isValidCrop } from "./panels";
+import {
+  DEFAULT_TRANSFORM,
+  findPanelAt,
+  isValidCrop,
+  newPanelId,
+} from "./panels";
 import type {
   FigureState,
   LetterOverride,
   LetterPattern,
 } from "./figure-state";
-import { newPanelId } from "./figure-state";
 import { resizePanels } from "./grid-resize";
 import {
   canMergeSelection,
@@ -22,8 +26,10 @@ import {
 } from "./merge";
 import type { Annotation, AnnotationKind } from "./annotations";
 import type { Corner as AnnoCorner, GlobalAnnoStyle } from "./global-style";
-import { relocateImageBoundAnnotations } from "./relocate-anno";
+import { followImages, followPanels } from "./relocate-anno";
+import { sameValue } from "./same-value";
 import {
+  hasEqualTracks,
   setTrackWeight,
   uniformLayoutFor,
   resizePanelFreeform,
@@ -72,6 +78,7 @@ export type FigureAction =
   | { type: "SET_PANEL_CROP"; panelId: string; crop: PanelCrop | null }
   | { type: "RESET_PANEL_CROP"; panelId: string }
   | { type: "ADD_ANNOTATION"; annotation: Annotation }
+  | { type: "ADD_ANNOTATIONS"; annotations: readonly Annotation[] }
   | {
       type: "UPDATE_ANNOTATION";
       annotationId: string;
@@ -217,6 +224,9 @@ export const addAnnotation = (annotation: Annotation): FigureAction => ({
   type: "ADD_ANNOTATION",
   annotation,
 });
+export const addAnnotations = (
+  annotations: readonly Annotation[],
+): FigureAction => ({ type: "ADD_ANNOTATIONS", annotations });
 export const updateAnnotation = (
   annotationId: string,
   patch: Partial<Annotation>,
@@ -391,7 +401,36 @@ function mapPanel(
   return { panels: next, changed };
 }
 
+/** `s` with the annotation added, or `s` itself when it isn't valid there. */
+function withAnnotation(s: FigureState, ann: Annotation): FigureState {
+  // Dedup by id.
+  if (s.annotations.some((x) => x.id === ann.id)) return s;
+  // If anchored to a panel, that panel must exist.
+  if (ann.panelId !== undefined) {
+    const panel = findPanelById(s.panels, ann.panelId);
+    if (panel === undefined) return s;
+  }
+  // Scale bars require a panelId, an image on that panel, and a
+  // calibration on that image.
+  if (ann.kind === "scalebar") {
+    if (ann.panelId === undefined) return s;
+    const panel = findPanelById(s.panels, ann.panelId);
+    if (panel === undefined || panel.imageId === undefined) return s;
+    const img = s.pool.find((p) => p.id === panel.imageId);
+    if (img === undefined || img.calibration === undefined) return s;
+  }
+  return { ...s, annotations: [...s.annotations, ann] };
+}
+
 export function figureReducer(s: FigureState, a: FigureAction): FigureState {
+  const next = reduce(s, a);
+  // A project opens as it was saved.
+  return next === s || a.type === "RESET_TO_STATE"
+    ? next
+    : followImages(s, followPanels(s, next));
+}
+
+function reduce(s: FigureState, a: FigureAction): FigureState {
   switch (a.type) {
     case "ADD_TO_POOL": {
       if (s.pool.some((p) => p.id === a.item.id)) return s;
@@ -463,23 +502,7 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
         if (p.id === pb.id) return withImage(p, pa.imageId, pa.transform);
         return p;
       });
-      // Relocate annotations bound to either swapped image, against the
-      // post-swap state. Order matters only for chaining-readability; the
-      // two relocator calls touch disjoint annotation subsets.
-      let postSwap: FigureState = { ...s, panels: next };
-      if (pa.imageId !== undefined) {
-        postSwap = {
-          ...postSwap,
-          annotations: relocateImageBoundAnnotations(postSwap, pa.imageId),
-        };
-      }
-      if (pb.imageId !== undefined) {
-        postSwap = {
-          ...postSwap,
-          annotations: relocateImageBoundAnnotations(postSwap, pb.imageId),
-        };
-      }
-      return postSwap;
+      return { ...s, panels: next };
     }
 
     case "REPLACE_INTO_PANEL": {
@@ -494,52 +517,22 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
       );
       if (placedElsewhere) return s;
       // Fresh image, fresh framing — overwrite any prior transform.
-      const ousted = target.imageId;
-      let next: FigureState = {
-        ...s,
-        panels: setPanelImage(s.panels, a.panelId, a.imageId),
-      };
-      // Annotations bound to the displaced image now have no host panel —
-      // relocate (which drops them when no panel holds the image).
-      if (ousted !== undefined) {
-        next = {
-          ...next,
-          annotations: relocateImageBoundAnnotations(next, ousted),
-        };
-      }
-      // Annotations bound to the new image (if previously orphaned and
-      // somehow lingering — defensive) re-attach to this panel.
-      next = {
-        ...next,
-        annotations: relocateImageBoundAnnotations(next, a.imageId),
-      };
-      return next;
+      return { ...s, panels: setPanelImage(s.panels, a.panelId, a.imageId) };
     }
 
     case "UNPLACE_PANEL": {
       const target = findPanelById(s.panels, a.panelId);
       if (target === undefined) return s;
       if (target.imageId === undefined) return s;
-      const ousted = target.imageId;
       const panels = s.panels.map((p) =>
         p.id === a.panelId ? omitImage(p) : p,
       );
       // Drop scale bars anchored to the now-empty panel — same logic as
       // REMOVE_FROM_POOL applies to a single panel.
-      const annotationsAfterScalebarDrop = s.annotations.filter(
+      const annotations = s.annotations.filter(
         (an) => !(an.kind === "scalebar" && an.panelId === a.panelId),
       );
-      // Then relocate (drop) image-bound annos for the ousted image —
-      // since it's no longer placed anywhere, the relocator drops them.
-      const next: FigureState = {
-        ...s,
-        panels,
-        annotations: annotationsAfterScalebarDrop,
-      };
-      return {
-        ...next,
-        annotations: relocateImageBoundAnnotations(next, ousted),
-      };
+      return { ...s, panels, annotations };
     }
 
     case "REMOVE_FROM_POOL": {
@@ -552,18 +545,13 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
       const panels = s.panels.map((p) =>
         p.imageId === a.imageId ? omitImage(p) : p,
       );
-      const annotationsAfterScalebarDrop =
+      const annotations =
         affectedPanelIds.size === 0
           ? s.annotations
           : s.annotations.filter(
               (an) =>
                 !(an.kind === "scalebar" && affectedPanelIds.has(an.panelId)),
             );
-      // Drop every image-bound anno for the removed image. We can't call
-      // the relocator here (it reads pool[imageId]), so filter directly.
-      const annotations = annotationsAfterScalebarDrop.filter(
-        (an) => an.imageId !== a.imageId,
-      );
       return {
         ...s,
         pool: s.pool.filter((p) => p.id !== a.imageId),
@@ -580,7 +568,6 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
       // Released imageIds simply stay in the pool unplaced — no pool mutation.
       const keptPanelIds = new Set(r.panels.map((p) => p.id));
       const letterOverrides = filterOverrides(s.letterOverrides, keptPanelIds);
-      const annotations = pruneDanglingAnnotations(s.annotations, keptPanelIds);
       // Resizing the grid invalidates per-track weights (length changes) and
       // any free-form rects (some panels may not exist in the new dims).
       // Easiest correct behavior: revert to a uniform layout.
@@ -590,7 +577,6 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
         cols,
         panels: r.panels,
         letterOverrides,
-        annotations,
         layout: uniformLayoutFor(rows, cols),
       };
     }
@@ -639,14 +625,12 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
           letterOverrides = { ...letterOverrides, [merged.id]: tlOverride };
         }
       }
-      const annotations = pruneDanglingAnnotations(s.annotations, keptPanelIds);
       // Merge mints a fresh panel id; any free-form rects keyed by old ids
       // would dangle. Reverting to uniform is simpler than rect surgery.
       return {
         ...s,
         panels: nextPanels,
         letterOverrides,
-        annotations,
         layout: uniformLayoutFor(s.rows, s.cols),
       };
     }
@@ -655,17 +639,12 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
       const next = unmergePanel(s.panels, a.panelId);
       if (next === s.panels) return s;
       const letterOverrides = deleteOverride(s.letterOverrides, a.panelId);
-      // unmergePanel replaces the merged panel with fresh 1x1 cells, so any
-      // annotation bound to the old merged id now dangles.
-      const keptPanelIds = new Set(next.map((p) => p.id));
-      const annotations = pruneDanglingAnnotations(s.annotations, keptPanelIds);
       // Same rationale as MERGE_CELLS: unmerged panels have fresh ids; revert
       // to uniform.
       return {
         ...s,
         panels: next,
         letterOverrides,
-        annotations,
         layout: uniformLayoutFor(s.rows, s.cols),
       };
     }
@@ -701,8 +680,6 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
     }
 
     case "ROTATE_PANEL_90": {
-      const target = findPanelById(s.panels, a.panelId);
-      if (target === undefined || target.transform === undefined) return s;
       const r = mapPanel(s.panels, a.panelId, (p) => {
         if (p.transform === undefined) return p;
         const next = ((p.transform.rotation + 90) % 360) as Rotation;
@@ -717,57 +694,34 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
           },
         };
       });
-      if (!r.changed) return s;
-      const next: FigureState = { ...s, panels: r.panels };
-      const imgId = target.imageId;
-      if (imgId === undefined) return next;
-      return {
-        ...next,
-        annotations: relocateImageBoundAnnotations(next, imgId),
-      };
+      return r.changed ? { ...s, panels: r.panels } : s;
     }
 
     case "FLIP_PANEL_H": {
-      const target = findPanelById(s.panels, a.panelId);
-      if (target === undefined || target.transform === undefined) return s;
       const r = mapPanel(s.panels, a.panelId, (p) =>
         p.transform === undefined
           ? p
           : { ...p, transform: { ...p.transform, flipH: !p.transform.flipH } },
       );
-      if (!r.changed) return s;
-      const next: FigureState = { ...s, panels: r.panels };
-      const imgId = target.imageId;
-      if (imgId === undefined) return next;
-      return {
-        ...next,
-        annotations: relocateImageBoundAnnotations(next, imgId),
-      };
+      return r.changed ? { ...s, panels: r.panels } : s;
     }
 
     case "FLIP_PANEL_V": {
-      const target = findPanelById(s.panels, a.panelId);
-      if (target === undefined || target.transform === undefined) return s;
       const r = mapPanel(s.panels, a.panelId, (p) =>
         p.transform === undefined
           ? p
           : { ...p, transform: { ...p.transform, flipV: !p.transform.flipV } },
       );
-      if (!r.changed) return s;
-      const next: FigureState = { ...s, panels: r.panels };
-      const imgId = target.imageId;
-      if (imgId === undefined) return next;
-      return {
-        ...next,
-        annotations: relocateImageBoundAnnotations(next, imgId),
-      };
+      return r.changed ? { ...s, panels: r.panels } : s;
     }
 
     case "RESET_PANEL_TRANSFORM": {
       const target = findPanelById(s.panels, a.panelId);
       if (target === undefined || target.transform === undefined) return s;
       const r = mapPanel(s.panels, a.panelId, (p) =>
-        p.transform === undefined ? p : { ...p, transform: DEFAULT_TRANSFORM },
+        sameValue(p.transform, DEFAULT_TRANSFORM)
+          ? p
+          : { ...p, transform: DEFAULT_TRANSFORM },
       );
       return r.changed ? { ...s, panels: r.panels } : s;
     }
@@ -787,16 +741,7 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
         return r.changed ? { ...s, panels: r.panels } : s;
       }
       if (!isValidCrop(a.crop)) return s;
-      const existing = target.transform.crop;
-      if (
-        existing !== undefined &&
-        existing.x === a.crop.x &&
-        existing.y === a.crop.y &&
-        existing.w === a.crop.w &&
-        existing.h === a.crop.h
-      ) {
-        return s;
-      }
+      if (sameValue(target.transform.crop, a.crop)) return s;
       const nextCrop: PanelCrop = {
         x: a.crop.x,
         y: a.crop.y,
@@ -823,26 +768,11 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
       return r.changed ? { ...s, panels: r.panels } : s;
     }
 
-    case "ADD_ANNOTATION": {
-      const ann = a.annotation;
-      // Dedup by id.
-      if (s.annotations.some((x) => x.id === ann.id)) return s;
-      // If anchored to a panel, that panel must exist.
-      if (ann.panelId !== undefined) {
-        const panel = findPanelById(s.panels, ann.panelId);
-        if (panel === undefined) return s;
-      }
-      // Scale bars require a panelId, an image on that panel, and a
-      // calibration on that image.
-      if (ann.kind === "scalebar") {
-        if (ann.panelId === undefined) return s;
-        const panel = findPanelById(s.panels, ann.panelId);
-        if (panel === undefined || panel.imageId === undefined) return s;
-        const img = s.pool.find((p) => p.id === panel.imageId);
-        if (img === undefined || img.calibration === undefined) return s;
-      }
-      return { ...s, annotations: [...s.annotations, ann] };
-    }
+    case "ADD_ANNOTATION":
+      return withAnnotation(s, a.annotation);
+
+    case "ADD_ANNOTATIONS":
+      return a.annotations.reduce(withAnnotation, s);
 
     case "UPDATE_ANNOTATION": {
       const idx = s.annotations.findIndex((x) => x.id === a.annotationId);
@@ -877,7 +807,8 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
           }
         }
       }
-      const merged = { ...existing, ...rest } as Annotation;
+      const merged = patched(existing, rest);
+      if (merged === existing) return s;
       const next = s.annotations.slice();
       next[idx] = merged;
       return { ...s, annotations: next };
@@ -907,10 +838,12 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
       let touched = false;
       const next = s.annotations.map((existing) => {
         if (!idSet.has(existing.id)) return existing;
-        const filteredPatch = filterPatchByKind(rawPatch, existing.kind);
-        if (Object.keys(filteredPatch).length === 0) return existing;
-        touched = true;
-        return { ...existing, ...filteredPatch } as Annotation;
+        const merged = patched(
+          existing,
+          filterPatchByKind(rawPatch, existing.kind),
+        );
+        if (merged !== existing) touched = true;
+        return merged;
       });
       return touched ? { ...s, annotations: next } : s;
     }
@@ -943,9 +876,7 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
         };
       }
       const existing = s.letterOverrides[a.panelId];
-      if (existing !== undefined && overridesEqual(existing, normalized)) {
-        return s;
-      }
+      if (sameValue(existing, normalized)) return s;
       return {
         ...s,
         letterOverrides: { ...s.letterOverrides, [a.panelId]: normalized },
@@ -1029,6 +960,7 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
       }
       const ppu = a.calibration.pixelsPerUnit;
       if (!Number.isFinite(ppu) || ppu <= 0) return s;
+      if (sameValue(item.calibration, a.calibration)) return s;
       const next: ImagePoolItem = { ...item, calibration: a.calibration };
       const pool = s.pool.slice();
       pool[idx] = next;
@@ -1059,21 +991,14 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
       // Same content-exclusion rule as Hide.
       if (target.imageId !== undefined) return s;
       const panels = s.panels.filter((p) => p.id !== a.panelId);
-      // Drop the per-panel letter override and any annotations anchored
-      // to this panel (text/symbol/box keyed by panelId, plus scale bars
-      // — though scale bars require an image and so won't appear here).
       const letterOverrides = deleteOverride(s.letterOverrides, a.panelId);
-      const annotations = pruneDanglingAnnotations(
-        s.annotations,
-        new Set(panels.map((p) => p.id)),
-      );
       // Drop the deleted panel's rect entry from a free layout; uniform
       // layouts don't need touching.
       const layout: GridLayout =
         s.layout.kind === "free" && a.panelId in s.layout.rects
           ? { kind: "free", rects: omitKey(s.layout.rects, a.panelId) }
           : s.layout;
-      return { ...s, panels, letterOverrides, annotations, layout };
+      return { ...s, panels, letterOverrides, layout };
     }
 
     case "RESTORE_PANEL_AT": {
@@ -1188,16 +1113,8 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
     }
 
     case "RESET_TO_UNIFORM_GRID": {
-      const fresh = uniformLayoutFor(s.rows, s.cols);
-      if (
-        s.layout.kind === "uniform" &&
-        fresh.kind === "uniform" &&
-        arraysEqual(s.layout.colWeights, fresh.colWeights) &&
-        arraysEqual(s.layout.rowWeights, fresh.rowWeights)
-      ) {
-        return s;
-      }
-      return { ...s, layout: fresh };
+      if (hasEqualTracks(s.layout)) return s;
+      return { ...s, layout: uniformLayoutFor(s.rows, s.cols) };
     }
 
     default: {
@@ -1207,12 +1124,6 @@ export function figureReducer(s: FigureState, a: FigureAction): FigureState {
       return s;
     }
   }
-}
-
-function arraysEqual(a: readonly number[], b: readonly number[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
 }
 
 function omitKey<T>(map: Record<string, T>, key: string): Record<string, T> {
@@ -1235,27 +1146,6 @@ function isHexColor(s: string): boolean {
  * Return a fresh letterOverrides object containing only entries whose key
  * is in `keepIds`. Always allocates a new object.
  */
-/**
- * Drop annotations anchored to a panel that no longer exists. Annotations with
- * no `panelId` (figure-global text/symbols) are always kept — only panel-bound
- * ones are checked against the live panel set. Returns the same array
- * reference when nothing is pruned, preserving the reducer's ===-on-no-op
- * contract. `deriveFigure` already hides danglers at render time; pruning here
- * keeps them out of the serialized .mosaic file, where they would otherwise
- * accumulate across every grid edit.
- */
-function pruneDanglingAnnotations(
-  annotations: readonly Annotation[],
-  keepPanelIds: Set<string>,
-): Annotation[] {
-  const kept = annotations.filter(
-    (an) => an.panelId === undefined || keepPanelIds.has(an.panelId),
-  );
-  return kept.length === annotations.length
-    ? (annotations as Annotation[])
-    : kept;
-}
-
 function filterOverrides(
   overrides: Record<string, LetterOverride>,
   keepIds: Set<string>,
@@ -1323,27 +1213,6 @@ function normalizeOverride(o: LetterOverride): LetterOverride | null {
 }
 
 /**
- * Shallow-equal compare for two normalized overrides. Used to short-circuit
- * the reducer to a `===` no-op when nothing actually changed (preserves the
- * memoization contract documented in CLAUDE.md).
- */
-function overridesEqual(a: LetterOverride, b: LetterOverride): boolean {
-  if (a.text !== b.text) return false;
-  const sa = a.style;
-  const sb = b.style;
-  if (sa === undefined && sb === undefined) return true;
-  if (sa === undefined || sb === undefined) return false;
-  return (
-    sa.color === sb.color &&
-    sa.bgColor === sb.bgColor &&
-    sa.font === sb.font &&
-    sa.sizePt === sb.sizePt &&
-    sa.bold === sb.bold &&
-    sa.italic === sb.italic
-  );
-}
-
-/**
  * Locate a panel by its top-left coordinate (used by MERGE_CELLS to read
  * the top-left's override before the panel is replaced by a fresh-id merge).
  */
@@ -1353,6 +1222,14 @@ function findPanelByCoord(
   col: number,
 ): Panel | undefined {
   return panels.find((p) => p.row === row && p.col === col);
+}
+
+/** `a` with the patch, or `a` itself. An undefined value removes its field. */
+function patched(a: Annotation, patch: Record<string, unknown>): Annotation {
+  const next: Record<string, unknown> = { ...a, ...patch };
+  if (sameValue(next, a)) return a;
+  for (const key in patch) if (patch[key] === undefined) delete next[key];
+  return next as unknown as Annotation;
 }
 
 /**

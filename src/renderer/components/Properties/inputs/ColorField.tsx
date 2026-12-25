@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { useDraft } from "./useDraft";
 
 interface Props {
   label: string;
@@ -28,9 +29,8 @@ export function isTransparentHex(s: string): boolean {
 /**
  * Native color picker swatch + hex text input. The text input ONLY emits
  * `onChange` when the value is a complete valid `#RRGGBB` (or `#RRGGBBAA`
- * if `allowAlpha`). Partial / invalid intermediate strings are silently
- * dropped — the swatch is the primary picker; the text field is a
- * "paste a hex" affordance, not a free-form editor.
+ * if `allowAlpha`). Anything else stays in the field while it is typed, and
+ * leaving the field brings the last valid color back.
  */
 export function ColorField({
   label,
@@ -77,6 +77,7 @@ export function ColorInputs({
   // The native picker only emits 6-digit hex; the text input handles 8-digit if allowed.
   const swatch = value.length >= 7 ? value.slice(0, 7) : "#000000";
   const transparent = allowAlpha && isTransparentHex(value);
+  const [typed, setTyped] = useDraft(value);
   return (
     <span style={{ display: "flex", gap: 6 }}>
       <input
@@ -92,13 +93,17 @@ export function ColorInputs({
         type="text"
         aria-label={`${label} hex`}
         className="input"
-        value={value}
+        value={typed ?? value}
         spellCheck={false}
         onChange={(e) => {
-          const v = e.currentTarget.value;
-          if (isValidHex(v, allowAlpha)) onChange(v);
+          const raw = e.currentTarget.value;
+          setTyped(raw);
+          if (isValidHex(raw, allowAlpha)) onChange(raw);
         }}
-        onBlur={onBlur}
+        onBlur={() => {
+          setTyped(null);
+          onBlur?.();
+        }}
         style={{ flex: 1, minWidth: 0, fontVariantNumeric: "tabular-nums" }}
       />
       {allowAlpha && (

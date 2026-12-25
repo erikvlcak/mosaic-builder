@@ -67,7 +67,7 @@ export function ZoomControls({
       <input
         type="text"
         inputMode="numeric"
-        className="zoom-pct-input"
+        className="input input-num"
         data-testid="zoom-pct-input"
         value={draft}
         onChange={(e) => setDraft(e.target.value)}

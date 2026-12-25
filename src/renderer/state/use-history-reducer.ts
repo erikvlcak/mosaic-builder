@@ -1,4 +1,4 @@
-import { useCallback, useReducer, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   emptyHistory,
   pushHistory,
@@ -7,7 +7,9 @@ import {
   type History,
 } from "./history";
 import { figureReducer, type FigureAction } from "../model/figure-actions";
+import type { Annotation } from "../model/annotations";
 import { type FigureState } from "../model/figure-state";
+import { sameValue } from "../model/same-value";
 
 /**
  * Action types whose dispatches do NOT push a history snapshot. They mutate
@@ -21,6 +23,10 @@ export const TRANSIENT_ACTIONS: ReadonlySet<FigureAction["type"]> = new Set([
   "SET_GLOBAL_STYLE",
   "SET_TRACK_WEIGHT",
   "RESIZE_PANEL_FREEFORM",
+  "SET_GUTTER_PX",
+  "SET_GUTTER_COLOR",
+  "SET_LETTER_OVERRIDE",
+  "BULK_UPDATE_ANNOS",
 ]);
 
 interface HistoryControls {
@@ -29,9 +35,15 @@ interface HistoryControls {
   /**
    * Push the *current* state onto the undo stack. Call this on
    * `pointerup` after a drag-driven sequence of transient dispatches.
-   * No-ops if the current state is identical (===) to the last commit.
+   * No-ops if the current state holds the same values as the last commit.
+   * Gives the state it leaves, which a save writes.
    */
-  commit: (this: void) => void;
+  commit: (this: void) => FigureState;
+  /**
+   * `commit` for a pause in the typing. It waits while a label has no words:
+   * they may be about to be written anew.
+   */
+  commitPause: (this: void) => void;
   canUndo: boolean;
   canRedo: boolean;
 }
@@ -50,7 +62,40 @@ type CombinedAction =
   | { kind: "dispatch"; action: FigureAction }
   | { kind: "undo" }
   | { kind: "redo" }
-  | { kind: "commit" };
+  | { kind: "commit"; isPause?: boolean };
+
+/**
+ * `state` without the labels that lost their words since `before`: nobody
+ * could see or click them. Older ones came with a file and stay.
+ */
+function withoutEmptied(before: FigureState, state: FigureState): FigureState {
+  if (state.annotations === before.annotations) return state;
+  const isBlank = (a: Annotation): boolean =>
+    a.kind === "text" && a.text.trim() === "";
+  const hadWords = new Set(
+    before.annotations.filter((a) => !isBlank(a)).map((a) => a.id),
+  );
+  const annotations = state.annotations.filter(
+    (a) => !(isBlank(a) && hadWords.has(a.id)),
+  );
+  return annotations.length === state.annotations.length
+    ? state
+    : { ...state, annotations };
+}
+
+/**
+ * `c` with its uncommitted changes made into one undo step. An edit that ends
+ * where it began is no step: retyping a size of 12 goes by way of 1.
+ */
+function sealed(c: Combined): Combined {
+  if (c.state === c.lastCommitted) return c;
+  if (sameValue(c.state, c.lastCommitted)) {
+    return { ...c, state: c.lastCommitted };
+  }
+  const state = withoutEmptied(c.lastCommitted, c.state);
+  const history = pushHistory(c.history, c.lastCommitted, state);
+  return { state, history, lastCommitted: state };
+}
 
 function combinedReducer(c: Combined, ca: CombinedAction): Combined {
   switch (ca.kind) {
@@ -65,25 +110,16 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
         // Apply but don't push.
         return { ...c, state: next };
       }
-      // Non-transient: push the *previous committed* state, then update.
-      const history = pushHistory(c.history, c.lastCommitted, next);
-      return { state: next, history, lastCommitted: next };
+      return sealed({ ...c, state: next });
     }
-    case "commit": {
-      if (c.state === c.lastCommitted) return c;
-      const history = pushHistory(c.history, c.lastCommitted, c.state);
-      return { ...c, history, lastCommitted: c.state };
-    }
+    case "commit":
+      if (ca.isPause && withoutEmptied(c.lastCommitted, c.state) !== c.state) {
+        return c;
+      }
+      return sealed(c);
     case "undo": {
       // First flush any uncommitted transient changes so undo affects them too.
-      const base =
-        c.state === c.lastCommitted
-          ? c
-          : {
-              ...c,
-              history: pushHistory(c.history, c.lastCommitted, c.state),
-              lastCommitted: c.state,
-            };
+      const base = sealed(c);
       const u = undoHistory(base.history, base.state);
       if (u === null) return base;
       return { state: u.next, history: u.history, lastCommitted: u.next };
@@ -94,14 +130,7 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
       // if committed. Flushing clears `future` (pushHistory), which correctly
       // makes redo a no-op here — new edits after an undo fork the timeline and
       // invalidate the redo stack.
-      const base =
-        c.state === c.lastCommitted
-          ? c
-          : {
-              ...c,
-              history: pushHistory(c.history, c.lastCommitted, c.state),
-              lastCommitted: c.state,
-            };
+      const base = sealed(c);
       const r = redoHistory(base.history, base.state);
       if (r === null) return base;
       return { state: r.next, history: r.history, lastCommitted: r.next };
@@ -115,18 +144,40 @@ export { combinedReducer };
 export function useHistoryReducer(
   initial: FigureState,
 ): [FigureState, (a: FigureAction) => void, HistoryControls] {
-  const [combined, dispatchCombined] = useReducer(combinedReducer, {
+  const [combined, setCombined] = useState<Combined>({
     state: initial,
-    history: emptyHistory<FigureState>(),
+    history: emptyHistory(),
     lastCommitted: initial,
   });
-
-  const dispatch = useCallback((a: FigureAction) => {
-    dispatchCombined({ kind: "dispatch", action: a });
+  // Not `useReducer`, which may reduce only in the next render: `commit` has to
+  // give the very object that will be shown, because "unsaved changes" compares
+  // references.
+  const latestRef = useRef(combined);
+  const dispatchCombined = useCallback((ca: CombinedAction): FigureState => {
+    latestRef.current = combinedReducer(latestRef.current, ca);
+    setCombined(latestRef.current);
+    return latestRef.current.state;
   }, []);
-  const undo = useCallback(() => dispatchCombined({ kind: "undo" }), []);
-  const redo = useCallback(() => dispatchCombined({ kind: "redo" }), []);
-  const commit = useCallback(() => dispatchCombined({ kind: "commit" }), []);
+
+  const dispatch = useCallback(
+    (a: FigureAction): void => {
+      dispatchCombined({ kind: "dispatch", action: a });
+    },
+    [dispatchCombined],
+  );
+  const undo = useCallback((): void => {
+    dispatchCombined({ kind: "undo" });
+  }, [dispatchCombined]);
+  const redo = useCallback((): void => {
+    dispatchCombined({ kind: "redo" });
+  }, [dispatchCombined]);
+  const commit = useCallback(
+    () => dispatchCombined({ kind: "commit" }),
+    [dispatchCombined],
+  );
+  const commitPause = useCallback((): void => {
+    dispatchCombined({ kind: "commit", isPause: true });
+  }, [dispatchCombined]);
 
   // Avoid stale-closure consumers reading canUndo/canRedo via refs.
   const ctrlRef = useRef<HistoryControls | null>(null);
@@ -134,6 +185,7 @@ export function useHistoryReducer(
     undo,
     redo,
     commit,
+    commitPause,
     canUndo:
       combined.history.past.length > 0 ||
       combined.state !== combined.lastCommitted,

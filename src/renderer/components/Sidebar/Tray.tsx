@@ -25,6 +25,8 @@ interface Props {
   onSelectThumb?: (imageId: string) => void;
   /** Enter on a focused unplaced thumbnail → place into the first empty panel. */
   onPlaceIntoFirstEmpty?: (imageId: string) => void;
+  /** A right-click on a thumbnail, in window coordinates. */
+  onImageContextMenu?: (imageId: string, x: number, y: number) => void;
 }
 
 export function Tray({
@@ -39,6 +41,7 @@ export function Tray({
   selectedThumbId,
   onSelectThumb,
   onPlaceIntoFirstEmpty,
+  onImageContextMenu,
 }: Props): JSX.Element {
   const unplaced = pool.filter((p) => !placedIds.has(p.id));
   const placed = pool.filter((p) => placedIds.has(p.id));
@@ -121,6 +124,9 @@ export function Tray({
             {...(onDragSourceChange !== undefined
               ? { onDragSourceChange }
               : {})}
+            {...(onImageContextMenu !== undefined
+              ? { onImageContextMenu }
+              : {})}
           />
         ))
       )}
@@ -138,6 +144,9 @@ export function Tray({
             placed
             {...(onDragSourceChange !== undefined
               ? { onDragSourceChange }
+              : {})}
+            {...(onImageContextMenu !== undefined
+              ? { onImageContextMenu }
               : {})}
           />
         ))

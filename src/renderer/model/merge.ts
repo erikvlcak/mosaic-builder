@@ -1,5 +1,5 @@
 import type { Panel } from "./panels";
-import { findPanelAt } from "./panels";
+import { findPanelAt, newPanelId } from "./panels";
 
 export interface CellCoord {
   row: number;
@@ -15,12 +15,6 @@ export interface Rect {
 export type MergeCheck =
   | { ok: true; rect: Rect }
   | { ok: false; reason: string };
-
-let __mergeIdCounter = 0;
-function freshId(): string {
-  __mergeIdCounter += 1;
-  return `panel-merge-${__mergeIdCounter}`;
-}
 
 /**
  * Validates that a selection of cell coords (a) contains at least 2 cells,
@@ -86,7 +80,7 @@ export function mergePanels(panels: readonly Panel[], rect: Rect): Panel[] {
 
   const tl = findPanelAt(panels, rect.row, rect.col);
   const merged: Panel = {
-    id: freshId(),
+    id: newPanelId(),
     row: rect.row,
     col: rect.col,
     rowSpan: rect.rowSpan,
@@ -119,7 +113,7 @@ export function unmergePanel(
   for (let r = target.row; r < target.row + target.rowSpan; r++) {
     for (let c = target.col; c < target.col + target.colSpan; c++) {
       const p: Panel = {
-        id: freshId(),
+        id: newPanelId(),
         row: r,
         col: c,
         rowSpan: 1,

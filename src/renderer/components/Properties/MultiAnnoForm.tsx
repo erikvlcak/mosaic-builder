@@ -220,7 +220,7 @@ export function MultiAnnoForm({
  * when no anno has a color at all (e.g. a scalebar-only selection, which
  * would already have hidden Color in a future iteration).
  */
-function firstColor(annos: Annotation[]): string {
+export function firstColor(annos: readonly Annotation[]): string {
   for (const a of annos) {
     if (a.kind === "text" && a.color !== undefined) return a.color;
     if (a.kind === "symbol" && a.color !== undefined) return a.color;
@@ -241,9 +241,10 @@ function TextOnlyControls({
   dispatch,
   commit,
 }: KindOnlyProps<TextAnnotation>): JSX.Element {
-  function patchAll(p: Partial<TextAnnotation>): void {
+  function patchAll(p: Partial<TextAnnotation>, immediate = false): void {
     dispatch(bulkUpdateAnnos(ids, p as Partial<Annotation>));
     commit.markDirty();
+    if (immediate) commit.flush();
   }
   return (
     <>
@@ -262,14 +263,14 @@ function TextOnlyControls({
         <button
           type="button"
           className={`btn ${anno.bold ? "btn-primary" : ""}`}
-          onClick={() => patchAll({ bold: !anno.bold })}
+          onClick={() => patchAll({ bold: !anno.bold }, true)}
         >
           Bold
         </button>
         <button
           type="button"
           className={`btn ${anno.italic ? "btn-primary" : ""}`}
-          onClick={() => patchAll({ italic: !anno.italic })}
+          onClick={() => patchAll({ italic: !anno.italic }, true)}
         >
           Italic
         </button>

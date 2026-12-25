@@ -19,8 +19,8 @@ interface Props {
 export function TextAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
   function patch(p: Partial<TextAnnotation>, immediate = false): void {
     dispatch(updateAnnotation(anno.id, p));
+    commit.markDirty();
     if (immediate) commit.flush();
-    else commit.markDirty();
   }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -75,8 +75,7 @@ export function TextAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
             const p = {
               bgColor: undefined,
             } as unknown as Partial<TextAnnotation>;
-            dispatch(updateAnnotation(anno.id, p));
-            commit.markDirty();
+            patch(p, true);
             return;
           }
           patch({ bgColor });

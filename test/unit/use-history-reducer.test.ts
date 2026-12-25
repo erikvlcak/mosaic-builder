@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { StrictMode } from "react";
 import { describe, it, expect } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import {
@@ -12,9 +13,11 @@ import {
 } from "../../src/renderer/model/figure-state";
 import {
   setGutterPx,
+  setOuterGutter,
   setPanelTransform,
   setGlobalStyle,
   addAnnotation,
+  addAnnotations,
   updateAnnotation,
   setTrackWeightAction,
   resizePanelFreeformAction,
@@ -22,6 +25,7 @@ import {
 } from "../../src/renderer/model/figure-actions";
 import { TRANSIENT_ACTIONS } from "../../src/renderer/state/use-history-reducer";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
+import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 import type { TextAnnotation } from "../../src/renderer/model/annotations";
 
@@ -30,32 +34,119 @@ function startCombined(): Combined {
   return { state: s, history: { past: [], future: [] }, lastCommitted: s };
 }
 
+describe("useHistoryReducer — commit", () => {
+  it("gives the very state it leaves, also for a change made just before", () => {
+    const { result } = renderHook(
+      () => useHistoryReducer(initialFigureState()),
+      // The app runs in it, and it renders and reduces twice.
+      { wrapper: StrictMode },
+    );
+    let left: FigureState | undefined;
+    act(() => {
+      const [, dispatch, history] = result.current;
+      dispatch(setGutterPx(30));
+      left = history.commit();
+    });
+    expect(left?.gutterPx).toBe(30);
+    expect(result.current[0]).toBe(left);
+  });
+});
+
+describe("combinedReducer — a label without words", () => {
+  const label = (id: string, text: string): TextAnnotation => ({
+    ...initialDefaultTextStyle(),
+    id,
+    kind: "text",
+    z: 1,
+    x: 0,
+    y: 0,
+    text,
+  });
+  // "old" comes from a file that has it like this.
+  function emptied(): Combined {
+    const s = {
+      ...initialFigureState(),
+      annotations: [label("t1", "hello"), label("old", "")],
+    };
+    const c = { state: s, history: { past: [], future: [] }, lastCommitted: s };
+    const action = updateAnnotation("t1", { text: "" });
+    return combinedReducer(c, { kind: "dispatch", action });
+  }
+  const ids = (c: Combined) => c.state.annotations.map((a) => a.id);
+
+  it("goes with the step that emptied it; an older one stays", () => {
+    const c = combinedReducer(emptied(), { kind: "commit" });
+    expect(ids(c)).toEqual(["old"]);
+    expect(c.history.past).toHaveLength(1);
+  });
+
+  it("goes when a command follows at once", () => {
+    const action = setOuterGutter(false);
+    const c = combinedReducer(emptied(), { kind: "dispatch", action });
+    expect(ids(c)).toEqual(["old"]);
+  });
+});
+
+describe("combinedReducer — an edit that ends where it began", () => {
+  it("is no step when only the last digit of a number differs", () => {
+    const s = { ...initialFigureState(), gutterPx: 0.3 };
+    const c = combinedReducer(
+      {
+        state: { ...s, gutterPx: 0.1 + 0.2 },
+        history: { past: [], future: [] },
+        lastCommitted: s,
+      },
+      { kind: "commit" },
+    );
+    expect(c.history.past).toHaveLength(0);
+    expect(c.state).toBe(s);
+  });
+
+  it("is no step when an ordinary action ends it, and Redo stays", () => {
+    const s = initialFigureState();
+    const undone = { ...s, gutterPx: 30 };
+    const start: Combined = {
+      state: s,
+      history: { past: [], future: [undone] },
+      lastCommitted: s,
+    };
+    // Straight into the state, as an open edit is.
+    const open = { ...start, state: { ...s, outerGutter: !s.outerGutter } };
+    const c = combinedReducer(open, {
+      kind: "dispatch",
+      action: setOuterGutter(s.outerGutter),
+    });
+    expect(c).toEqual(start);
+    expect(c.state).toBe(s);
+  });
+});
+
 describe("combinedReducer — undo/redo", () => {
   it("non-transient action pushes prev state onto past", () => {
     const c0 = startCombined();
     const c1 = combinedReducer(c0, {
       kind: "dispatch",
-      action: setGutterPx(20),
+      action: setOuterGutter(false),
     });
-    expect(c1.state.gutterPx).toBe(20);
+    expect(c1.state.outerGutter).toBe(false);
     expect(c1.history.past).toHaveLength(1);
-    expect(c1.history.past[0]!.gutterPx).toBe(c0.state.gutterPx);
+    expect(c1.history.past[0]!.outerGutter).toBe(true);
   });
 
   it("undo restores prior state", () => {
     let c = startCombined();
-    c = combinedReducer(c, { kind: "dispatch", action: setGutterPx(20) });
+    c = combinedReducer(c, { kind: "dispatch", action: setOuterGutter(false) });
     c = combinedReducer(c, { kind: "undo" });
-    expect(c.state.gutterPx).toBe(12); // initialFigureState default
+    expect(c.state.outerGutter).toBe(true); // initialFigureState default
     expect(c.history.future).toHaveLength(1);
   });
 
   it("redo replays the undone state", () => {
     let c = startCombined();
-    c = combinedReducer(c, { kind: "dispatch", action: setGutterPx(20) });
+    c = combinedReducer(c, { kind: "dispatch", action: setOuterGutter(false) });
     c = combinedReducer(c, { kind: "undo" });
     c = combinedReducer(c, { kind: "redo" });
-    expect(c.state.gutterPx).toBe(20);
+    expect(c.state.outerGutter).toBe(false);
     expect(c.history.future).toHaveLength(0);
   });
 
@@ -65,11 +156,11 @@ describe("combinedReducer — undo/redo", () => {
     // mid-drag transient onto `past` as if committed, so a following undo would
     // restore that mid-drag state.
     let c = startCombined();
-    // Commit a real change (state "B"): gutter 20.
-    c = combinedReducer(c, { kind: "dispatch", action: setGutterPx(20) });
-    // Undo back to "A" (initial gutter 12); "B" now sits in future (redoable).
+    // Commit a real change (state "B"): outer gutter off.
+    c = combinedReducer(c, { kind: "dispatch", action: setOuterGutter(false) });
+    // Undo back to "A" (outer gutter on); "B" now sits in future (redoable).
     c = combinedReducer(c, { kind: "undo" });
-    expect(c.state.gutterPx).toBe(12);
+    expect(c.state.outerGutter).toBe(true);
     expect(c.history.future).toHaveLength(1);
 
     // Begin a transient drag: scrub the global style with no commit().
@@ -90,12 +181,12 @@ describe("combinedReducer — undo/redo", () => {
     expect(c.history.future).toHaveLength(0);
 
     // The next undo backs out the flushed transient scrub, landing on the
-    // committed pre-drag state (gutter 12) — NOT a mid-drag artifact.
+    // committed pre-drag state (outer gutter on) — NOT a mid-drag artifact.
     c = combinedReducer(c, { kind: "undo" });
     expect(c.state.globalStyle.letters.sizePt).toBe(
       initialFigureState().globalStyle.letters.sizePt,
     );
-    expect(c.state.gutterPx).toBe(12);
+    expect(c.state.outerGutter).toBe(true);
   });
 
   it("transient SET_PANEL_TRANSFORM does not push a history entry", () => {
@@ -147,7 +238,7 @@ describe("combinedReducer — undo/redo", () => {
 
   it("RESET_TO_STATE clears history", () => {
     let c = startCombined();
-    c = combinedReducer(c, { kind: "dispatch", action: setGutterPx(20) });
+    c = combinedReducer(c, { kind: "dispatch", action: setOuterGutter(false) });
     expect(c.history.past).toHaveLength(1);
     const fresh = initialFigureState();
     c = combinedReducer(c, {
@@ -178,7 +269,7 @@ describe("transient actions coalesce until commit", () => {
       z: 1,
     };
     act(() => result.current[1](addAnnotation(seedAnno)));
-    act(() => result.current[2].commit());
+    act(() => void result.current[2].commit());
     // Three transient dispatches; no commit() between them.
     act(() => {
       result.current[1](updateAnnotation("t1", { text: "h" }));
@@ -199,6 +290,47 @@ describe("transient actions coalesce until commit", () => {
     expect(result.current[0].annotations).toEqual([]);
   });
 
+  it.each(["commit", "undo", "redo"] as const)(
+    "%s makes no step of an edit that ends where it began",
+    (kind) => {
+      const c0 = [setOuterGutter(false), setGutterPx(20)].reduce<Combined>(
+        (c, action) => combinedReducer(c, { kind: "dispatch", action }),
+        startCombined(),
+      );
+      // Two steps, the second one undone, then 12 typed again as 1 and 12.
+      const before = [{ kind: "commit" }, { kind: "undo" }] as const;
+      const c1 = before.reduce<Combined>(combinedReducer, c0);
+      const c2 = [setGutterPx(1), setGutterPx(12)].reduce<Combined>(
+        (c, action) => combinedReducer(c, { kind: "dispatch", action }),
+        c1,
+      );
+      expect(c2.state).not.toBe(c1.state);
+      expect(c2.state).toEqual(c1.state);
+      expect(combinedReducer(c2, { kind })).toEqual(
+        combinedReducer(c1, { kind }),
+      );
+    },
+  );
+
+  it("ADD_ANNOTATIONS adds several in one undo step", () => {
+    const { result } = renderHook(() =>
+      useHistoryReducer(initialFigureState()),
+    );
+    const style = initialDefaultTextStyle();
+    const label = { ...style, kind: "text" as const, z: 5, x: 0, y: 0 };
+    act(() =>
+      result.current[1](
+        addAnnotations([
+          { ...label, id: "a", text: "a" },
+          { ...label, id: "b", text: "b" },
+        ]),
+      ),
+    );
+    expect(result.current[0].annotations).toHaveLength(2);
+    act(() => result.current[2].undo());
+    expect(result.current[0].annotations).toEqual([]);
+  });
+
   it("SET_GLOBAL_STYLE is transient", () => {
     const { result } = renderHook(() =>
       useHistoryReducer(initialFigureState()),
@@ -213,7 +345,7 @@ describe("transient actions coalesce until commit", () => {
     };
     act(() => result.current[1](setGlobalStyle(variantA)));
     act(() => result.current[1](setGlobalStyle(variantB)));
-    act(() => result.current[2].commit());
+    act(() => void result.current[2].commit());
     expect(result.current[0].globalStyle.letters.sizePt).toBe(16);
     act(() => result.current[2].undo());
     // Both transient dispatches collapse into one history step.
@@ -227,9 +359,9 @@ describe("transient actions coalesce until commit", () => {
       useHistoryReducer(initialFigureState()),
     );
     // Pre-existing committed history entry that must survive the drag.
-    act(() => result.current[1](setGutterPx(20)));
-    act(() => result.current[2].commit());
-    expect(result.current[0].gutterPx).toBe(20);
+    act(() => result.current[1](setOuterGutter(false)));
+    act(() => void result.current[2].commit());
+    expect(result.current[0].outerGutter).toBe(false);
 
     // Simulate a track-handle drag: many pointermove-driven dispatches,
     // no commit() between them (the real commit fires on pointerup).
@@ -238,26 +370,26 @@ describe("transient actions coalesce until commit", () => {
       result.current[1](setTrackWeightAction("col", 0, 0.45));
       result.current[1](setTrackWeightAction("col", 0, 0.6));
     });
-    act(() => result.current[2].commit());
+    act(() => void result.current[2].commit());
 
     // Undo #1 backs out the whole drag in a single step, landing on the
     // pre-drag (but post-gutter) state.
     act(() => result.current[2].undo());
     expect(result.current[0].layout).toEqual(initialFigureState().layout);
-    expect(result.current[0].gutterPx).toBe(20);
+    expect(result.current[0].outerGutter).toBe(false);
 
     // Undo #2 backs out the pre-existing gutter change — it was never
     // evicted by the drag's interim positions.
     act(() => result.current[2].undo());
-    expect(result.current[0].gutterPx).toBe(12);
+    expect(result.current[0].outerGutter).toBe(true);
   });
 
   it("a multi-move RESIZE_PANEL_FREEFORM drag + commit is one undo step and preserves prior history", () => {
     const { result } = renderHook(() =>
       useHistoryReducer(initialFigureState()),
     );
-    act(() => result.current[1](setGutterPx(20)));
-    act(() => result.current[2].commit());
+    act(() => result.current[1](setOuterGutter(false)));
+    act(() => void result.current[2].commit());
     const panelId = result.current[0].panels[0]!.id;
     const canvas = { widthPx: 400, heightPx: 400 };
 
@@ -272,14 +404,14 @@ describe("transient actions coalesce until commit", () => {
         resizePanelFreeformAction(panelId, "br", 30, 25, canvas),
       );
     });
-    act(() => result.current[2].commit());
+    act(() => void result.current[2].commit());
 
     act(() => result.current[2].undo());
     expect(result.current[0].layout).toEqual(initialFigureState().layout);
-    expect(result.current[0].gutterPx).toBe(20);
+    expect(result.current[0].outerGutter).toBe(false);
 
     act(() => result.current[2].undo());
-    expect(result.current[0].gutterPx).toBe(12);
+    expect(result.current[0].outerGutter).toBe(true);
   });
 });
 
@@ -301,8 +433,10 @@ describe("TRANSIENT_ACTIONS categorization is exhaustive", () => {
       REMOVE_FROM_POOL: "history",
       RELINK_POOL_IMAGE: "history",
       RESIZE_GRID: "history",
-      SET_GUTTER_PX: "history",
-      SET_GUTTER_COLOR: "history",
+      // Field-driven: dispatched on every keystroke, or every movement in the
+      // color picker; coalesced on commit().
+      SET_GUTTER_PX: "transient",
+      SET_GUTTER_COLOR: "transient",
       SET_OUTER_GUTTER: "history",
       MERGE_CELLS: "history",
       UNMERGE_PANEL: "history",
@@ -317,13 +451,16 @@ describe("TRANSIENT_ACTIONS categorization is exhaustive", () => {
       SET_PANEL_CROP: "history",
       RESET_PANEL_CROP: "history",
       ADD_ANNOTATION: "history",
+      ADD_ANNOTATIONS: "history",
       // Drag-driven: dispatched on every pointermove while dragging/resizing
       // an annotation or typing in its inline editor; coalesced on commit().
       UPDATE_ANNOTATION: "transient",
       REMOVE_ANNOTATION: "history",
-      BULK_UPDATE_ANNOS: "history",
+      // Field-driven, like the gutter fields.
+      BULK_UPDATE_ANNOS: "transient",
       BULK_REMOVE_ANNOS: "history",
-      SET_LETTER_OVERRIDE: "history",
+      // Field-driven, like the gutter fields.
+      SET_LETTER_OVERRIDE: "transient",
       SET_LETTER_PATTERN: "history",
       CLEAR_ALL_LETTER_OVERRIDES: "history",
       // Drag-driven: dispatched continuously while scrubbing a style control

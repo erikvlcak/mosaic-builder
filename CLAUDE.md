@@ -109,11 +109,18 @@ Key modules (all under `src/renderer/`):
   `HardCodedPanel` (image | placeholder), synthesises auto letter
   annotations in row-major order, filters dangling annotations.
 
+- **`model/panel-geometry.ts`** — where a panel lies in the figure and where
+  a point of its image is drawn (`computePanelRectMap`, `placedScale`,
+  `sourceToFigure` and its inverse `figureToSource`). In `model/`, because
+  **`model/relocate-anno.ts`** needs it: after every action the reducer moves
+  the annotations of each image that is now drawn differently (`followImages`).
+  No action does that itself.
+
 - **`render/coords.ts`** — `computePanelRects(figure)` is the canonical
   layout math (gutter, remainders absorbed by the right/bottom edge,
-  merged panels span). All transform math lives here too: `rotatedImageDims`,
-  `baseScale`, `clampCoverPan`, `clampZoom`, `snapTransform`,
-  `panForCursorZoom`, `figureToSource` (inverse of the draw pipeline).
+  merged panels span). It passes on `panel-geometry` and has the rest of the
+  transform math: `clampCoverPan`, `clampZoom`, `snapTransform`,
+  `panForCursorZoom`.
 
 - **`render/draw-figure.ts`** — paints background → gutter → each panel
   (with clipped pan/zoom/rotation/flip) → annotations. Targets a
@@ -131,14 +138,16 @@ Key modules (all under `src/renderer/`):
   editor.
 
 - **`state/use-history-reducer.ts`** — wraps `figureReducer` with undo/redo.
-  **Transient actions (`SET_PANEL_TRANSFORM`, `UPDATE_ANNOTATION`,
-  `SET_GLOBAL_STYLE`) mutate state without pushing history.** Call
-  `history.commit()` on `pointerup`/blur to seal a drag/edit into one undo
-  step. `RESET_TO_STATE` (project load) clears history wholesale.
+  **Transient actions (`TRANSIENT_ACTIONS`: canvas drags, and the annotation,
+  letter, style and gutter fields) mutate state without pushing history.**
+  Call `history.commit()` on `pointerup`/blur to seal a drag/edit into one
+  undo step. `RESET_TO_STATE` (project load) clears history wholesale.
   Capped at `MAX_HISTORY = 50` entries (`state/history.ts`).
 
 - **`hooks/useFieldCommit.ts`** — debounced commit helper for property-form
-  inputs; pairs with the transient-action pattern above.
+  inputs; pairs with the transient-action pattern above. A change that is
+  complete at once (a toggle, a select) calls `markDirty()`, then `flush()`:
+  `flush()` alone does nothing.
 
 - **`dnd/`** — HTML5 drag/drop payloads (`drag-payload.ts`) and the
   reducer-action mapper (`dispatch-drop.ts`). Drops dispatch one of
@@ -189,12 +198,15 @@ Key modules (all under `src/renderer/`):
 
 > **Verbs are fixed; modes change only the subject.** Scroll pans;
 > `⌘`/`Ctrl`+scroll and pinch zoom; drag moves the thing under the
-> cursor; `Space`+drag and middle-drag always pan the viewport; `Esc`
-> unwinds one level.
+> cursor; `Space`+drag and middle-drag always pan the viewport; a
+> right-click opens the menu of the topmost object; `Esc` unwinds one level.
 
 All gesture-routing precedence lives in **`interaction/resolve.ts`**
 (pure functions, table-driven tests): `resolveWheel`,
-`resolvePointerDown`, `resolveEscape`. One DOM owner per global gesture:
+`resolvePointerDown`, `resolveContextMenu`, `resolveEscape`. What lies at a
+point of the figure is found in `interaction/figure-hit.ts`, for every click
+alike. Only a symbol's handles, which stick out of it, are found by their
+element (`data-handle-of`). One DOM owner per global gesture:
 
 - **`interaction/useViewportGestures.ts`** — THE wheel listener and the
   background-pan pointer sequence on the canvas pane. Pans start only on
@@ -206,6 +218,9 @@ All gesture-routing precedence lives in **`interaction/resolve.ts`**
   drag/wheel/keys retarget onto the framed image position-independently
   within the pane. 4 px click/drag threshold; wheel/key bursts commit
   after a 250 ms settle → one undo step.
+- **`hooks/useDocumentMenu.ts`** — the canvas pane's `contextmenu` and
+  Shift+F10: selects the object and opens its menu. On a Mac, Ctrl+click is
+  a right-click but arrives as button 0, so ask `isMenuPress`, not `button`.
 - **`interaction/InteractionContext.tsx`** — `useSpaceHeld()`.
   Object-local `pointerdown` handlers early-return when Space is held so
   the hand tool always wins.
@@ -220,6 +235,20 @@ components own no gestures: `FrameChrome` (scrim + chip + zoom readout),
 `⌘0`/`⌘1` are single-bound to the View menu (MENU_EVENTS → canvas zoom;
 no Electron zoom roles, no in-page keydown binding). Placement tools are
 one-shot stamps (auto-return to Select; `Shift`+place keeps them armed).
+
+### Context menus (`components/ContextMenu/`)
+
+A menu is a `ContextMenu` with the parts in `menu-items.tsx`: a `MenuItem`
+runs and closes it, the other controls leave it open. An instant change
+goes through `useMenu().run`, which makes it one undo step. Gray is
+`aria-disabled`, never `disabled`, or the menu loses the focus and its keys.
+
+`DocumentMenu.tsx` maps a `MenuTarget` to its items. A new item goes into that
+target's component, with what it calls in `MenuEnv`; pass the target's ids,
+because the selection can be something else (a tray image, the framed panel).
+A new object needs a `MenuTarget` kind, and the compiler lists the switches
+to extend. Render a menu outside the thing it is about: React events bubble
+through the portal.
 
 ### Background tabs
 
@@ -267,7 +296,7 @@ into `FigureState`.
 
 - **No comments stating WHAT code does.** Existing comments explain WHY
   (invariants, hidden constraints, derivations). Match that bar — see
-  `coords.ts` `figureToSource` for an example of useful prose.
+  `panel-geometry.ts` `figureToSource` for an example of useful prose.
 - **Reducers return `===` same state on no-op.** Many call sites depend
   on this for memoization and effect skipping.
 - **Keep `Set`/`Map`/`Record` discipline immutable.** Helpers like

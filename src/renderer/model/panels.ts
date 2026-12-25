@@ -72,6 +72,14 @@ export function isValidCrop(c: PanelCrop): boolean {
   return true;
 }
 
+/**
+ * Random, because a figure outlives the app that made it: a counter would start
+ * over at the next launch and hand out ids that the opened file already has.
+ */
+export function newPanelId(): string {
+  return `panel-${crypto.randomUUID()}`;
+}
+
 export interface Panel {
   id: string;
   row: number;
@@ -105,6 +113,11 @@ export function findPanelAt(
 ): Panel | null {
   for (const p of panels) if (panelCovers(p, row, col)) return p;
   return null;
+}
+
+/** Row by row: the reducer keeps the panels in that order. */
+export function firstEmptyPanel(panels: readonly Panel[]): Panel | undefined {
+  return panels.find((p) => p.imageId === undefined && p.hidden !== true);
 }
 
 /**

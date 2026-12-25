@@ -8,7 +8,7 @@
  * selected" via clicking on the panel itself.
  *
  * Fix: the backdrop's pointerup handler — in the no-movement (click)
- * branch — hit-tests panelRectsById and forwards to onPanelClick.
+ * branch — asks `gridHitAt` and forwards to onPanelClick.
  * Mirrors the existing onPanelDoubleClick passthrough.
  */
 
@@ -94,6 +94,7 @@ function setup(): { onPanelClick: ReturnType<typeof vi.fn> } {
       onSelectionChange={() => {}}
       onEditingChange={() => {}}
       dispatch={vi.fn()}
+      gridHitAt={() => ({ kind: "panel", panelId: PANEL_ID })}
       onPanelClick={onPanelClick}
     />,
   );

@@ -21,7 +21,13 @@ import {
   AnnotationToolbar,
   type Tool,
 } from "./components/Toolbar/AnnotationToolbar";
-import { AnnotationInteractionLayer } from "./components/Annotations/AnnotationInteractionLayer";
+import { DocumentMenu } from "./components/ContextMenu/DocumentMenu";
+import { menuCommands } from "./components/ContextMenu/menu-commands";
+import {
+  AnnotationInteractionLayer,
+  type AnnotationLayerHandle,
+} from "./components/Annotations/AnnotationInteractionLayer";
+import { newScaleBar } from "./components/Annotations/new-annotation";
 import { CalibrationModal } from "./components/Annotations/CalibrationModal";
 import { RelinkModal } from "./components/Modals/RelinkModal";
 import { CropImageModal } from "./components/Modals/CropImageModal";
@@ -40,6 +46,7 @@ import {
   focusedIdOf,
   selectedIdOf,
 } from "./model/panel-interaction";
+import { firstEmptyPanel } from "./model/panels";
 import {
   initialFigureState,
   figureReducer,
@@ -69,7 +76,7 @@ import {
   flipPanelH,
   flipPanelV,
   resetPanelTransform,
-  removeAnnotation,
+  bulkRemoveAnnos,
   placeIntoPanel,
   restorePanelAt,
   setTrackWeightAction,
@@ -81,7 +88,6 @@ import {
   addAnnotation,
   unplacePanel,
 } from "./model/figure-actions";
-import type { ScaleBarAnnotation } from "./model/annotations";
 import type { Corner } from "./model/global-style";
 import { useHistoryReducer } from "./state/use-history-reducer";
 import { isDirty } from "./state/dirty";
@@ -89,6 +95,8 @@ import { projectStateFrom } from "./state/load-project";
 import { emptySelection, singleSelectedId } from "./state/anno-selection";
 import type { ImagePoolItem } from "./model/pool";
 import { deriveFigure } from "./model/figure-derivations";
+import { gridHitAt, type HitFigure } from "./interaction/figure-hit";
+import type { CanvasSelection } from "./interaction/menu-target";
 import { computePanelRects, type PanelRect } from "./render/coords";
 import {
   DEFAULT_EXPORT_SETTINGS,
@@ -98,6 +106,7 @@ import { changedOnDisk, CHECK_NEW_SIZE } from "./image/changed-on-disk";
 import { importNotices, oneMessage, poolItemsFrom } from "./image/picked-files";
 import { dispatchDrop } from "./dnd/dispatch-drop";
 import { canMergeSelection } from "./model/merge";
+import { stopMenuPress, useDocumentMenu } from "./hooks/useDocumentMenu";
 import { useMergeSelection } from "./hooks/useMergeSelection";
 import { useFieldCommit } from "./hooks/useFieldCommit";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
@@ -134,9 +143,6 @@ import type {
 const CANVAS_BG = "#FFFFFF";
 const FIGURE_PX_W = 800;
 const FIGURE_PX_H = 600;
-// Matches the interaction layer's Z_SCALEBAR — scale bars sit above other
-// annotations so they can't be hidden behind them.
-const Z_SCALEBAR = 10;
 
 export interface DocumentViewProps {
   tabId: string;
@@ -233,6 +239,15 @@ export const DocumentView = memo(function DocumentView({
   // Click-to-place: the unplaced tray image armed for placement. Session-only
   // UI state — never promoted into FigureState (mirrors PanelInteraction).
   const [selectedThumbId, setSelectedThumbId] = useState<string | null>(null);
+  // Once it is gone or placed, by whatever way, the next click on an empty
+  // panel would place nothing.
+  if (
+    selectedThumbId !== null &&
+    (!state.pool.some((image) => image.id === selectedThumbId) ||
+      state.panels.some((p) => p.imageId === selectedThumbId))
+  ) {
+    setSelectedThumbId(null);
+  }
   // Session-only; shared by the toolbar menu and the native menu's exports,
   // which use the current stored values.
   const [exportSettings, setExportSettings] = useState<ExportSettings>(
@@ -244,6 +259,7 @@ export const DocumentView = memo(function DocumentView({
   // The cssW × cssH canvas box inside the scroll pane — panel rects are
   // relative to it (frame gestures hit-test against it).
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const annotationLayerRef = useRef<AnnotationLayerHandle | null>(null);
 
   const imagesByIdMemo = useMemo<Map<string, ImagePoolItem>>(() => {
     const m = new Map<string, ImagePoolItem>();
@@ -305,11 +321,6 @@ export const DocumentView = memo(function DocumentView({
     projectPath === null &&
     state === createdStateRef.current;
   const docName = tabTitle({ untitledN, path: projectPath });
-  // Save happens synchronously against the current `state`, so it can mark
-  // clean immediately.
-  const markCleanNow = useCallback(() => {
-    setCleanState(stateRef.current);
-  }, []);
   useEffect(() => {
     // A project opened into a new tab loads while the tab mounts, and
     // StrictMode then runs this once more before the loaded state renders.
@@ -417,19 +428,35 @@ export const DocumentView = memo(function DocumentView({
 
   const onMerge = useCallback(() => {
     const cells = selection.asCoords();
-    const check = canMergeSelection(stateRef.current.panels, cells);
-    if (!check.ok) return;
+    const { panels } = stateRef.current;
+    if (!canMergeSelection(panels, cells).ok) return;
     dispatch(mergeCells(cells));
     selection.clear();
+    // The merged panel is a new one. Undo would bring an old one back selected.
+    setPanelInteraction((pi) => {
+      const focused = panels.find((p) => p.id === focusedIdOf(pi));
+      return focused !== undefined &&
+        selection.isSelected(focused.row, focused.col)
+        ? null
+        : pi;
+    });
   }, [selection, dispatch]);
+
+  const unmerge = useCallback(
+    (panelId: string) => {
+      dispatch(unmergePanelAction(panelId));
+      setPanelInteraction(null);
+    },
+    [dispatch],
+  );
 
   const onUnmerge = useCallback(() => {
     if (focusedPanelId === null) return;
     const p = stateRef.current.panels.find((x) => x.id === focusedPanelId);
     if (p === undefined) return;
     if (p.rowSpan === 1 && p.colSpan === 1) return;
-    dispatch(unmergePanelAction(focusedPanelId));
-  }, [focusedPanelId, dispatch]);
+    unmerge(focusedPanelId);
+  }, [focusedPanelId, unmerge]);
 
   const focusedPanel = useMemo(
     () =>
@@ -442,7 +469,7 @@ export const DocumentView = memo(function DocumentView({
   const selectedImagePanel =
     focusedPanel?.imageId !== undefined ? focusedPanel : undefined;
 
-  const fieldCommit = useFieldCommit(history.commit, 400);
+  const fieldCommit = useFieldCommit(history.commit, 400, history.commitPause);
   // Stable across renders (useCallback in the hook); depend on this — not the
   // freshly-allocated `fieldCommit` object — in the target-change effect below.
   const flushFieldCommit = fieldCommit.flush;
@@ -516,9 +543,7 @@ export const DocumentView = memo(function DocumentView({
   // Enter-on-thumbnail; no-op when the figure is full.
   const onPlaceIntoFirstEmpty = useCallback(
     (imageId: string) => {
-      const target = stateRef.current.panels.find(
-        (p) => p.imageId === undefined && p.hidden !== true,
-      );
+      const target = firstEmptyPanel(stateRef.current.panels);
       if (target === undefined) return;
       dispatch(placeIntoPanel(imageId, target.id));
       setSelectedThumbId(null);
@@ -530,7 +555,7 @@ export const DocumentView = memo(function DocumentView({
     (panelId: string) => {
       const panel = stateRef.current.panels.find((p) => p.id === panelId);
       // Click-to-place: if an unplaced image is armed and this panel is empty,
-      // place it here (same action as a drop) and disarm.
+      // place it here (same action as a drop).
       if (
         selectedThumbId !== null &&
         panel !== undefined &&
@@ -538,7 +563,6 @@ export const DocumentView = memo(function DocumentView({
         panel.hidden !== true
       ) {
         dispatch(placeIntoPanel(selectedThumbId, panelId));
-        setSelectedThumbId(null);
         setPanelInteraction({ mode: "selected", panelId });
         return;
       }
@@ -570,7 +594,6 @@ export const DocumentView = memo(function DocumentView({
 
       if (selectedThumbId !== null) {
         dispatch(placeIntoPanel(selectedThumbId, panelId));
-        setSelectedThumbId(null);
         setPanelInteraction({ mode: "selected", panelId });
         return;
       }
@@ -582,20 +605,31 @@ export const DocumentView = memo(function DocumentView({
     [dispatch, importFromPicker, selectedThumbId],
   );
 
+  // Stretch fit has no framing degrees of freedom (the image always fills the
+  // panel). The same without a picture: if it never came, the panel would be
+  // stuck editing.
+  const canFrame = useCallback(
+    (panelId: string): boolean => {
+      const panel = stateRef.current.panels.find((p) => p.id === panelId);
+      return (
+        panel?.imageId !== undefined &&
+        panel.transform?.fit !== "stretch" &&
+        bitmaps.has(panel.imageId)
+      );
+    },
+    [bitmaps],
+  );
+
   const onPanelDoubleClick = useCallback(
     (panelId: string) => {
       const panel = stateRef.current.panels.find((p) => p.id === panelId);
       if (panel === undefined || panel.imageId === undefined) return;
-      // Stretch fit has no framing degrees of freedom (the image always
-      // fills the panel) — select instead of entering Frame mode. The same
-      // without a picture: if it never came, the panel would be stuck editing.
-      if (panel.transform?.fit === "stretch" || !bitmaps.has(panel.imageId)) {
-        setPanelInteraction({ mode: "selected", panelId });
-        return;
-      }
-      setPanelInteraction({ mode: "editing", panelId });
+      setPanelInteraction({
+        mode: canFrame(panelId) ? "editing" : "selected",
+        panelId,
+      });
     },
-    [bitmaps],
+    [canFrame],
   );
 
   // Enter on a selected placed panel does what a double-click does.
@@ -603,6 +637,27 @@ export const DocumentView = memo(function DocumentView({
     const sid = selectedIdOf(panelInteraction);
     if (sid !== null) onPanelDoubleClick(sid);
   }, [panelInteraction, onPanelDoubleClick]);
+
+  const gridHit = useCallback(
+    (fx: number, fy: number) =>
+      gridHitAt(stateRef.current, FIGURE_PX_W, FIGURE_PX_H, fx, fy),
+    [],
+  );
+
+  // The annotation layer covers empty panels, so their Shift-click comes from
+  // there. A merged panel can't be merged again, and merging a hidden one would
+  // show it.
+  const toggleCell = selection.toggle;
+  const onPanelShiftClick = useCallback(
+    (panelId: string) => {
+      const panel = stateRef.current.panels.find((p) => p.id === panelId);
+      if (panel === undefined || panel.hidden === true) return;
+      if (panel.rowSpan === 1 && panel.colSpan === 1) {
+        toggleCell(panel.row, panel.col);
+      }
+    },
+    [toggleCell],
+  );
 
   const onHoleClick = useCallback(
     (row: number, col: number) => {
@@ -617,9 +672,8 @@ export const DocumentView = memo(function DocumentView({
   const onTrackWeightChange = useCallback(
     (axis: "row" | "col", index: number, weight: number) => {
       dispatch(setTrackWeightAction(axis, index, weight));
-      history.commit();
     },
-    [dispatch, history],
+    [dispatch],
   );
 
   // "Corner (all bars)" also points the Scale tool's picker at that corner,
@@ -669,23 +723,22 @@ export const DocumentView = memo(function DocumentView({
     selectedThumbId,
   ]);
 
+  const removeAnnotations = useCallback(
+    (ids: readonly string[]): void => {
+      dispatch(bulkRemoveAnnos([...ids]));
+      setSelectedAnnotationIds(emptySelection());
+    },
+    [dispatch],
+  );
+
   // Returns true when the keystroke was consumed — annotations keep
   // priority over panel unplacing in useKeyboardShortcuts' Delete branch.
   const onDeleteAnnotation = useCallback((): boolean => {
     if (annotationEditing) return true; // an inline editor owns the keystroke
     if (selectedAnnotationIds.size === 0) return false;
-    if (selectedAnnotationIds.size === 1) {
-      const id = singleSelectedId(selectedAnnotationIds);
-      if (id !== null) dispatch(removeAnnotation(id));
-    } else {
-      dispatch({
-        type: "BULK_REMOVE_ANNOS",
-        ids: Array.from(selectedAnnotationIds),
-      });
-    }
-    setSelectedAnnotationIds(emptySelection());
+    removeAnnotations([...selectedAnnotationIds]);
     return true;
-  }, [selectedAnnotationIds, annotationEditing, dispatch]);
+  }, [selectedAnnotationIds, annotationEditing, removeAnnotations]);
 
   // Delete/Backspace with a placed panel focused (and no annotation
   // selected): return the image to the tray. The panel stays selected —
@@ -830,9 +883,9 @@ export const DocumentView = memo(function DocumentView({
     return panel.transform?.fit;
   }, [panelInteraction, state.panels]);
   useEffect(() => {
-    const canFrame =
+    const isFramable =
       editingPanelFit !== undefined && editingPanelFit !== "stretch";
-    setPanelInteraction((pi) => demoteEditingIfUnframable(pi, canFrame));
+    setPanelInteraction((pi) => demoteEditingIfUnframable(pi, isFramable));
   }, [editingPanelFit]);
 
   const onExitFrame = useCallback(() => {
@@ -871,6 +924,51 @@ export const DocumentView = memo(function DocumentView({
     enabled: isActive,
   });
 
+  // `history` is a new object on every render.
+  const { commit: commitHistory } = history;
+  /** Ends what is being edited, and gives the state without open edits. */
+  const settleEdits = useCallback((): FigureState => {
+    flushFieldCommit();
+    return commitHistory();
+  }, [flushFieldCommit, commitHistory]);
+  const hit: HitFigure = {
+    figure,
+    panelRectsById: panelRectsByIdMemo,
+    imagesById: imagesByIdMemo,
+  };
+  const documentMenu = useDocumentMenu({
+    scrollRef: scrollRef as React.RefObject<HTMLElement>,
+    wrapperRef: wrapperRef as React.RefObject<HTMLElement>,
+    figurePxPerCssPx: FIGURE_PX_W / zoom.cssW,
+    state,
+    hit,
+    framedPanelId: frameTarget?.panelId ?? null,
+    selection: {
+      panelId: focusedPanelId,
+      annotationIds: selectedAnnotationIds,
+      cells: selection.selected,
+    },
+    onSelect: ({ panelId, annotationIds, cells }: CanvasSelection) => {
+      setPanelInteraction(
+        panelId === null ? null : { mode: "selected", panelId },
+      );
+      setSelectedAnnotationIds(annotationIds);
+      if (cells.size === 0) selection.clear();
+      setSelectedThumbId(null);
+    },
+    onBeforeOpen: () => {
+      settleEdits();
+      setActiveTool("select");
+      setOpenStylePopover(null);
+    },
+    keysEnabled:
+      isActive &&
+      calibratingImageId === null &&
+      croppingPanelId === null &&
+      missingImages.length === 0,
+  });
+  const closeMenu = documentMenu.close;
+
   // Hint bar context — a pure projection of the interaction state.
   const hintContext: HintContext = {
     spaceHeld,
@@ -902,11 +1000,17 @@ export const DocumentView = memo(function DocumentView({
     [bitmaps, imageStatus, imagesByIdMemo, pushToast],
   );
 
+  const openCalibration = useCallback(
+    (imageId: string) => {
+      if (requirePicture(imageId)) setCalibratingImageId(imageId);
+    },
+    [requirePicture],
+  );
   const onCalibrate = useCallback(() => {
-    if (selectedImagePanel?.imageId === undefined) return;
-    if (!requirePicture(selectedImagePanel.imageId)) return;
-    setCalibratingImageId(selectedImagePanel.imageId);
-  }, [selectedImagePanel, requirePicture]);
+    if (selectedImagePanel?.imageId !== undefined) {
+      openCalibration(selectedImagePanel.imageId);
+    }
+  }, [selectedImagePanel, openCalibration]);
 
   // Scale tool clicked an uncalibrated panel: open the calibration modal for
   // its image and remember the panel so we can place the bar on success.
@@ -919,29 +1023,40 @@ export const DocumentView = memo(function DocumentView({
     [requirePicture],
   );
 
-  // Calibration succeeded — if it was triggered by the scale tool, place the
-  // scale bar the user originally asked for into the stashed panel.
+  const addScaleBar = useCallback(
+    (panelId: string) => {
+      const panel = stateRef.current.panels.find((p) => p.id === panelId);
+      if (panel?.imageId === undefined) return;
+      dispatch(
+        addAnnotation(
+          newScaleBar(panelId, panel.imageId, defaultScalebarStyle),
+        ),
+      );
+      history.commit();
+    },
+    [defaultScalebarStyle, dispatch, history],
+  );
+
+  // Calibration succeeded — if it was opened to add a scale bar, place the
+  // bar the user originally asked for into the stashed panel.
   const onScalebarCalibrated = useCallback(() => {
     if (pendingScalebarPanelId === null) return;
-    const panelId = pendingScalebarPanelId;
     setPendingScalebarPanelId(null);
-    const panel = stateRef.current.panels.find((p) => p.id === panelId);
-    if (panel === undefined || panel.imageId === undefined) return;
-    const bar: ScaleBarAnnotation = {
-      id: crypto.randomUUID(),
-      kind: "scalebar",
-      z: Z_SCALEBAR,
-      panelId,
-      imageId: panel.imageId,
-      lengthValue: defaultScalebarStyle.lengthValue,
-      lengthUnit: defaultScalebarStyle.lengthUnit,
-      ...(defaultScalebarStyle.cornerOverride !== undefined
-        ? { cornerOverride: defaultScalebarStyle.cornerOverride }
-        : {}),
-    };
-    dispatch(addAnnotation(bar));
-    history.commit();
-  }, [pendingScalebarPanelId, defaultScalebarStyle, dispatch, history]);
+    addScaleBar(pendingScalebarPanelId);
+  }, [pendingScalebarPanelId, addScaleBar]);
+
+  const menuOnlyCommands = menuCommands({
+    state,
+    dispatch,
+    hit,
+    symbolStyle: defaultSymbolStyle,
+    wrapperRef,
+    setPanelInteraction,
+    selectAnnotations: setSelectedAnnotationIds,
+    clearCells: selection.clear,
+    addScaleBar,
+    calibrateForScaleBar: onRequestCalibration,
+  });
 
   const openCrop = useCallback(
     (panelId: string) => {
@@ -960,8 +1075,11 @@ export const DocumentView = memo(function DocumentView({
   // main for a path. The tab keeps its path until a save succeeds (D12, D14).
   const saveTo = useCallback(
     async (asNew: boolean): Promise<boolean> => {
+      // The caret can still be in a field: ⌘S doesn't take it away, nor does
+      // the dialog that asks for a path or about unsaved changes.
+      const written = settleEdits();
       const file = toMosaicFile({
-        state,
+        state: written,
         canvas: {
           widthPx: FIGURE_PX_W,
           heightPx: FIGURE_PX_H,
@@ -985,11 +1103,12 @@ export const DocumentView = memo(function DocumentView({
         return false;
       }
       setProjectPath(r.filePath);
-      markCleanNow();
+      // Not the state of now: the user can have gone on during the write.
+      setCleanState(written);
       pushToast({ kind: "success", message: "Project saved" });
       return true;
     },
-    [state, projectPath, docName, pushToast, markCleanNow],
+    [settleEdits, projectPath, docName, pushToast],
   );
   const onSaveProject = useCallback(() => saveTo(false), [saveTo]);
 
@@ -998,6 +1117,7 @@ export const DocumentView = memo(function DocumentView({
   const applyLoaded = useCallback(
     (r: LoadedProject): void => {
       const project = projectStateFrom(r);
+      closeMenu();
       dispatch(resetToState(project.state));
       setPanelInteraction(null);
       zoom.setView({ zoom: 1, mode: "fit" });
@@ -1021,7 +1141,7 @@ export const DocumentView = memo(function DocumentView({
         message: `Loaded ${basename(r.filePath)}`,
       });
     },
-    [dispatch, pushToast, zoom],
+    [dispatch, pushToast, zoom, closeMenu],
   );
 
   const onSaveAs = useCallback(async () => {
@@ -1195,8 +1315,15 @@ export const DocumentView = memo(function DocumentView({
                 outerGutter={state.outerGutter}
                 onChangeRows={(rows) => dispatch(resizeGrid(rows, state.cols))}
                 onChangeCols={(cols) => dispatch(resizeGrid(state.rows, cols))}
-                onChangeGutterPx={(px) => dispatch(setGutterPx(px))}
-                onChangeGutterColor={(c) => dispatch(setGutterColor(c))}
+                onChangeGutterPx={(px) => {
+                  dispatch(setGutterPx(px));
+                  fieldCommit.markDirty();
+                }}
+                onChangeGutterColor={(c) => {
+                  dispatch(setGutterColor(c));
+                  fieldCommit.markDirty();
+                }}
+                onGutterDone={fieldCommit.flush}
                 onChangeOuterGutter={(v) => dispatch(setOuterGutter(v))}
                 layoutKind={state.layout.kind}
                 onResetUniform={() => {
@@ -1257,6 +1384,9 @@ export const DocumentView = memo(function DocumentView({
               selectedThumbId={selectedThumbId}
               onSelectThumb={onSelectThumb}
               onPlaceIntoFirstEmpty={onPlaceIntoFirstEmpty}
+              onImageContextMenu={(imageId, x, y) =>
+                documentMenu.openAt({ kind: "tray-image", imageId }, x, y)
+              }
             />
             <div
               style={{
@@ -1285,6 +1415,8 @@ export const DocumentView = memo(function DocumentView({
                 ]
                   .filter(Boolean)
                   .join(" ")}
+                onPointerDownCapture={stopMenuPress}
+                onContextMenu={documentMenu.onContextMenu}
                 onClick={(e) => {
                   if (e.target === e.currentTarget) {
                     setPanelInteraction(null);
@@ -1353,6 +1485,7 @@ export const DocumentView = memo(function DocumentView({
                     onPanelCropBadgeClick={openCrop}
                     onPanelBrowseClick={onPanelBrowseClick}
                     onTrackWeightChange={onTrackWeightChange}
+                    onTrackWeightDone={history.commit}
                   />
                   {frameTarget !== null && (
                     <FrameChrome
@@ -1395,6 +1528,7 @@ export const DocumentView = memo(function DocumentView({
                     );
                   })()}
                   <AnnotationInteractionLayer
+                    ref={annotationLayerRef}
                     activeTool={activeTool}
                     defaultSymbolStyle={defaultSymbolStyle}
                     defaultTextStyle={defaultTextStyle}
@@ -1411,10 +1545,13 @@ export const DocumentView = memo(function DocumentView({
                     onSelectionChange={setSelectedAnnotationIds}
                     onEditingChange={setAnnotationEditing}
                     dispatch={dispatch}
+                    onCommit={history.commit}
                     onTrayDrop={onDrop}
                     onTrayDragHoverChange={setHoverPanelRaf}
                     onPanelDoubleClick={onPanelDoubleClick}
+                    gridHitAt={gridHit}
                     onPanelClick={onPanelSingleClick}
+                    onPanelShiftClick={onPanelShiftClick}
                     onHoleClick={onHoleClick}
                     onToolAutoReturn={onToolAutoReturn}
                     onRequestCalibration={onRequestCalibration}
@@ -1456,6 +1593,37 @@ export const DocumentView = memo(function DocumentView({
               onEditGlobalLetterStyle={() => setOpenStylePopover("letters")}
             />
           </div>
+          {documentMenu.menu !== null && (
+            <DocumentMenu
+              menu={documentMenu.menu}
+              env={{
+                ...menuOnlyCommands,
+                state,
+                dispatch,
+                zoom,
+                onAddImages: () => void onAddImagesClick(),
+                framedPanelId: frameTarget?.panelId ?? null,
+                canFrame,
+                hasPicture: (imageId) => bitmaps.has(imageId),
+                onFrame: onPanelDoubleClick,
+                onDoneFraming: onExitFrame,
+                onCrop: openCrop,
+                onCalibrate: openCalibration,
+                onAddText: (fx, fy) =>
+                  annotationLayerRef.current?.openTextAt(fx, fy),
+                onBrowse: onPanelBrowseClick,
+                mergeSelection: selection.asCoords(),
+                onMerge,
+                onUnmerge: unmerge,
+                onDeleteAnnotations: removeAnnotations,
+                onOpenStyle: setOpenStylePopover,
+                onPlaceIntoFirstEmpty,
+                onRemoveImage,
+              }}
+              onClose={closeMenu}
+              onSettle={settleEdits}
+            />
+          )}
           {calibratingItem !== undefined && calibratingBitmap !== undefined && (
             <CalibrationModal
               bitmap={calibratingBitmap}

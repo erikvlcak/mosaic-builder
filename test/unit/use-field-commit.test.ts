@@ -45,6 +45,25 @@ describe("useFieldCommit", () => {
     expect(commit).not.toHaveBeenCalled();
   });
 
+  it("flush() ends the edit even while another app has the focus", () => {
+    const field = document.body.appendChild(document.createElement("input"));
+    field.focus();
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const commit = vi.fn();
+    const commitPause = vi.fn();
+    const { result } = renderHook(() =>
+      useFieldCommit(commit, 400, commitPause),
+    );
+    act(() => result.current.markDirty());
+    act(() => result.current.flush({ target: field }));
+    expect(commit).not.toHaveBeenCalled();
+    expect(commitPause).toHaveBeenCalledTimes(1);
+    act(() => result.current.flush());
+    expect(commit).toHaveBeenCalledTimes(1);
+    hasFocus.mockRestore();
+    field.remove();
+  });
+
   it("flushing on a target change yields one commit per target (1.3)", () => {
     // Models App.tsx's edit-target-change effect: editing target 1, then
     // switching selection (which flushes), then editing target 2 must produce

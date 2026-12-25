@@ -1,4 +1,5 @@
-import { useId } from "react";
+import { useId, type ChangeEvent } from "react";
+import { useDraft } from "./useDraft";
 
 interface Props {
   label: string;
@@ -12,7 +13,40 @@ interface Props {
   onBlur?: () => void;
 }
 
-export function NumberField({
+/**
+ * The `min` for a number input. The browser counts its steps from there: with
+ * 0.001, one down from 100 would be 99.001. A minimum that isn't on a step is
+ * for the caller alone to keep.
+ */
+function minAttribute(min: number | undefined, step: number): { min?: number } {
+  return min !== undefined && min % step === 0 ? { min } : {};
+}
+
+/** Whether the arrows of a number input made the change: a plain Event. */
+export function isSpinnerStep(e: ChangeEvent<HTMLInputElement>): boolean {
+  return !(e.nativeEvent instanceof InputEvent);
+}
+
+export function NumberField(props: Props): JSX.Element {
+  const id = useId();
+  return (
+    <label htmlFor={id} className="field">
+      <span className="field-label">{props.label}</span>
+      <NumberInput id={id} {...props} />
+    </label>
+  );
+}
+
+interface InputProps extends Omit<Props, "onBlur"> {
+  id?: string;
+  onBlur?: (() => void) | undefined;
+  className?: string;
+  title?: string;
+}
+
+/** The input without a label, for hosts that render their own label row. */
+export function NumberInput({
+  id,
   label,
   value,
   min,
@@ -21,38 +55,49 @@ export function NumberField({
   disabled,
   onChange,
   onBlur,
+  className = "input",
+  title,
   ...rest
-}: Props): JSX.Element {
-  const id = useId();
+}: InputProps): JSX.Element {
   const testId = rest["data-testid"];
+  // With a minimum of 0.001, the 0 of "0.5" would otherwise turn into 0.001
+  // under the caret.
+  const [typed, setTyped] = useDraft(value);
   return (
-    <label htmlFor={id} className="field">
-      <span className="field-label">{label}</span>
-      <input
-        id={id}
-        aria-label={label}
-        type="number"
-        className="input"
-        value={value}
-        step={step}
-        // EOPT (exactOptionalPropertyTypes) requires conditional spread for optional DOM attrs;
-        // passing min={undefined} is a type error even though the DOM accepts it.
-        {...(min !== undefined ? { min } : {})}
-        {...(max !== undefined ? { max } : {})}
-        {...(disabled !== undefined ? { disabled } : {})}
-        {...(testId !== undefined ? { "data-testid": testId } : {})}
-        onChange={(e) => {
-          const raw = e.currentTarget.value;
-          if (raw === "") return;
-          const n = Number(raw);
-          if (!Number.isFinite(n)) return;
-          let clamped = n;
-          if (min !== undefined && clamped < min) clamped = min;
-          if (max !== undefined && clamped > max) clamped = max;
-          onChange(clamped);
-        }}
-        onBlur={onBlur}
-      />
-    </label>
+    <input
+      id={id}
+      aria-label={label}
+      type="number"
+      className={className}
+      title={title}
+      value={typed ?? value}
+      step={step}
+      // EOPT (exactOptionalPropertyTypes) requires conditional spread for optional DOM attrs;
+      // passing min={undefined} is a type error even though the DOM accepts it.
+      {...minAttribute(min, step)}
+      {...(max !== undefined ? { max } : {})}
+      {...(disabled !== undefined ? { disabled } : {})}
+      {...(testId !== undefined ? { "data-testid": testId } : {})}
+      onChange={(e) => {
+        const raw = e.currentTarget.value;
+        if (raw === "") {
+          setTyped(raw);
+          return;
+        }
+        const n = Number(raw);
+        if (!Number.isFinite(n)) return;
+        // The browser stops at a `min` it knows.
+        if (isSpinnerStep(e) && min !== undefined && n < min) return;
+        let clamped = n;
+        if (min !== undefined && clamped < min) clamped = min;
+        if (max !== undefined && clamped > max) clamped = max;
+        setTyped(raw);
+        onChange(clamped);
+      }}
+      onBlur={() => {
+        setTyped(null);
+        onBlur?.();
+      }}
+    />
   );
 }

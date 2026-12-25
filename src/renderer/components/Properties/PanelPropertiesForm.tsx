@@ -16,6 +16,9 @@ import type { FieldCommit } from "../../hooks/useFieldCommit";
 import { SelectField } from "./inputs/SelectField";
 import { TextField } from "./inputs/TextField";
 
+/** Shared with the right-click menu (design D28). */
+export const RESET_TITLE = "Reset framing, rotation, flips, fit and crop";
+
 interface Props {
   /** Only image-bearing panels are accepted; transform must be present. */
   panel: Panel & { transform: PanelTransform };
@@ -125,7 +128,7 @@ export function PanelPropertiesForm({
                 dispatch(resetPanelTransform(panel.id));
                 commit.flush();
               }}
-              title="Reset pan, zoom, and rotation (0)"
+              title={`${RESET_TITLE} (0)`}
             >
               Reset
             </button>

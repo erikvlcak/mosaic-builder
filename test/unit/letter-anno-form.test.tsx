@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
+import { useState } from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { LetterAnnoForm } from "../../src/renderer/components/Properties/LetterAnnoForm";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
+import type { LetterOverride } from "../../src/renderer/model/figure-state";
 import type { FigureAction } from "../../src/renderer/model/figure-actions";
 
 type SetLetterOverride = Extract<FigureAction, { type: "SET_LETTER_OVERRIDE" }>;
@@ -241,5 +243,30 @@ describe("LetterAnnoForm", () => {
     fireEvent.click(screen.getByLabelText("Use global style"));
     const { bold, italic } = DEFAULT_GLOBAL_STYLE.letters;
     expect(lastCall(dispatch)?.override).toEqual({ style: { bold, italic } });
+  });
+
+  it("lets a size of two digits be typed", () => {
+    function Form(): JSX.Element {
+      const [override, setOverride] = useState<LetterOverride>({});
+      return (
+        <LetterAnnoForm
+          panelId="p1"
+          override={override}
+          derivedText="A"
+          globalLetters={DEFAULT_GLOBAL_STYLE.letters}
+          dispatch={(a) => setOverride((a as SetLetterOverride).override!)}
+          commit={COMMIT}
+        />
+      );
+    }
+    render(<Form />);
+    const size = screen.getByLabelText<HTMLInputElement>("Size (pt)");
+    for (const typed of ["1", "12"]) {
+      fireEvent.input(size, { target: { value: typed } });
+      expect(size.value).toBe(typed);
+    }
+    fireEvent.input(size, { target: { value: "1" } });
+    fireEvent.blur(size);
+    expect(size.value).toBe("4");
   });
 });

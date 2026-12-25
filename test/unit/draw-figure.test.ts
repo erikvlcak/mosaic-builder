@@ -724,6 +724,62 @@ describe("drawAnnotations", () => {
     expect(fillRectIdx).toBeLessThan(fillTextIdx);
   });
 
+  function label(text: string, more: { halo?: boolean } = {}): Figure {
+    return figWith([
+      {
+        id: "t",
+        kind: "text",
+        z: 0,
+        x: 50,
+        y: 60,
+        text,
+        font: "Arial",
+        sizePt: 10,
+        bold: false,
+        italic: false,
+        color: "#000000",
+        bgColor: "#FFEEAA",
+        ...more,
+      },
+    ]);
+  }
+
+  // The recorder measures 6 px a character at this size.
+  it("keeps the background box of a one-line label", () => {
+    const ctx = makeRecorder();
+    drawAnnotations(ctx, label("Hi"), EMPTY_DEPS);
+    expect(ctx.calls.map((c) => [c.op, ...c.args])).toEqual([
+      ["fillRect", 48, 59, 16, 12],
+      ["fillText", "Hi", 50, 60],
+    ]);
+  });
+
+  it("draws each line of a label below the previous one, in one box", () => {
+    const ctx = makeRecorder();
+    drawAnnotations(ctx, label("ab\nabcd\n\nc"), EMPTY_DEPS);
+    expect(ctx.calls.map((c) => [c.op, ...c.args])).toEqual([
+      ["fillRect", 48, 59, 28, 48],
+      ["fillText", "ab", 50, 60],
+      ["fillText", "abcd", 50, 72],
+      ["fillText", "", 50, 84],
+      ["fillText", "c", 50, 96],
+    ]);
+  });
+
+  it("strokes the halo of every line before it fills any", () => {
+    const ctx = makeRecorder();
+    const strokes: { args: unknown[]; textsBefore: number }[] = [];
+    ctx.strokeText = (...args) => {
+      const textsBefore = ctx.calls.filter((c) => c.op === "fillText").length;
+      strokes.push({ args, textsBefore });
+    };
+    drawAnnotations(ctx, label("ab\ncd", { halo: true }), EMPTY_DEPS);
+    expect(strokes).toEqual([
+      { args: ["ab", 50, 60], textsBefore: 0 },
+      { args: ["cd", 50, 72], textsBefore: 0 },
+    ]);
+  });
+
   it("skips an orphaned letter whose panelId no longer resolves", () => {
     const ctx = makeRecorder();
     const fig = figWith([

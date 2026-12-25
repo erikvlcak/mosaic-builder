@@ -94,6 +94,7 @@ function setup(): { onPanelClick: ReturnType<typeof vi.fn> } {
       onSelectionChange={vi.fn()}
       onEditingChange={vi.fn()}
       dispatch={vi.fn()}
+      gridHitAt={() => ({ kind: "panel", panelId: PANEL_ID })}
       onPanelClick={onPanelClick}
       onHoleClick={vi.fn()}
       onToolAutoReturn={vi.fn()}

@@ -5,9 +5,11 @@ import { setPanelTransform } from "../model/figure-actions";
 import type { PanelTransform } from "../model/panels";
 import {
   panForCursorZoom,
+  rectContains,
   snapTransform,
   type PanelRect,
 } from "../render/coords";
+import { isInContextMenu, isMenuPress } from "./hit-test";
 import { resolvePointerDown } from "./resolve";
 
 /** Zoom multiplier for the +/− key steps in Frame mode. */
@@ -131,12 +133,7 @@ export function useFrameGestures(args: {
       const rect = wrapper.getBoundingClientRect();
       const fx = (clientX - rect.left) * (cur.figurePxW / cur.cssW);
       const fy = (clientY - rect.top) * (cur.figurePxH / cur.cssH);
-      const inside =
-        fx >= t.panelRect.x &&
-        fx <= t.panelRect.x + t.panelRect.w &&
-        fy >= t.panelRect.y &&
-        fy <= t.panelRect.y + t.panelRect.h;
-      if (!inside) return { x: 0, y: 0 }; // panel-center anchor
+      if (!rectContains(t.panelRect, fx, fy)) return { x: 0, y: 0 }; // panel-center anchor
       return {
         x: fx - t.panelRect.x - t.panelRect.w / 2,
         y: fy - t.panelRect.y - t.panelRect.h / 2,
@@ -217,13 +214,16 @@ export function useFrameGestures(args: {
       const cur = s.current;
       const t = cur.target;
       if (t === null) return;
+      // Text can be typed on the image while framing.
+      if (isTypingTarget(e.target)) return;
       const intent = resolvePointerDown({
         frameMode: true,
         spaceHeld: cur.spaceHeld,
         button: e.button,
+        menuPress: isMenuPress(e),
         hit: "background", // hit-testing is irrelevant while framing
       });
-      if (intent !== "frame-drag") return; // Space/middle → viewport pan owner
+      if (intent !== "frame-drag") return; // Space/middle → viewport pan owner; a menu press → none
       // Frame mode owns this drag: stop object-local handlers (annotation
       // moves, track handles) from also engaging. Click/dblclick events
       // still fire, so click-outside-exits and dblclick-switch forward
@@ -271,12 +271,7 @@ export function useFrameGestures(args: {
       const rect = wrapper.getBoundingClientRect();
       const fx = (clientX - rect.left) * (cur.figurePxW / cur.cssW);
       const fy = (clientY - rect.top) * (cur.figurePxH / cur.cssH);
-      const inside =
-        fx >= t.panelRect.x &&
-        fx <= t.panelRect.x + t.panelRect.w &&
-        fy >= t.panelRect.y &&
-        fy <= t.panelRect.y + t.panelRect.h;
-      if (!inside) cur.onExit();
+      if (!rectContains(t.panelRect, fx, fy)) cur.onExit();
     }
     function onCancel(): void {
       if (drag?.moved === true) s.current.onCommit();
@@ -304,6 +299,8 @@ export function useFrameGestures(args: {
 
     function onKeyDown(e: KeyboardEvent): void {
       if (isTypingTarget(e.target)) return;
+      // This runs before the open menu can stop its own keys.
+      if (isInContextMenu(e.target)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return; // ⌘-chords stay global
       const cur = s.current;
       const t = cur.target;

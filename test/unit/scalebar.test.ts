@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  placeScaleBar,
   scaleBarFigurePx,
   scaleBarRect,
   visibleImageDims,
@@ -8,6 +9,11 @@ import { effectivePanelScale } from "../../src/renderer/render/coords";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import type { Calibration } from "../../src/renderer/model/pool";
 import type { PanelTransform } from "../../src/renderer/model/panels";
+import type { ScaleBarAnnotation } from "../../src/renderer/model/annotations";
+import {
+  DEFAULT_GLOBAL_STYLE,
+  type Corner,
+} from "../../src/renderer/model/global-style";
 
 // 100x100 panel, 100x100 image → Contain baseScale = 1.0; with zoom=1, S=1.
 const T: PanelTransform = { ...DEFAULT_TRANSFORM };
@@ -249,5 +255,67 @@ describe("scaleBarRect", () => {
     );
     // endX = 100 + 300 - 10 = 390; startX = 310. endY = 50 + 200 - 10 = 240; y = 236.
     expect(rect).toEqual({ x: 310, y: 236, w: 80, h: 4 });
+  });
+});
+
+describe("placeScaleBar", () => {
+  const BAR: ScaleBarAnnotation = {
+    id: "bar",
+    kind: "scalebar",
+    z: 1,
+    panelId: "p1",
+    lengthValue: 50,
+    lengthUnit: "um",
+  };
+  const IMAGE = {
+    id: "img",
+    filename: "a.png",
+    filePath: "/a.png",
+    mime: "image/png" as const,
+    width: 300,
+    height: 200,
+    bitDepth: 8 as const,
+    calibration: { unit: "um", pixelsPerUnit: 2, source: "manual" } as const,
+  };
+  const PANEL = { x: 100, y: 50, w: 300, h: 200 };
+  const STYLE = {
+    ...DEFAULT_GLOBAL_STYLE.scalebar,
+    paddingPx: 10,
+    thicknessPx: 4,
+    sizePt: 12,
+  };
+
+  // The label's y is its baseline: 2 px above the bar, or a line of 12 px
+  // and 2 px more below it, so that it stays inside the panel.
+  it.each([
+    ["br", { x: 290, y: 236, w: 100, h: 4 }, { x: 340, y: 234 }],
+    ["bl", { x: 110, y: 236, w: 100, h: 4 }, { x: 160, y: 234 }],
+    ["tr", { x: 290, y: 60, w: 100, h: 4 }, { x: 340, y: 78 }],
+    ["tl", { x: 110, y: 60, w: 100, h: 4 }, { x: 160, y: 78 }],
+  ] as const)(
+    "puts the bar and its label in the %s corner",
+    (corner, rect, label) => {
+      const placed = { rect, label: { text: "50 µm", ...label } };
+      const other: Corner = corner === "br" ? "tl" : "br";
+      const own = { ...BAR, cornerOverride: corner };
+      expect(
+        placeScaleBar(own, { ...STYLE, corner: other }, PANEL, T, IMAGE),
+      ).toEqual(placed);
+      expect(placeScaleBar(BAR, { ...STYLE, corner }, PANEL, T, IMAGE)).toEqual(
+        placed,
+      );
+    },
+  );
+
+  it("has no label when labels are off", () => {
+    const style = { ...STYLE, showLabel: false };
+    expect(placeScaleBar(BAR, style, PANEL, T, IMAGE)?.label).toBeNull();
+  });
+
+  it("is nothing when there is no length to draw", () => {
+    const { calibration: _, ...uncalibrated } = IMAGE;
+    expect(placeScaleBar(BAR, STYLE, PANEL, T, uncalibrated)).toBeNull();
+    const empty = { ...BAR, lengthValue: 0 };
+    expect(placeScaleBar(empty, STYLE, PANEL, T, IMAGE)).toBeNull();
   });
 });

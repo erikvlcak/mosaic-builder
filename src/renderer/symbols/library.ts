@@ -204,6 +204,11 @@ export const SYMBOL_LIBRARY_BY_ID: ReadonlyMap<string, SymbolDef> = new Map(
   SYMBOL_LIBRARY.map((d) => [d.id, d]),
 );
 
+/** Only a closed shape has an inside to fill. */
+export function canFillSymbol(symbolId: string): boolean {
+  return SYMBOL_LIBRARY_BY_ID.get(symbolId)?.geometry === "closed";
+}
+
 export const DEFAULT_SYMBOL_ID = "arrow-filled-right";
 export const DEFAULT_FILL_MODE: FillMode = "filled";
 export const DEFAULT_STROKE_STYLE: StrokeStyle = "solid";

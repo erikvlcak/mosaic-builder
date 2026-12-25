@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, createEvent } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import {
+  cleanup,
+  render,
+  screen,
+  fireEvent,
+  createEvent,
+} from "@testing-library/react";
 import { GridCells } from "../../src/renderer/components/Grid/GridCells";
 import { initialFigureState } from "../../src/renderer/model/figure-state";
 import type { FigureState } from "../../src/renderer/model/figure-state";
@@ -68,6 +74,7 @@ function renderGrid(opts: {
   onPanelDoubleClick?: (id: string) => void;
   /** Default false matches SpaceHeldContext's un-provided default. */
   spaceHeld?: boolean;
+  onCellShiftClick?: (row: number, col: number) => void;
 }): {
   state: FigureState;
   onPanelClick: ReturnType<typeof vi.fn>;
@@ -92,7 +99,7 @@ function renderGrid(opts: {
         dragSource={null}
         onDragSourceChange={vi.fn()}
         selection={new Set<string>()}
-        onCellShiftClick={vi.fn()}
+        onCellShiftClick={opts.onCellShiftClick ?? vi.fn()}
         panelInteraction={opts.interaction}
         onPanelClick={onPanelClick}
         onPanelDoubleClick={onPanelDoubleClick}
@@ -127,6 +134,22 @@ describe("GridCells — selected vs editing modes", () => {
     // Stamped as an interactive panel so the viewport pan owner never
     // starts a pan on it.
     expect(el.getAttribute("data-interactive")).toBe("panel");
+  });
+
+  it("no panel's image can be picked up in Frame mode or with Space held", () => {
+    // The browser would take the drag, and the frame or the canvas stay put.
+    const isDraggable = (interaction: PanelInteraction, spaceHeld: boolean) => {
+      const { state } = renderGrid({ interaction, spaceHeld });
+      const p = state.panels[0]!;
+      const el = screen.getByTestId(`panel-${p.row}-${p.col}`);
+      const draggable = el.getAttribute("draggable");
+      cleanup();
+      return draggable;
+    };
+    const { id } = stateWithImage().panels[0]!;
+    expect(isDraggable({ mode: "editing", panelId: id }, false)).toBe("false");
+    expect(isDraggable({ mode: "selected", panelId: id }, true)).toBe("false");
+    expect(isDraggable({ mode: "selected", panelId: id }, false)).toBe("true");
   });
 
   it("empty panel is NOT draggable and is pannable background (no data-interactive)", () => {
@@ -499,6 +522,123 @@ describe("GridCells — track-resize handles (spec 11)", () => {
   });
 });
 
+/**
+ * 800 × 600 with 12 px gutters, all around as well: 764 px are left for the
+ * columns and 564 px for the rows. The figure is shown at its own size.
+ */
+describe("GridCells — cells, gaps and strips of an uneven grid", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const cell = (row: number, col: number, colSpan = 1) => ({
+    id: `p-${row}-${col}`,
+    row,
+    col,
+    rowSpan: 1,
+    colSpan,
+  });
+
+  function show(
+    panels: FigureState["panels"],
+    weights: { col: number[]; row: number[] },
+  ) {
+    const onTrackWeightChange = vi.fn();
+    const state: FigureState = {
+      ...initialFigureState(),
+      rows: weights.row.length,
+      cols: weights.col.length,
+      panels,
+      layout: {
+        kind: "uniform",
+        colWeights: weights.col,
+        rowWeights: weights.row,
+      },
+    };
+    render(
+      <GridCells
+        state={state}
+        figurePxW={800}
+        figurePxH={600}
+        cssW={800}
+        cssH={600}
+        onDrop={vi.fn()}
+        hoverPanelId={null}
+        onHoverPanelChange={vi.fn()}
+        dragSource={null}
+        onDragSourceChange={vi.fn()}
+        selection={new Set(["0,1"])}
+        onCellShiftClick={vi.fn()}
+        panelInteraction={null}
+        onPanelClick={vi.fn()}
+        onPanelDoubleClick={vi.fn()}
+        onHoleClick={vi.fn()}
+        onTrackWeightChange={onTrackWeightChange}
+      />,
+    );
+    return { onTrackWeightChange };
+  }
+
+  const box = (el: HTMLElement): number[] =>
+    [el.style.left, el.style.top, el.style.width, el.style.height].map(
+      parseFloat,
+    );
+  const boxes = (testId: string): number[][] =>
+    screen.queryAllByTestId(testId).map(box);
+
+  const EVEN = [0.5, 0.5];
+  const UNEVEN = [0.25, 0.75];
+
+  it("draws a gap and a Shift-click mark where the row and column weights put the cell", () => {
+    show([cell(0, 0), cell(1, 0), cell(1, 1)], { col: UNEVEN, row: UNEVEN });
+    expect(boxes("hole-0-1")).toEqual([[215, 12, 573, 141]]);
+    expect(boxes("cell-sel-0-1")).toEqual([[215, 12, 573, 141]]);
+  });
+
+  it("puts the strips on the gutters, along all rows and columns", () => {
+    show([cell(0, 0), cell(0, 1), cell(1, 0), cell(1, 1)], {
+      col: UNEVEN,
+      row: UNEVEN,
+    });
+    expect(boxes("track-handle-col-0")).toEqual([[203, 12, 12, 576]]);
+    expect(boxes("track-handle-row-0")).toEqual([[12, 153, 776, 12]]);
+  });
+
+  it("keeps a column's strip on its gutter after a merge, outside the merged panel", () => {
+    const { onTrackWeightChange } = show(
+      [cell(0, 0, 2), cell(1, 0), cell(1, 1)],
+      { col: EVEN, row: EVEN },
+    );
+    expect(boxes("track-handle-col-0")).toEqual([[394, 306, 12, 282]]);
+    expect(boxes("track-handle-row-0")).toEqual([[12, 294, 776, 12]]);
+    // jsdom has no pointer events.
+    vi.stubGlobal("PointerEvent", MouseEvent);
+    // Both columns share the 776 px from 12 on, so a quarter of them is at 206.
+    fireEvent.pointerDown(screen.getByTestId("track-handle-col-0"), {
+      clientX: 206,
+      button: 0,
+    });
+    expect(onTrackWeightChange.mock.calls).toEqual([["col", 0, 0.25]]);
+  });
+
+  it("splits a strip around a merged panel between two rows", () => {
+    show([cell(0, 0), cell(0, 1), cell(1, 0, 2), cell(2, 0), cell(2, 1)], {
+      col: EVEN,
+      row: [0.25, 0.5, 0.25],
+    });
+    // 552 px are left for three rows: 138, 276 and 138.
+    expect(boxes("track-handle-col-0")).toEqual([
+      [394, 12, 12, 138],
+      [394, 450, 12, 138],
+    ]);
+  });
+
+  it("has a strip beside a column without a panel", () => {
+    show([cell(0, 0), cell(1, 0)], { col: EVEN, row: EVEN });
+    expect(boxes("track-handle-col-0")).toEqual([[394, 12, 12, 576]]);
+  });
+});
+
 describe("GridCells — empty-panel browse zone", () => {
   it("renders a browse zone on empty panels only", () => {
     const { state } = renderGrid({ interaction: null });
@@ -540,6 +680,34 @@ describe("GridCells — empty-panel browse zone", () => {
     );
     expect(onPanelBrowseClick).not.toHaveBeenCalled();
     expect(onPanelClick).not.toHaveBeenCalled();
+  });
+
+  it("Shift-click on the browse zone marks the panel for merging", () => {
+    const onCellShiftClick = vi.fn();
+    const { state, onPanelBrowseClick, onPanelClick } = renderGrid({
+      interaction: null,
+      onCellShiftClick,
+    });
+    const empty = state.panels.find((p) => p.imageId === undefined)!;
+    const zone = screen.getByTestId(`browse-zone-${empty.row}-${empty.col}`);
+    fireEvent.click(zone, { shiftKey: true });
+    expect(onCellShiftClick.mock.calls).toEqual([[empty.row, empty.col]]);
+    expect(onPanelBrowseClick).not.toHaveBeenCalled();
+    expect(onPanelClick).not.toHaveBeenCalled();
+  });
+
+  it("does nothing on a Shift-click there when Space is held", () => {
+    const onCellShiftClick = vi.fn();
+    const { state, onPanelBrowseClick } = renderGrid({
+      interaction: null,
+      spaceHeld: true,
+      onCellShiftClick,
+    });
+    const empty = state.panels.find((p) => p.imageId === undefined)!;
+    const zone = screen.getByTestId(`browse-zone-${empty.row}-${empty.col}`);
+    fireEvent.click(zone, { shiftKey: true });
+    expect(onCellShiftClick).not.toHaveBeenCalled();
+    expect(onPanelBrowseClick).not.toHaveBeenCalled();
   });
 
   it("still calls onPanelBrowseClick on a plain click when Space is not held", () => {

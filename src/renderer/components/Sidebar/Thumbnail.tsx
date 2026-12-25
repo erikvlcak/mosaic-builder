@@ -6,6 +6,7 @@ import {
   serializeDrag,
   type DragPayload,
 } from "../../dnd/drag-payload";
+import { isMenuKey } from "../ContextMenu/menu-keys";
 
 interface Props {
   item: ImagePoolItem;
@@ -23,6 +24,8 @@ interface Props {
   onSelectForPlace?: (imageId: string) => void;
   /** Enter on a focused unplaced thumbnail places it into the first empty panel. */
   onPlaceIntoFirstEmpty?: (imageId: string) => void;
+  /** A right-click, or Shift+F10, in window coordinates. */
+  onImageContextMenu?: (imageId: string, x: number, y: number) => void;
 }
 
 const SIZE = 56;
@@ -41,6 +44,7 @@ export function Thumbnail({
   selectedForPlace = false,
   onSelectForPlace,
   onPlaceIntoFirstEmpty,
+  onImageContextMenu,
 }: Props): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -97,6 +101,10 @@ export function Thumbnail({
       draggable
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onImageContextMenu?.(item.id, e.clientX, e.clientY);
+      }}
       data-testid={`thumb-${item.id}`}
       title={`${item.filename} — ${formatSize(item)}${placed ? " (placed)" : ""}`}
       className={`thumb ${placed ? "thumb--placed" : "thumb--draggable"}${
@@ -115,6 +123,16 @@ export function Thumbnail({
               } else if (e.key === " ") {
                 e.preventDefault();
                 onSelectForPlace?.(item.id);
+              } else if (isMenuKey(e)) {
+                e.preventDefault();
+                // Or the menu of the canvas selection opens instead.
+                e.stopPropagation();
+                const box = e.currentTarget.getBoundingClientRect();
+                onImageContextMenu?.(
+                  item.id,
+                  box.left + box.width / 2,
+                  box.top + box.height / 2,
+                );
               }
             },
           }

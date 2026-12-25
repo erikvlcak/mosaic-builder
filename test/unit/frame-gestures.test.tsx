@@ -8,6 +8,11 @@ import {
 import type { FigureAction } from "../../src/renderer/model/figure-actions";
 import type { PanelTransform } from "../../src/renderer/model/panels";
 
+// Read once on import: only a Mac takes Ctrl+click for a right-click.
+vi.hoisted(() =>
+  Object.defineProperty(navigator, "userAgent", { value: "Macintosh" }),
+);
+
 beforeAll(() => {
   if (typeof window !== "undefined" && !("PointerEvent" in window)) {
     class PointerEventPolyfill extends MouseEvent {
@@ -130,6 +135,21 @@ describe("useFrameGestures — keys", () => {
     expect(onExit).toHaveBeenCalledOnce();
   });
 
+  it("leaves the keys of an open menu alone", () => {
+    const { dispatch, onExit } = setup();
+    const menu = document.createElement("div");
+    menu.setAttribute("data-context-menu", "");
+    const item = menu.appendChild(document.createElement("button"));
+    document.body.appendChild(menu);
+    for (const k of ["ArrowDown", "Enter", "Escape", "+"]) {
+      const init = { key: k, cancelable: true, bubbles: true };
+      expect(item.dispatchEvent(new KeyboardEvent("keydown", init))).toBe(true);
+    }
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(onExit).not.toHaveBeenCalled();
+    menu.remove();
+  });
+
   it("respects typing targets (arrows in an input are left alone)", () => {
     const { dispatch } = setup();
     const input = document.createElement("input");
@@ -222,6 +242,18 @@ describe("useFrameGestures — drag", () => {
     expect(onExit).toHaveBeenCalledOnce();
     expect(dispatch).not.toHaveBeenCalled();
     expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it("Ctrl+click on a Mac, beside the panel or dragged, changes nothing", () => {
+    const { scrollEl, dispatch, onExit } = setup();
+    const press = { button: 0, ctrlKey: true, clientX: 400, clientY: 300 };
+    scrollEl.dispatchEvent(new PointerEvent("pointerdown", press));
+    pointer(scrollEl, "pointerup", 400, 300);
+    scrollEl.dispatchEvent(new PointerEvent("pointerdown", press));
+    pointer(scrollEl, "pointermove", 450, 300);
+    pointer(scrollEl, "pointerup", 450, 300);
+    expect(onExit).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it("Space+drag falls through to the viewport pan owner", () => {
