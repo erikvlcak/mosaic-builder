@@ -22,7 +22,7 @@ function setup() {
         ...image("calibrated"),
         calibration: { unit: "um", pixelsPerUnit: 1, source: "manual" },
       },
-      image("in-tray"),
+      image("unplaced"),
     ],
     panels: [
       { id: "p1", row: 0, col: 0, ...cell, imageId: "raw" },
@@ -45,6 +45,7 @@ function setup() {
     hit: hitFigure(state),
     symbolStyle: initialDefaultSymbolStyle(),
     wrapperRef: { current: null },
+    focusedPanelId: "p1",
     setPanelInteraction: (next) => {
       interaction = typeof next === "function" ? next(interaction) : next;
     },
@@ -80,13 +81,13 @@ describe("menuCommands", () => {
     );
   });
 
-  it("shows an image in the figure, and keeps the framed one framed", () => {
+  it("shows a file in the figure, and ends Frame mode", () => {
     const { commands, calls, interaction } = setup();
-    commands.onShowInFigure("in-tray");
+    commands.onShowInFigure("/figs/unplaced.png");
     expect(calls.clearCells).not.toHaveBeenCalled();
-    commands.onShowInFigure("raw");
-    expect(interaction()).toEqual({ mode: "editing", panelId: "p1" });
-    commands.onShowInFigure("calibrated");
+    commands.onShowInFigure("/figs/raw.png");
+    expect(interaction()).toEqual({ mode: "selected", panelId: "p1" });
+    commands.onShowInFigure("/figs/calibrated.png");
     expect(interaction()).toEqual({ mode: "selected", panelId: "p2" });
     expect(calls.selectAnnotations).toHaveBeenLastCalledWith(new Set());
   });

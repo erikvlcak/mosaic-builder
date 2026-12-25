@@ -5,7 +5,6 @@ import {
 } from "../../src/renderer/model/figure-state";
 import {
   addToPool,
-  placeIntoPanel,
   setOuterGutter,
   resetToState,
 } from "../../src/renderer/model/figure-actions";
@@ -16,6 +15,7 @@ import {
 import { validateMosaicFile } from "../../src/renderer/model/schema";
 import { combinedReducer } from "../../src/renderer/state/use-history-reducer";
 import type { Combined } from "../../src/renderer/state/use-history-reducer";
+import { placeIntoPanel } from "../helpers/figures";
 
 describe("M7 round-trip — reducer × history × serialize × validate", () => {
   it("save → undo → save preserves the active state and validates", () => {
@@ -25,6 +25,7 @@ describe("M7 round-trip — reducer × history × serialize × validate", () => 
       state: initial,
       history: { past: [], future: [] },
       lastCommitted: initial,
+      openFolders: [],
     };
 
     combined = combinedReducer(combined, {

@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { truncate, writeFile } from "node:fs/promises";
+import { mkdir, truncate, writeFile } from "node:fs/promises";
 import sharp, { type Sharp } from "sharp";
 import type { ImageHeader } from "../../src/preload/api";
 import {
   pickAndProbeImages,
+  readPaths,
   type PickAndProbeInput,
 } from "../../src/main/open-images";
 import { probeImage } from "../../src/main/images/read-image";
@@ -141,6 +142,46 @@ describe("pickAndProbeImages", () => {
     const r = await pick(["a.png", "c.png"], probe);
     expect(r).toMatchObject({
       files: [{ filePath: at("a.png") }, { filePath: at("c.png") }],
+    });
+  });
+});
+
+describe("readPaths", () => {
+  it("sorts paths into folders, images and a sentence for each other one, in order", async () => {
+    await mkdir(at("figure 1"));
+    await mkdir(at("stack.tif files.tif"));
+    await image("one.png", flat(30, 20).png());
+    await image("two.jpg", flat(8, 9).jpeg());
+    await writeFile(at("notes.docx"), "");
+    await writeFile(at("damaged.png"), "no pixels");
+    await sparse("huge.tif", 5_200_000_000);
+
+    const r = await readPaths(
+      [
+        "notes.docx",
+        "two.jpg",
+        "stack.tif files.tif",
+        "damaged.png",
+        "one.png",
+        "huge.tif",
+        "lost.png",
+        "figure 1",
+      ].map(at),
+      probeImage,
+    );
+
+    expect(r).toMatchObject({
+      folders: [at("stack.tif files.tif"), at("figure 1")],
+      files: [
+        { filePath: at("two.jpg"), mime: "image/jpeg", width: 8, height: 9 },
+        { filePath: at("one.png"), mime: "image/png", width: 30, height: 20 },
+      ],
+      refused: [
+        "notes.docx is not a PNG, JPEG or TIFF image.",
+        "damaged.png could not be opened: the file is damaged or its format is not supported.",
+        "huge.tif is 5.2 GB. Mosaic Builder can open files up to 4 GB.",
+        "lost.png could not be opened: the file is missing.",
+      ],
     });
   });
 });

@@ -99,7 +99,7 @@ describe("computeExportScale", () => {
     },
   );
 
-  it("ignores an image that is only in the tray", () => {
+  it("ignores an image that is on no panel", () => {
     const small = img(100, 100);
     const pool = poolOf(small, img(4000, 3000));
     expect(computeExportScale([placed(small)], pool, grid(1, 1), CANVAS)).toBe(

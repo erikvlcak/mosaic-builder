@@ -8,6 +8,7 @@ import {
   type UseTabsDeps,
 } from "../../src/renderer/tabs/useTabs";
 import type { DiscardChoice, LoadProjectResult } from "../../src/preload/api";
+import { NO_FOLDERS, type FolderSet } from "../../src/renderer/model/folders";
 
 function loaded(filePath: string): LoadedProject {
   return {
@@ -16,11 +17,16 @@ function loaded(filePath: string): LoadedProject {
     file: {} as LoadedProject["file"],
     images: [],
     missing: [],
+    folders: [],
   };
 }
 
 function setup(
-  opts: { choices?: DiscardChoice[]; load?: LoadProjectResult } = {},
+  opts: {
+    choices?: DiscardChoice[];
+    load?: LoadProjectResult;
+    lastOpenFolders?: () => FolderSet;
+  } = {},
 ) {
   const choices = [...(opts.choices ?? [])];
   const api = {
@@ -39,6 +45,7 @@ function setup(
   const deps: UseTabsDeps = {
     api,
     pushToast: vi.fn(),
+    lastOpenFolders: opts.lastOpenFolders ?? (() => NO_FOLDERS),
     newId: () => `t${++n}`,
   };
   const hook = renderHook(() => useTabs(deps));
@@ -46,6 +53,7 @@ function setup(
     handleMenuEvent: vi.fn(),
     save: vi.fn(() => Promise.resolve(save)),
     applyLoaded: vi.fn(),
+    openFolder: vi.fn(),
   });
   return { api, hook, handle };
 }
@@ -233,6 +241,39 @@ describe("useTabs", () => {
     );
     expect(api.confirmDiscard).toHaveBeenCalledTimes(1);
     expect(api.requestClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts a new figure with the folders open last, and a project with none of them (file tree, B8, B-keep8)", async () => {
+    const last = { open: ["/last"], expanded: [] };
+    const own = { open: ["/pics"], expanded: ["/pics", "/pics/sub"] };
+    let lastOpen: FolderSet = last;
+    const { hook } = setup({
+      lastOpenFolders: () => lastOpen,
+      load: loaded("/figs/a.mosaic"),
+    });
+    const initial = () => hook.result.current.entries.at(-1)!.initialFolders;
+    expect(initial()).toEqual(last);
+
+    lastOpen = own;
+    act(() => hook.result.current.newTab());
+    expect(initial()).toEqual(own);
+
+    act(() =>
+      hook.result.current.reportMeta("t2", {
+        path: "/figs/b.mosaic",
+        dirty: false,
+        untouched: false,
+      }),
+    );
+    await act(() => hook.result.current.open());
+    expect(initial()).toEqual(NO_FOLDERS);
+
+    // The blank tab that takes the last one's place.
+    lastOpen = last;
+    await act(() => hook.result.current.closeOthers("t1"));
+    await act(() => hook.result.current.closeTab("t1"));
+    expect(hook.result.current.infos.map((t) => t.id)).toEqual(["t4"]);
+    expect(initial()).toEqual(last);
   });
 
   it("menu events go to the active tab's handle (B15)", () => {

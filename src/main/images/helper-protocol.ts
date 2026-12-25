@@ -1,4 +1,8 @@
-import type { ImageHeader, WorkingCopyDto } from "../../preload/api";
+import type {
+  ImageHeader,
+  PreviewDto,
+  WorkingCopyDto,
+} from "../../preload/api";
 import type { ImageMime } from "../mime";
 import type { ImageRefusedError } from "./refused";
 
@@ -6,15 +10,18 @@ import type { ImageRefusedError } from "./refused";
 export interface HelperResults {
   probe: ImageHeader;
   copy: WorkingCopyDto;
+  preview: PreviewDto;
 }
 
-export interface HelperRequest {
+export type HelperQuestion = { filePath: string; mime: ImageMime } & (
+  | { kind: "probe" | "copy" }
+  | { kind: "preview"; maxPx: number }
+);
+
+export type HelperRequest = HelperQuestion & {
   /** Comes back in the answer, so that one for an older request is noticed. */
   id: number;
-  kind: keyof HelperResults;
-  filePath: string;
-  mime: ImageMime;
-}
+};
 
 /** Plain data, because an error loses its class and fields in `postMessage`. */
 export type HelperResponse =

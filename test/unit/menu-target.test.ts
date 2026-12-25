@@ -86,7 +86,7 @@ const STATE: FigureState = {
     colWeights: [0.25, 0.75],
     rowWeights: [0.25, 0.75],
   },
-  pool: [IMAGE, { ...IMAGE, id: "in-tray" }],
+  pool: [IMAGE, { ...IMAGE, id: "waiting", filePath: "/old/w.png" }],
   panels: [
     panel("image", 0, 0, { imageId: "img", transform: DEFAULT_TRANSFORM }),
     panel("empty", 0, 1),
@@ -218,7 +218,9 @@ describe("selectionFor", () => {
     gap: [{ kind: "gap", row: 1, col: 1 }, {}],
     gutter: [{ kind: "gutter" }, {}],
     pane: [{ kind: "pane" }, {}],
-    "tray-image": [{ kind: "tray-image", imageId: "in-tray" }, {}],
+    file: [{ kind: "file", path: "/pics/a.png" }, {}],
+    folder: [{ kind: "folder", path: "/pics", isOpenFolder: true }, {}],
+    "other-image": [{ kind: "other-image", path: "/old/w.png" }, {}],
   };
 
   it.each(Object.entries(CASES))("%s", (_kind, [target, expected]) => {
@@ -293,9 +295,15 @@ describe("targetExists", () => {
         { kind: "letter", panelId: "gone" },
       ],
     },
-    "tray-image": {
-      there: [{ kind: "tray-image", imageId: "in-tray" }],
-      gone: [{ kind: "tray-image", imageId: "gone" }],
+    "other-image": {
+      there: [{ kind: "other-image", path: "/old/w.png" }],
+      gone: [{ kind: "other-image", path: "/old/gone.png" }],
+    },
+    // The figure doesn't know them.
+    file: { there: [{ kind: "file", path: "/pics/a.png" }], gone: [] },
+    folder: {
+      there: [{ kind: "folder", path: "/pics", isOpenFolder: true }],
+      gone: [],
     },
     gutter: { there: [{ kind: "gutter" }], gone: [] },
     pane: { there: [{ kind: "pane" }], gone: [] },
@@ -354,7 +362,9 @@ describe("targetRect", () => {
     gap: [{ kind: "gap", row: 1, col: 1 }, null],
     gutter: [{ kind: "gutter" }, null],
     pane: [{ kind: "pane" }, null],
-    "tray-image": [{ kind: "tray-image", imageId: "in-tray" }, null],
+    file: [{ kind: "file", path: "/pics/a.png" }, null],
+    folder: [{ kind: "folder", path: "/pics", isOpenFolder: true }, null],
+    "other-image": [{ kind: "other-image", path: "/old/w.png" }, null],
   };
 
   it.each(Object.entries(CASES))("%s", (_kind, [target, expected]) => {

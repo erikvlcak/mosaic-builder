@@ -72,6 +72,17 @@ describe("resolveOpenTarget", () => {
     });
   });
 
+  it.each([
+    ["C:\\Figs\\x.mosaic", "c:/figs/X.mosaic"],
+    ["/\u00e9.mosaic", "/e\u0301.mosaic"],
+  ])("switches to the tab with %j for %j, the same file", (open, path) => {
+    const tabs = [tab("a", { path: open }), tab("b")];
+    expect(resolveOpenTarget(tabs, "b", path)).toEqual({
+      kind: "switch",
+      tabId: "a",
+    });
+  });
+
   it("loads into an untouched active tab, else opens a new one (B12)", () => {
     expect(
       resolveOpenTarget([tab("a", { untouched: true })], "a", "/y.mosaic"),

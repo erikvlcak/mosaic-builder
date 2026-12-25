@@ -1,6 +1,11 @@
 import { writeFile, readFile, stat, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { validateMosaicFile, type MosaicFile } from "../renderer/model/schema";
+import {
+  validateMosaicFile,
+  type MosaicFile,
+  type MosaicFolder,
+} from "../renderer/model/schema";
+import { isInside, pathKey, samePath } from "../renderer/model/paths";
 import { withRelPathsFor } from "../renderer/model/serialize";
 import type {
   MissingImageDto,
@@ -8,8 +13,9 @@ import type {
   SaveProjectInput,
   SaveProjectResult,
 } from "../preload/api";
+import { isFolder } from "./folders/list-folder";
 import type { ProbeImage } from "./images/helper-host";
-import { messageOf } from "./message-of";
+import { messageOf } from "../renderer/model/message-of";
 import { mimeFromExt } from "./mime";
 
 export type LoadProjectResult =
@@ -19,6 +25,7 @@ export type LoadProjectResult =
       file: MosaicFile;
       images: ResolvedImageDto[];
       missing: MissingImageDto[];
+      folders: MosaicFolder[];
     };
 
 const ALLOWED_EXT = [".mosaic"];
@@ -113,7 +120,61 @@ export async function loadProjectFromPath(
     if ("filePath" in image) images.push(image);
     else missing.push(image);
   }
-  return { ok: true, file, images, missing };
+  const saved = file.schemaVersion === 5 ? (file.folders ?? []) : [];
+  const folders = await Promise.all(
+    saved.map((f) => findFolder(f, baseDir, file.state.pool, images)),
+  );
+  return { ok: true, file, images, missing, folders };
+}
+
+/**
+ * With `path` where the folder is now. As for an image, the one that moved
+ * along with the project counts; without one, `path` stays as saved, whether
+ * or not something is there.
+ */
+async function findFolder(
+  { path: saved, relPath, expanded }: MosaicFolder,
+  baseDir: string,
+  pool: MosaicFile["state"]["pool"],
+  images: readonly ResolvedImageDto[],
+): Promise<MosaicFolder> {
+  const asSaved = { path: saved, expanded };
+  if (relPath === undefined) return asSaved;
+  const place = path.resolve(baseDir, relPath);
+  if (!(await isFolder(place))) return asSaved;
+  // "." and ".." always lead to some folder. For a project that was moved out
+  // of its image folder it is a strange one, and the right one is still there.
+  // A duplicate of the folder has another name too, but brought its images.
+  const hasItsName = samePath(path.basename(place), path.basename(saved));
+  if (
+    !hasItsName &&
+    !movedAlong(saved, place, pool, images) &&
+    (await isFolder(saved))
+  ) {
+    return asSaved;
+  }
+  return { path: place, expanded };
+}
+
+/** Whether an image of the folder `saved` was found at the same spot in `place`. */
+function movedAlong(
+  saved: string,
+  place: string,
+  pool: MosaicFile["state"]["pool"],
+  images: readonly ResolvedImageDto[],
+): boolean {
+  return pool.some(({ id, filePath }) => {
+    if (typeof filePath !== "string" || !isInside(saved, filePath)) {
+      return false;
+    }
+    const found = images.find((image) => image.imageId === id);
+    // Cut from the keys: `path.relative` takes two spellings of one folder for
+    // two folders.
+    const below = pathKey(filePath).slice(pathKey(saved).length);
+    return (
+      found !== undefined && pathKey(found.filePath) === pathKey(place) + below
+    );
+  });
 }
 
 /** Never rejects: one bad image must not cost the project. */

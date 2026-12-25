@@ -1,9 +1,11 @@
 import {
   READER_STOPPED,
+  type HelperQuestion,
   type HelperRequest,
   type HelperResponse,
+  type HelperResults,
 } from "./helper-protocol";
-import { makeWorkingCopy, probeImage } from "./read-image";
+import { makePreview, makeWorkingCopy, probeImage } from "./read-image";
 import { ImageRefusedError } from "./refused";
 
 /**
@@ -14,18 +16,29 @@ import { ImageRefusedError } from "./refused";
 export async function handleHelperRequest(
   req: HelperRequest,
 ): Promise<HelperResponse> {
-  const { id, kind, filePath, mime } = req;
+  const { id } = req;
   try {
-    const result =
-      kind === "probe"
-        ? await probeImage(filePath, mime)
-        : await makeWorkingCopy(filePath, mime);
-    return { id, ok: true, result };
+    return { id, ok: true, result: await answer(req) };
   } catch (err) {
     if (err instanceof ImageRefusedError) {
       return { id, ok: false, code: err.code, reason: err.reason };
     }
     console.error("The image reader failed:", err);
     return { id, ok: false, code: "refused", reason: READER_STOPPED };
+  }
+}
+
+/** No `default`: the compiler then refuses a kind that has no answer here. */
+function answer(
+  question: HelperQuestion,
+): Promise<HelperResults[keyof HelperResults]> {
+  const { filePath, mime } = question;
+  switch (question.kind) {
+    case "probe":
+      return probeImage(filePath, mime);
+    case "copy":
+      return makeWorkingCopy(filePath, mime);
+    case "preview":
+      return makePreview(filePath, mime, question.maxPx);
   }
 }

@@ -30,7 +30,7 @@ function image(id: string, side = 100): ImagePoolItem {
   };
 }
 
-/** Image `a` is placed, `tray` is not. */
+/** Image `a` is placed, `waiting` is not. */
 const FIGURE: Figure = {
   canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
   grid: { rows: 1, cols: 1, gutterPx: 0, gutterColor: "#FFFFFF" },
@@ -94,7 +94,7 @@ afterEach(() => {
 type Params = Parameters<typeof useFigureExport>[0];
 
 function setUp(change: Partial<Params> = {}, side = 100) {
-  const poolList = [image("a", side), image("tray", 50_000)];
+  const poolList = [image("a", side), image("waiting", 50_000)];
   const { result, unmount } = renderHook(() =>
     useFigureExport({
       figure: FIGURE,

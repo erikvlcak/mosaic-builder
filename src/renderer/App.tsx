@@ -4,8 +4,11 @@ import { TabMenu, type OpenTabMenu } from "./components/ContextMenu/TabMenu";
 import { TabStrip } from "./components/Tabs/TabStrip";
 import { ThemeToggle } from "./components/Toolbar/ThemeToggle";
 import { ToastTray } from "./components/Toasts/ToastTray";
+import { useFolderMemory } from "./folders/useFolderMemory";
 import { useMenuEvents } from "./hooks/useMenuEvents";
+import { usePanelWidth } from "./hooks/usePanelWidth";
 import { useToasts } from "./hooks/useToasts";
+import { createPreviewStore } from "./image/preview-store";
 import { GLYPHS, IS_MAC } from "./platform/shortcuts";
 import { resolveTabShortcut, tabTitle } from "./tabs/tab-model";
 import { useTabs } from "./tabs/useTabs";
@@ -23,7 +26,17 @@ export function App(): JSX.Element {
     setChoice: setThemeChoice,
   } = useTheme();
   const toasts = useToasts(5000);
-  const tabs = useTabs({ api: window.api, pushToast: toasts.push });
+  const panel = usePanelWidth();
+  const folderMemory = useFolderMemory(window.api);
+  const tabs = useTabs({
+    api: window.api,
+    pushToast: toasts.push,
+    lastOpenFolders: folderMemory.lastOpen,
+  });
+  // One for the window: the tabs often have the same folders open.
+  const [previews] = useState(() =>
+    createPreviewStore((...request) => window.api.loadPreview(...request)),
+  );
   // The active document portals its Save/Undo/name and Export into these.
   const [barLeft, setBarLeft] = useState<HTMLElement | null>(null);
   const [barRight, setBarRight] = useState<HTMLElement | null>(null);
@@ -47,6 +60,7 @@ export function App(): JSX.Element {
     onCloseTab: () => void latest.current.closeTab(latest.current.activeId),
     onNextTab: () => tabs.cycle(1),
     onPrevTab: () => tabs.cycle(-1),
+    onClearRecentFolders: folderMemory.clearRecent,
     onDocumentEvent: (ev) => tabs.activeHandle()?.handleMenuEvent(ev),
   });
 
@@ -58,6 +72,14 @@ export function App(): JSX.Element {
 
   useEffect(() => window.api.onSelectTab(tabs.select), [tabs.select]);
 
+  useEffect(
+    () =>
+      window.api.onOpenRecentFolder((folder) =>
+        latest.current.activeHandle()?.openFolder(folder),
+      ),
+    [],
+  );
+
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent): void {
       const dir = resolveTabShortcut(e, IS_MAC);
@@ -68,6 +90,13 @@ export function App(): JSX.Element {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  // The user may have changed a file's permissions meanwhile, which leaves its
+  // stamp as it was.
+  useEffect(() => {
+    window.addEventListener("focus", previews.retryFailed);
+    return () => window.removeEventListener("focus", previews.retryFailed);
+  }, [previews]);
 
   useEffect(() => {
     document.title = tabs.activeTitle;
@@ -134,8 +163,13 @@ export function App(): JSX.Element {
           untitledN={entry.untitledN}
           isActive={entry.id === tabs.activeId}
           initialLoad={entry.initialLoad}
+          initialFolders={entry.initialFolders}
+          folderMemory={folderMemory}
           theme={effectiveTheme}
           pushToast={toasts.push}
+          previews={previews}
+          panelWidth={panel.width}
+          onPanelWidthChange={panel.setWidth}
           barLeft={barLeft}
           barRight={barRight}
           onRegister={tabs.register}

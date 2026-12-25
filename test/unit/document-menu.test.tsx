@@ -12,14 +12,19 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 import { App } from "../../src/renderer/App";
 import { useDocumentMenu } from "../../src/renderer/hooks/useDocumentMenu";
 import type { MenuTarget } from "../../src/renderer/interaction/intents";
-import { serializeDrag } from "../../src/renderer/dnd/drag-payload";
 import {
   initialFigureState,
   type FigureState,
 } from "../../src/renderer/model/figure-state";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import type { MosaicApi } from "../../src/preload/api";
-import { openInApp, projectOf, stubApi, stubBrowser } from "../helpers/app";
+import {
+  fileRow,
+  openInApp,
+  projectOf,
+  stubApi,
+  stubBrowser,
+} from "../helpers/app";
 import { hitFigure, image, label } from "../helpers/figures";
 import { item } from "../helpers/menus";
 
@@ -38,7 +43,8 @@ const [A, B, C] = BLANK.panels as [
 /**
  * Two rows and columns with 12 px gutters and margins, shown at its own size
  * at (0, 0): columns 12–394 and 406–788, rows 12–294 and 306–588. An image
- * with two labels, two empty panels, and a gap. "img2" waits in the tray.
+ * with two labels, two empty panels, and a gap. "img2" waits under
+ * "Other images".
  */
 const STATE: FigureState = {
   ...BLANK,
@@ -90,8 +96,8 @@ const shiftF10 = (el: Element = document.body) =>
   fireEvent.keyDown(el, { key: "F10", shiftKey: true });
 
 const menu = () => screen.queryByRole("menu", { name: "Canvas" });
-const thumb = () => screen.getByTestId("thumb-img2");
-const isArmed = () => thumb().getAttribute("aria-pressed") === "true";
+const file = () => fileRow("img2.png");
+const isFileSelected = () => file().getAttribute("aria-pressed") === "true";
 const tool = (id: string) => screen.getByTestId(`anno-tool-${id}`);
 const marked = () =>
   screen
@@ -138,28 +144,19 @@ describe("a right-click on the canvas", () => {
     expect(selected()).toEqual([]);
   });
 
-  it("disarms a tray image and doesn't place it", () => {
-    fireEvent.click(thumb());
-    expect(isArmed()).toBe(true);
+  it("unselects a file and doesn't place it", () => {
+    fireEvent.click(file());
+    expect(isFileSelected()).toBe(true);
     menuClick(backdrop(), EMPTY);
-    expect(isArmed()).toBe(false);
+    expect(isFileSelected()).toBe(false);
     expect(selected()).toEqual(["0-1"]);
-    expect(screen.queryByTestId("thumb-badge-img2")).toBeNull();
+    expect(file().textContent).toBe("img2.png");
   });
 
-  it("browses on the next click after an armed tray image is removed", () => {
-    fireEvent.click(thumb());
-    expect(isArmed()).toBe(true);
-    fireEvent.click(screen.getByTestId("thumb-remove-img2"));
-    fireEvent.click(screen.getByTestId("browse-zone-0-1"));
-    expect(openImages).toHaveBeenCalledTimes(1);
-  });
-
-  it("browses on the next click after an armed tray image is dropped", () => {
-    fireEvent.click(thumb());
-    const from = serializeDrag({ kind: "tray", imageId: "img2" });
-    fireEvent.drop(panel("1-0"), { dataTransfer: { getData: () => from } });
-    expect(screen.queryByTestId("browse-zone-1-0")).toBeNull();
+  it("browses on the next click after a selected image is removed", () => {
+    fireEvent.click(file());
+    expect(isFileSelected()).toBe(true);
+    fireEvent.click(screen.getByLabelText("Remove img2.png from project"));
     fireEvent.click(screen.getByTestId("browse-zone-0-1"));
     expect(openImages).toHaveBeenCalledTimes(1);
   });
@@ -380,11 +377,12 @@ describe("Shift+F10", () => {
   });
 
   it("is ignored by a background tab", () => {
-    fireEvent.click(thumb());
+    const row = file();
+    fireEvent.click(row);
     fireEvent.click(screen.getByLabelText("New tab"));
     shiftF10();
     expect(menu()).not.toBeNull();
-    expect(isArmed()).toBe(true);
+    expect(row.getAttribute("aria-pressed")).toBe("true");
   });
 });
 
@@ -564,7 +562,11 @@ describe("useDocumentMenu", () => {
       { annotations: [label("t1", 100, 100)] },
     ],
     ["letter", { kind: "letter", panelId: C.id }, { panels: [A, B] }],
-    ["tray image", { kind: "tray-image", imageId: "img2" }, { pool: [] }],
+    [
+      "other image",
+      { kind: "other-image", path: "/figs/img2.png" },
+      { pool: [] },
+    ],
   ])("the menu closes when its %s is gone", (_, target, change) => {
     const { result, rerender } = open(STATE, {});
     act(() => result.current.openAt(target, 10, 20));

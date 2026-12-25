@@ -6,7 +6,7 @@
 import type { ExportDepth } from "../renderer/model/export-size";
 import type { PanelCrop, Rotation } from "../renderer/model/panels";
 import type { Calibration } from "../renderer/model/pool";
-import type { MosaicFile } from "../renderer/model/schema";
+import type { MosaicFile, MosaicFolder } from "../renderer/model/schema";
 
 export const API_CHANNELS = {
   ping: "mosaic:ping",
@@ -15,7 +15,15 @@ export const API_CHANNELS = {
   finishExport: "mosaic:finish-export",
   cancelExport: "mosaic:cancel-export",
   openImages: "mosaic:open-images",
+  pickFolder: "mosaic:pick-folder",
+  listFolder: "mosaic:list-folder",
+  missingFolders: "mosaic:missing-folders",
+  watchFolders: "mosaic:watch-folders",
+  readPaths: "mosaic:read-paths",
+  showInFolder: "mosaic:show-in-folder",
+  syncRecentFolders: "mosaic:sync-recent-folders",
   loadWorkingCopy: "mosaic:load-working-copy",
+  loadPreview: "mosaic:load-preview",
   projectSave: "mosaic:project-save",
   projectLoad: "mosaic:project-load",
   confirmDiscard: "mosaic:confirm-discard",
@@ -28,6 +36,8 @@ export type ApiChannel = (typeof API_CHANNELS)[keyof typeof API_CHANNELS];
 export const MENU_EVENTS = {
   new: "menu:new",
   open: "menu:open",
+  openFolder: "menu:open-folder",
+  clearRecentFolders: "menu:clear-recent-folders",
   save: "menu:save",
   saveAs: "menu:save-as",
   exportPng: "menu:export-png",
@@ -51,8 +61,17 @@ export const MENU_EVENTS = {
 
 export type MenuEvent = (typeof MENU_EVENTS)[keyof typeof MENU_EVENTS];
 
+/** Main→renderer, with a `MenuEvent`. */
+export const MENU_EVENT_CHANNEL = "menu:event";
+
 /** Window ▸ <tab name>: carries the tab id, so it isn't a `MenuEvent`. */
 export const SELECT_TAB_CHANNEL = "menu:select-tab";
+
+/** File ▸ Open Recent Folder ▸ <folder>: carries the folder's path. */
+export const OPEN_RECENT_FOLDER_CHANNEL = "menu:open-recent-folder";
+
+/** Main→renderer, with the path of a watched folder. */
+export const FOLDER_CHANGED_CHANNEL = "folders:changed";
 
 /** Main→renderer, with an `ExportProgress`. */
 export const EXPORT_PROGRESS_CHANNEL = "export:progress";
@@ -117,15 +136,29 @@ export interface WorkingCopyDto {
   stamp: FileStamp;
 }
 
+/** Why there is no picture of a file. */
+export interface ReadFailure {
+  ok: false;
+  /** `missing`: the file is gone. `unreadable`: everything else. */
+  reason: "missing" | "unreadable";
+  /** The refusal's phrase, for a log or a tooltip. */
+  message: string;
+}
+
 export type WorkingCopyResult =
   | { ok: true; copy: WorkingCopyDto }
-  | {
-      ok: false;
-      /** `missing`: the file is gone. `unreadable`: everything else. */
-      reason: "missing" | "unreadable";
-      /** The refusal's phrase, for a log or a tooltip. */
-      message: string;
-    };
+  | ReadFailure;
+
+/** A small picture of a file, for the file tree (file tree, design D6). */
+export interface PreviewDto {
+  /** The original's size, after a JPEG's or PNG's rotation tag. */
+  width: number;
+  height: number;
+  webp: Uint8Array;
+}
+
+/** Refuses the same files as a working copy, with the same reasons. */
+export type PreviewResult = { ok: true; preview: PreviewDto } | ReadFailure;
 
 /** A picked file. Its pixels come later, through `loadWorkingCopy`. */
 export type OpenedImageDto = ImageHeader & {
@@ -142,6 +175,36 @@ export type OpenImagesResult =
       /** One finished sentence per file that can't be used, to show as is. */
       refused: string[];
     };
+
+/** What the file tree shows of a folder (file tree, design D2). */
+export type FolderEntry =
+  | { kind: "folder"; name: string; path: string }
+  | {
+      kind: "image";
+      name: string;
+      path: string;
+      mime: OpenImagesMime;
+      stamp: FileStamp;
+    };
+
+export type FolderListing =
+  /** Subfolders first, then images, each in natural name order. */
+  | { ok: true; entries: FolderEntry[] }
+  | { ok: false; reason: "missing" | "unreadable" };
+
+/** Each list in the order the paths came in. */
+export interface ReadPathsResult {
+  folders: string[];
+  files: OpenedImageDto[];
+  /** One finished sentence per file that can't be used, to show as is. */
+  refused: string[];
+}
+
+export interface RecentFolder {
+  path: string;
+  /** The folder's name, and its parent's where two are called the same. */
+  label: string;
+}
 
 export type ExportFormat = "png" | "jpeg" | "tiff" | "pdf";
 
@@ -301,6 +364,8 @@ export type LoadProjectResult =
       file: MosaicFile;
       images: ResolvedImageDto[];
       missing: MissingImageDto[];
+      /** With `path` where each one is now, or as saved when it is gone. */
+      folders: MosaicFolder[];
     };
 
 export interface MosaicApi {
@@ -318,11 +383,46 @@ export interface MosaicApi {
   cancelExport(exportId: string): void;
   onExportProgress(handler: (progress: ExportProgress) => void): () => void;
   openImages(): Promise<OpenImagesResult>;
+  /** Null when the user cancels. */
+  pickFolder(): Promise<string | null>;
+  /** What lies directly in the folder. Never rejects. */
+  listFolder(folder: string): Promise<FolderListing>;
+  /** Those that aren't there any more. It reads none of them. Never rejects. */
+  missingFolders(folders: string[]): Promise<string[]>;
+  /**
+   * Replaces the whole set of watched folders; subfolders aren't included. A
+   * missing folder is tried again each time.
+   */
+  watchFolders(folders: string[]): void;
+  /** Subscribe to changes in the watched folders, once per burst. */
+  onFolderChanged(handler: (folder: string) => void): () => void;
+  /** For files and folders dropped from the system. Never rejects. */
+  readPaths(paths: string[]): Promise<ReadPathsResult>;
+  /** Empty for a file that isn't on the disk. */
+  pathOfFile(file: File): string;
+  /** Shows a file or folder in Finder or File Explorer. */
+  showInFolder(path: string): void;
+  /**
+   * Puts the stored list, newest first, into the File menu. Gives those that
+   * still exist, with their labels.
+   */
+  syncRecentFolders(folders: string[]): Promise<RecentFolder[]>;
+  /** Subscribe to File ▸ Open Recent Folder ▸ <folder>. */
+  onOpenRecentFolder(handler: (folder: string) => void): () => void;
   /** Reads one image from disk; calls are answered in order. Never rejects. */
   loadWorkingCopy(
     filePath: string,
     mime: OpenImagesMime,
   ): Promise<WorkingCopyResult>;
+  /**
+   * Reads one image from disk, to fit in `maxPx` × `maxPx`. No request can be
+   * taken back, and they are answered in order. Never rejects.
+   */
+  loadPreview(
+    filePath: string,
+    mime: OpenImagesMime,
+    maxPx: number,
+  ): Promise<PreviewResult>;
   saveProject(input: SaveProjectInput): Promise<SaveProjectResult>;
   loadProject(): Promise<LoadProjectResult>;
   onMenuEvent(handler: (event: MenuEvent) => void): () => void;

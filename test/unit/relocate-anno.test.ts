@@ -18,10 +18,9 @@ import {
   flipPanelH,
   flipPanelV,
   mergeCells,
-  placeIntoPanel,
   relinkPoolImage,
   removeFromPool,
-  replaceIntoPanel,
+  placeImages,
   resetPanelCrop,
   resetPanelTransform,
   resetToState,
@@ -57,7 +56,7 @@ import {
   drawFigure,
   type DrawCtx,
 } from "../../src/renderer/render/draw-figure";
-import { CANVAS, hitFigure } from "../helpers/figures";
+import { CANVAS, hitFigure, placeIntoPanel } from "../helpers/figures";
 
 const IMG_A: ImagePoolItem = {
   id: "a",
@@ -192,7 +191,7 @@ describe("figureReducer image-bound annotation behavior", () => {
     expect([after.x, after.y]).toEqual([597, 447]);
   });
 
-  it("REPLACE_INTO_PANEL: a symbol on the panel does NOT stay there if a third image takes that panel — it follows its bound image (now unplaced) and is therefore dropped", () => {
+  it("PLACE_IMAGES: a symbol on the panel does NOT stay there if a third image takes that panel — it follows its bound image (now unplaced) and is therefore dropped", () => {
     let s = setupTwoImagesPlaced();
     // Add a third image not yet placed.
     const IMG_C: ImagePoolItem = {
@@ -226,13 +225,13 @@ describe("figureReducer image-bound annotation behavior", () => {
     };
     s = figureReducer(s, addAnnotation(symbol));
     // Replace image "a" with image "c" on pidA. Image "a" gets ousted.
-    s = figureReducer(s, replaceIntoPanel("c", pidA));
+    s = figureReducer(s, placeImages([IMG_C], pidA));
     // The symbol followed image "a" — but image "a" is now unplaced, so
     // the relocator dropped the symbol.
     expect(s.annotations.find((a) => a.id === "ar1")).toBeUndefined();
   });
 
-  it("REPLACE_INTO_PANEL: symbol follows its image to its new home when ousted image is moved (not unplaced)", () => {
+  it("PLACE_IMAGES: symbol follows its image to its new home when ousted image is moved (not unplaced)", () => {
     // Setup: image "a" on pidA, image "b" on pidB. Symbol bound to "a".
     let s = setupTwoImagesPlaced();
     const pidA = panelIdAt(s, 0, 0);
@@ -370,7 +369,7 @@ describe("figureReducer image-bound annotation behavior", () => {
     s = figureReducer(s, addAnnotation(text));
     s = figureReducer(s, addAnnotation(text2));
 
-    s = figureReducer(s, removeFromPool("a"));
+    s = figureReducer(s, removeFromPool(["a"]));
 
     expect(s.annotations.find((a) => a.id === "t1")).toBeUndefined();
     expect(s.annotations.find((a) => a.id === "t2")).toBeDefined();
@@ -554,7 +553,7 @@ function drawnAt(state: FigureState, u: number, v: number): Point {
 }
 
 function run(state: FigureState, ...actions: FigureAction[]): FigureState {
-  return actions.reduce(figureReducer, state);
+  return actions.reduce((s, a) => figureReducer(s, a), state);
 }
 
 const SPOTS: Point[] = [

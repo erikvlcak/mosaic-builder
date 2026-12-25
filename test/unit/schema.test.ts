@@ -387,6 +387,39 @@ describe("validateMosaicFile", () => {
   });
 });
 
+describe("validateMosaicFile folders", () => {
+  const withFolders = (folders: unknown) =>
+    validateMosaicFile({ ...MIN_VALID, folders });
+
+  it("accepts open folders with and without a relPath", () => {
+    const folders = [
+      { path: "/figs", relPath: "..", expanded: [".", "Day 1"] },
+      { path: "D:\\scans", expanded: [] },
+    ];
+    expect(withFolders(folders)).toMatchObject({
+      ok: true,
+      value: { folders },
+    });
+  });
+
+  it.each([
+    ["folders: expected array", {}],
+    ["folders[0]: expected object", ["/figs"]],
+    ["folders[0].path: expected string", [{ expanded: [] }]],
+    [
+      "folders[0].relPath: expected string",
+      [{ path: "/figs", relPath: 1, expanded: [] }],
+    ],
+    ["folders[0].expanded: expected array", [{ path: "/figs" }]],
+    [
+      "folders[0].expanded[1]: expected string",
+      [{ path: "/figs", expanded: [".", 2] }],
+    ],
+  ])("refuses malformed folders with %s", (error, folders) => {
+    expect(withFolders(folders)).toEqual({ ok: false, error });
+  });
+});
+
 describe("validateMosaicFile schema versions", () => {
   it("accepts a valid v1 file with arrow annotations", () => {
     const v1 = makeMinimalFile(1, [

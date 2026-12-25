@@ -18,6 +18,7 @@ vi.mock("electron", () => ({
     send: (...args: unknown[]) => send(...args),
     invoke: (...args: unknown[]) => invoke(...args),
   },
+  webUtils: { getPathForFile: (file: File) => `/dropped/${file.name}` },
 }));
 
 beforeEach(async () => {
@@ -68,5 +69,20 @@ describe("preload bridge", () => {
       "mosaic:confirm-discard",
       "cells.mosaic",
     );
+  });
+
+  it("forwards a changed folder and File ▸ Open Recent Folder as the path", () => {
+    const onChanged = vi.fn();
+    const onOpenRecent = vi.fn();
+    exposed!.onFolderChanged(onChanged);
+    exposed!.onOpenRecentFolder(onOpenRecent);
+    listeners.get("folders:changed")!({}, "/lab/a");
+    listeners.get("menu:open-recent-folder")!({}, "/lab/b");
+    expect(onChanged.mock.calls).toEqual([["/lab/a"]]);
+    expect(onOpenRecent.mock.calls).toEqual([["/lab/b"]]);
+  });
+
+  it("gives the path of a dropped file", () => {
+    expect(exposed!.pathOfFile(new File([], "a.png"))).toBe("/dropped/a.png");
   });
 });

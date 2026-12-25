@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   toMosaicFile,
   withRelPathsFor,
+  foldersFrom,
   fromMosaicFile,
 } from "../../src/renderer/model/serialize";
 import { initialFigureState } from "../../src/renderer/model/figure-state";
@@ -10,6 +11,7 @@ import {
   relinkPoolImage,
 } from "../../src/renderer/model/figure-actions";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
+import type { FolderSet } from "../../src/renderer/model/folders";
 import type {
   MosaicFile,
   MosaicFileV1,
@@ -171,6 +173,115 @@ describe("toMosaicFile", () => {
       "\\\\nas\\lab\\proj\\figure.mosaic",
     );
     expect(f.state.pool[0]!.relPath).toBeUndefined();
+  });
+});
+
+describe("open folders", () => {
+  const save = (folders: FolderSet) =>
+    toMosaicFile({
+      state: initialFigureState(),
+      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
+      appVersion: "0.1.0",
+      folders,
+    });
+
+  /** One open folder, saved with the project at `mosaicPath`. */
+  const relPathOf = (folder: string, mosaicPath: string) => {
+    const file = save({ open: [folder], expanded: [] });
+    const old = file.folders!.map((f) => ({ ...f, relPath: "./old" }));
+    const saved = withRelPathsFor({ ...file, folders: old }, mosaicPath);
+    return (saved as typeof file).folders![0]!.relPath;
+  };
+
+  it("come back in their order, with what was expanded in each (B9)", () => {
+    const set: FolderSet = {
+      // The second is collapsed, and remembers a subfolder.
+      open: ["/figs/Day 1", "/figs/2026", "/scans"],
+      expanded: ["/figs/Day 1", "/figs/2026/may/raw", "/scans"],
+    };
+    const { folders } = save(set);
+    expect(folders).toEqual([
+      { path: "/figs/Day 1", expanded: ["."] },
+      { path: "/figs/2026", expanded: ["may/raw"] },
+      { path: "/scans", expanded: ["."] },
+    ]);
+    expect(foldersFrom(folders!)).toEqual(set);
+  });
+
+  it("come back with Windows paths, also a whole drive", () => {
+    const set: FolderSet = {
+      open: ["C:\\Figs", "D:\\"],
+      expanded: ["C:\\Figs\\may\\raw", "D:\\", "D:\\scans"],
+    };
+    const { folders } = save(set);
+    expect(folders).toEqual([
+      { path: "C:\\Figs", expanded: ["may/raw"] },
+      { path: "D:\\", expanded: [".", "scans"] },
+    ]);
+    expect(foldersFrom(folders!)).toEqual(set);
+  });
+
+  it("keep a subfolder that spells the folder's accent another way", () => {
+    const { folders } = save({
+      open: ["/figs/Zl\u00e1"],
+      expanded: ["/figs/Zla\u0301", "/figs/Zla\u0301/raw"],
+    });
+    expect(folders![0]!.expanded).toEqual([".", "raw"]);
+  });
+
+  it("keep a backslash that is part of a name", () => {
+    const set: FolderSet = {
+      open: ["/figs"],
+      expanded: ["/figs/day\\1", "/figs/day\\1/raw"],
+    };
+    const { folders } = save(set);
+    expect(folders![0]!.expanded).toEqual(["day\\1", "day\\1/raw"]);
+    expect(foldersFrom(folders!)).toEqual(set);
+  });
+
+  it("leave no field in a project without any", () => {
+    expect(save({ open: [], expanded: [] })).not.toHaveProperty("folders");
+  });
+
+  it.each([
+    ["beside the project", "/figs/images", "/figs/a.mosaic", "./images"],
+    ["the project's own", "/figs", "/figs/a.mosaic", "."],
+    ["a parent of it", "/figs", "/figs/may/raw/a.mosaic", "../.."],
+    ["spelled another way", "/Zl\u00e1", "/Zla\u0301/a.mosaic", "."],
+    ["a Windows drive", "D:\\", "d:\\figs\\a.mosaic", ".."],
+    ["in another case", "C:\\Figs\\raw", "c:\\figs\\a.mosaic", "./raw"],
+    [
+      "in another case on a share",
+      "\\\\lab\\data\\Figs\\raw",
+      "\\\\LAB\\data\\figs\\a.mosaic",
+      "./raw",
+    ],
+    ["on another drive", "D:\\raw", "C:\\figs\\a.mosaic", undefined],
+  ])(
+    "get their place for the path written: %s",
+    (_what, folder, mosaicPath, relPath) => {
+      expect(relPathOf(folder, mosaicPath)).toBe(relPath);
+    },
+  );
+
+  it("stay apart when two of them are now in one place", () => {
+    const set = foldersFrom([
+      { path: "/figs/may", expanded: ["raw"] },
+      { path: "/scans", expanded: [] },
+      { path: "/figs", expanded: [] },
+      { path: "/scans/", expanded: ["."] },
+    ]);
+    expect(set.open).toEqual(["/figs", "/scans"]);
+    // "/figs" was collapsed and stays so.
+    expect(set.expanded).toEqual(["/figs/may/raw", "/scans/"]);
+  });
+
+  it("expand nothing outside the folder", () => {
+    const { expanded } = foldersFrom([
+      { path: "/figs", expanded: ["..", "may/../../etc", "..may"] },
+      { path: "C:\\figs", expanded: ["may\\..\\..\\etc"] },
+    ]);
+    expect(expanded).toEqual(["/figs/..may"]);
   });
 });
 

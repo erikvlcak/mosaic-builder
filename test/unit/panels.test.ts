@@ -5,6 +5,7 @@ import {
   assertPanelsCoverGrid,
   assertPanelsValid,
   cellsWithoutPanel,
+  panelsToFill,
   type Panel,
 } from "../../src/renderer/model/panels";
 
@@ -128,5 +129,28 @@ describe("cellsWithoutPanel", () => {
       { row: 0, col: 0 },
       { row: 0, col: 1 },
     ]);
+  });
+});
+
+describe("panelsToFill", () => {
+  const full = (p: Panel): Panel => ({ ...p, imageId: `on-${p.id}` });
+  // 3 × 2, and not in the order of the grid.
+  const ps: Panel[] = [
+    def("f", 2, 1),
+    def("e", 2, 0),
+    { ...def("d", 1, 1), hidden: true },
+    def("c", 1, 0),
+    full(def("b", 0, 1)),
+    def("a", 0, 0),
+  ];
+
+  it("starts with the panel itself, then takes the empty ones after it", () => {
+    expect(panelsToFill(ps, "b")).toEqual(["b", "c", "e", "f"]);
+    expect(panelsToFill(ps, "d")).toEqual(["d", "e", "f"]);
+    expect(panelsToFill(ps, "f")).toEqual(["f"]);
+  });
+
+  it("is empty for a panel that isn't there", () => {
+    expect(panelsToFill(ps, "ghost")).toEqual([]);
   });
 });

@@ -14,6 +14,7 @@ import { useMenu } from "./ContextMenu";
 interface ItemProps {
   label: string;
   shortcut?: string;
+  title?: string;
   disabled?: boolean;
   danger?: boolean;
   onSelect: () => void;
@@ -22,6 +23,7 @@ interface ItemProps {
 export function MenuItem({
   label,
   shortcut,
+  title,
   disabled = false,
   danger = false,
   onSelect,
@@ -32,6 +34,7 @@ export function MenuItem({
       type="button"
       role="menuitem"
       className={danger ? "menu-item is-danger" : "menu-item"}
+      title={title}
       aria-disabled={disabled}
       onClick={() => {
         if (disabled) return;

@@ -59,7 +59,9 @@ interface Props {
   commit: FieldCommit;
   onCalibrate: () => void;
   onCrop: () => void;
-  /** Opens the image-import dialog from the first-run getting-started card. */
+  /** Asks for a folder, from the first-run getting-started card. */
+  onOpenFolder?: () => void;
+  /** Opens the image-import dialog from the same card. */
   onAddImages?: () => void;
   /** Opens STYLE ▸ Letters from the Letter form's link. */
   onEditGlobalLetterStyle?: () => void;
@@ -91,6 +93,7 @@ export function PropertiesPanel({
   commit,
   onCalibrate,
   onCrop,
+  onOpenFolder,
   onAddImages,
   onEditGlobalLetterStyle,
 }: Props): JSX.Element {
@@ -106,7 +109,12 @@ export function PropertiesPanel({
       // short getting-started card with an obvious next action.
       return {
         title: "Get started",
-        body: <GettingStarted onAddImages={onAddImages} />,
+        body: (
+          <GettingStarted
+            onOpenFolder={onOpenFolder}
+            onAddImages={onAddImages}
+          />
+        ),
       };
     }
     // The overview needs the selection-set props; tests that don't pass
@@ -338,16 +346,18 @@ export function PropertiesPanel({
 
 /**
  * First-run card shown in the properties panel while the figure is empty.
- * Three one-line steps plus an "Add images…" button that mirrors the tray CTA,
- * so a first-time user has an obvious next action without hunting the sidebar.
+ * Three one-line steps plus the left panel's two buttons, so a first-time user
+ * has an obvious next action without hunting the sidebar.
  */
 function GettingStarted({
+  onOpenFolder,
   onAddImages,
 }: {
+  onOpenFolder: (() => void) | undefined;
   onAddImages: (() => void) | undefined;
 }): JSX.Element {
   const steps = [
-    "Add images to the tray.",
+    "Open the folder with your images.",
     "Drag or click them into panels.",
     "Export your figure.",
   ];
@@ -372,10 +382,20 @@ function GettingStarted({
           <li key={s}>{s}</li>
         ))}
       </ol>
-      {onAddImages !== undefined && (
+      {onOpenFolder !== undefined && (
         <button
           type="button"
           className="btn btn-primary"
+          onClick={onOpenFolder}
+          style={{ width: "100%", padding: "7px 10px" }}
+        >
+          Open folder…
+        </button>
+      )}
+      {onAddImages !== undefined && (
+        <button
+          type="button"
+          className="btn"
           onClick={onAddImages}
           style={{ width: "100%", padding: "7px 10px" }}
         >

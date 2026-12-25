@@ -4,7 +4,11 @@ import { deflateSync } from "node:zlib";
 import sharp, { type Sharp } from "sharp";
 import type { ImageMime } from "../../src/main/mime";
 import type { WorkingCopyDto } from "../../src/preload/api";
-import { makeWorkingCopy, probeImage } from "../../src/main/images/read-image";
+import {
+  makePreview,
+  makeWorkingCopy,
+  probeImage,
+} from "../../src/main/images/read-image";
 import { ImageRefusedError } from "../../src/main/images/refused";
 import { tiffBytes, type TiffBytesOptions } from "../helpers/tiff-bytes";
 import { tempDir } from "../helpers/temp-dir";
@@ -76,6 +80,16 @@ function colour(copy: WorkingCopyDto, x: number, y: number): string {
   if (r > 245 && b < 10) return "red";
   if (b > 245 && r < 10) return "blue";
   return `${r},${g},${b},${a}`;
+}
+
+const preview = (file: string, mime: ImageMime) => makePreview(file, mime, 112);
+
+/** A preview's own pixels, to read them as a working copy's. */
+async function decoded(webp: Uint8Array): Promise<WorkingCopyDto> {
+  const { format, width, height } = await sharp(webp).metadata();
+  expect(format).toBe("webp");
+  const rgba = (await sharp(webp).ensureAlpha().raw().toBuffer()) as Buffer;
+  return { width, height, rgba, stamp: { bytes: webp.length, mtimeMs: 0 } };
 }
 
 async function refusal(promise: Promise<unknown>) {
@@ -217,6 +231,56 @@ describe("rotation tags", () => {
   });
 });
 
+describe("previews", () => {
+  it.each<[string, ImageMime, () => Sharp, number[], number[]]>([
+    // 112 / 300 of 200 is 74.7.
+    ["wide.png", PNG, () => redBlue(300, 200).png(), [300, 200], [112, 75]],
+    ["small.png", PNG, () => redBlue(40, 30).png(), [40, 30], [40, 30]],
+    [
+      "turned.jpg",
+      JPEG,
+      () => redBlue(600, 300).withMetadata({ orientation: 8 }).jpeg(),
+      [300, 600],
+      [56, 112],
+    ],
+  ])(
+    "fits %s in the size asked for and tells the original's",
+    async (name, mime, image, original, size) => {
+      const file = await saved(name, image());
+      const made = await makePreview(file, mime, 112);
+      expect([made.width, made.height]).toEqual(original);
+      const { width, height } = await decoded(made.webp);
+      expect([width, height]).toEqual(size);
+    },
+  );
+
+  it("shows 16-bit images and transparency as the working copy does", async () => {
+    const gray = await saved("g16.tif", gray16(20, 20, 30_000).tiff(LOSSLESS));
+    const clear = await saved(
+      "clear.png",
+      sharp({
+        create: {
+          width: 20,
+          height: 20,
+          channels: 4,
+          background: { r: 255, g: 0, b: 0, alpha: 0.5 },
+        },
+      }).png(),
+    );
+    for (const [file, mime] of [
+      [gray, TIFF],
+      [clear, PNG],
+    ] as const) {
+      const copy = pixel(await makeWorkingCopy(file, mime), 10, 10);
+      const { webp } = await preview(file, mime);
+      const shown = pixel(await decoded(webp), 10, 10);
+      // WebP moves a colour by a few steps.
+      const off = copy.map((value, i) => Math.abs(value - shown[i]!));
+      expect(Math.max(...off)).toBeLessThanOrEqual(3);
+    }
+  });
+});
+
 describe("refusals", () => {
   it.each<[string, ImageMime]>([
     ["gone.png", PNG],
@@ -227,6 +291,7 @@ describe("refusals", () => {
     const missing = { code: "missing", reason: "the file is missing" };
     expect(await refusal(probeImage(file, mime))).toEqual(missing);
     expect(await refusal(makeWorkingCopy(file, mime))).toEqual(missing);
+    expect(await refusal(preview(file, mime))).toEqual(missing);
   });
 
   it.each<[string, Partial<TiffBytesOptions>]>([
@@ -252,6 +317,7 @@ describe("refusals", () => {
     const expected = { code: "refused", reason };
     expect(await refusal(probeImage(file, TIFF))).toEqual(expected);
     expect(await refusal(makeWorkingCopy(file, TIFF))).toEqual(expected);
+    expect(await refusal(preview(file, TIFF))).toEqual(expected);
   });
 
   it.each<[string, ImageMime]>([
@@ -262,6 +328,7 @@ describe("refusals", () => {
     const damaged = { code: "refused", reason: DAMAGED };
     expect(await refusal(probeImage(file, mime))).toEqual(damaged);
     expect(await refusal(makeWorkingCopy(file, mime))).toEqual(damaged);
+    expect(await refusal(preview(file, mime))).toEqual(damaged);
   });
 
   /** A good image: zeros after its end only make the file longer. */
@@ -274,6 +341,7 @@ describe("refusals", () => {
   it.each([
     ["header", probeImage],
     ["copy", makeWorkingCopy],
+    ["preview", preview],
   ])("refuses the %s of a file over 4 GB", async (_, read) => {
     const file = await ofLength(4_000_000_001);
     await expect(read(file, PNG)).rejects.toMatchObject({
@@ -287,7 +355,7 @@ describe("refusals", () => {
     expect(await probeImage(file, PNG)).toMatchObject({ width: 4, height: 3 });
   });
 
-  it("refuses only the copy of a TIFF cut off in its pixels", async () => {
+  it("refuses the copy and the preview, not the header, of a TIFF cut off in its pixels", async () => {
     const pixels = new Uint8Array(30_000).fill(100);
     const file = await saved(
       "truncated.tif",
@@ -297,10 +365,9 @@ describe("refusals", () => {
       width: 300,
       height: 300,
     });
-    expect(await refusal(makeWorkingCopy(file, TIFF))).toEqual({
-      code: "refused",
-      reason: DAMAGED,
-    });
+    const damaged = { code: "refused", reason: DAMAGED };
+    expect(await refusal(makeWorkingCopy(file, TIFF))).toEqual(damaged);
+    expect(await refusal(preview(file, TIFF))).toEqual(damaged);
   });
 });
 

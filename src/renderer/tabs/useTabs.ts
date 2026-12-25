@@ -5,6 +5,7 @@ import type {
   MosaicApi,
 } from "../../preload/api";
 import type { Toast } from "../hooks/useToasts";
+import { NO_FOLDERS, type FolderSet } from "../model/folders";
 import {
   activeAfterClose,
   neighbourTabId,
@@ -22,6 +23,8 @@ export interface TabEntry {
   untitledN: number;
   /** A project to load once the document mounts (Open into a new tab). */
   initialLoad: LoadedProject | null;
+  /** The file tree of a new figure; a loaded project brings its own. */
+  initialFolders: FolderSet;
 }
 
 /** What a document reports up whenever it changes. */
@@ -38,6 +41,7 @@ export interface DocumentHandle {
   /** Resolves false when the save was cancelled or failed. */
   save: () => Promise<boolean>;
   applyLoaded: (r: LoadedProject) => void;
+  openFolder: (folder: string) => void;
 }
 
 export interface UseTabsDeps {
@@ -46,6 +50,11 @@ export interface UseTabsDeps {
     "confirmDiscard" | "loadProject" | "syncTabs" | "requestClose"
   >;
   pushToast: (t: Omit<Toast, "id">) => void;
+  /**
+   * What a new figure starts with (file tree, D11): the folders of the active
+   * tab, or of the last one that had some.
+   */
+  lastOpenFolders: () => FolderSet;
   newId?: () => string;
 }
 
@@ -102,12 +111,18 @@ function toInfos(
 export function useTabs({
   api,
   pushToast,
+  lastOpenFolders,
   newId: newIdArg,
 }: UseTabsDeps): Tabs {
   // Read once: a fresh default arrow each render would churn every callback.
   const newId = useRef(newIdArg ?? (() => crypto.randomUUID())).current;
   const [state, setState] = useState<TabsState>(() => {
-    const first: TabEntry = { id: newId(), untitledN: 1, initialLoad: null };
+    const first: TabEntry = {
+      id: newId(),
+      untitledN: 1,
+      initialLoad: null,
+      initialFolders: lastOpenFolders(),
+    };
     return { entries: [first], activeId: first.id };
   });
   const [metas, setMetas] = useState<ReadonlyMap<string, DocumentMeta>>(
@@ -167,14 +182,17 @@ export function useTabs({
   const handleOf = useCallback((id: string) => handles.current.get(id), []);
 
   const addTab = useCallback(
-    (initialLoad: LoadedProject | null): void => {
+    (initialLoad: LoadedProject | null, initialFolders: FolderSet): void => {
       const id = newId();
       // Numbered against `s`, not the render's list: two New commands in one
       // batch must not both become "Untitled 2".
       setState((s) => {
         const untitledN = nextUntitledN(toInfos(s.entries, live.current.metas));
         return {
-          entries: [...s.entries, { id, untitledN, initialLoad }],
+          entries: [
+            ...s.entries,
+            { id, untitledN, initialLoad, initialFolders },
+          ],
           activeId: id,
         };
       });
@@ -182,7 +200,10 @@ export function useTabs({
     [newId],
   );
 
-  const newTab = useCallback(() => addTab(null), [addTab]);
+  const newTab = useCallback(
+    () => addTab(null, lastOpenFolders()),
+    [addTab, lastOpenFolders],
+  );
 
   const select = useCallback((id: string): void => {
     setState((s) =>
@@ -223,6 +244,7 @@ export function useTabs({
       } finally {
         prompting.current = false;
       }
+      const initialFolders = lastOpenFolders();
       setState((s) => {
         const ids = s.entries.map((e) => e.id);
         const nextActive = activeAfterClose(ids, id, s.activeId);
@@ -232,6 +254,7 @@ export function useTabs({
             id: newId(),
             untitledN: 1,
             initialLoad: null,
+            initialFolders,
           };
           return { entries: [fresh], activeId: fresh.id };
         }
@@ -248,7 +271,7 @@ export function useTabs({
       });
       return true;
     },
-    [resolveUnsaved, newId],
+    [resolveUnsaved, newId, lastOpenFolders],
   );
 
   const closeOthers = useCallback(
@@ -286,7 +309,7 @@ export function useTabs({
       handles.current.get(activeId)?.applyLoaded(r);
       return;
     }
-    addTab(r);
+    addTab(r, NO_FOLDERS);
   }, [api, pushToast, select, addTab]);
 
   const closeWindow = useCallback(async (): Promise<void> => {

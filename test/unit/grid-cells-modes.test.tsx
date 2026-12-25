@@ -162,7 +162,7 @@ describe("GridCells — selected vs editing modes", () => {
     expect(el.style.cursor).toBe("grab");
   });
 
-  it("dragstart on an occupied panel writes the tray payload and reports the drag source", () => {
+  it("dragstart on an occupied panel writes its panel and reports the drag source", () => {
     const state = stateWithImage();
     const p = state.panels[0]!;
     const onDragSourceChange = vi.fn();
@@ -190,15 +190,13 @@ describe("GridCells — selected vs editing modes", () => {
     fireEvent.dragStart(screen.getByTestId(`panel-${p.row}-${p.col}`), {
       dataTransfer: { setData, effectAllowed: "uninitialized" },
     });
-    // Same payload a tray thumbnail writes — dispatchDrop resolves a
-    // placed image to SWAP_PANELS (move or swap) with no pipeline changes.
+    // The panel, not the image: dispatchDrop makes a move or a swap of it.
     expect(setData).toHaveBeenCalledWith(
       "application/x-mosaic-drag",
-      JSON.stringify({ kind: "tray", imageId: "img1" }),
+      JSON.stringify({ panelId: p.id }),
     );
     expect(onDragSourceChange).toHaveBeenCalledWith({
-      kind: "tray",
-      imageId: "img1",
+      panelId: p.id,
     });
   });
 
@@ -856,7 +854,7 @@ describe("GridCells — empty-panel browse zone", () => {
       />,
     );
     const zone = screen.getByTestId(`browse-zone-${empty.row}-${empty.col}`);
-    const payload = serializeDrag({ kind: "tray", imageId: "img1" });
+    const payload = serializeDrag({ panelId: "from" });
     const dataTransfer = {
       types: [DRAG_MIME],
       getData: (mime: string) => (mime === DRAG_MIME ? payload : ""),
@@ -878,7 +876,7 @@ describe("GridCells — empty-panel browse zone", () => {
     fireEvent(zone, dropEvent);
 
     expect(onDrop).toHaveBeenCalledWith({
-      from: { kind: "tray", imageId: "img1" },
+      from: { panelId: "from" },
       targetPanelId: empty.id,
     });
   });

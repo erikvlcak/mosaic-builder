@@ -6,7 +6,11 @@ import {
   redoHistory,
   type History,
 } from "./history";
-import { figureReducer, type FigureAction } from "../model/figure-actions";
+import {
+  figureReducer,
+  withoutUnplaced,
+  type FigureAction,
+} from "../model/figure-actions";
 import type { Annotation } from "../model/annotations";
 import { type FigureState } from "../model/figure-state";
 import { sameValue } from "../model/same-value";
@@ -44,6 +48,12 @@ interface HistoryControls {
    * they may be about to be written anew.
    */
   commitPause: (this: void) => void;
+  /**
+   * The folders of the document's file tree. From then on, their files are in
+   * the project only while a panel shows them (file tree, design D13). Never an
+   * undo step (D12), and Undo brings back none that this takes out.
+   */
+  setOpenFolders: (this: void, open: readonly string[]) => void;
   canUndo: boolean;
   canRedo: boolean;
 }
@@ -56,13 +66,16 @@ interface Combined {
    * Used by `commit()` to decide whether the current state has diverged.
    */
   lastCommitted: FigureState;
+  /** Here, so that a dispatch right after `setOpenFolders` goes by them. */
+  openFolders: readonly string[];
 }
 
 type CombinedAction =
   | { kind: "dispatch"; action: FigureAction }
   | { kind: "undo" }
   | { kind: "redo" }
-  | { kind: "commit"; isPause?: boolean };
+  | { kind: "commit"; isPause?: boolean }
+  | { kind: "openFolders"; open: readonly string[] };
 
 /**
  * `state` without the labels that lost their words since `before`: nobody
@@ -94,17 +107,22 @@ function sealed(c: Combined): Combined {
   }
   const state = withoutEmptied(c.lastCommitted, c.state);
   const history = pushHistory(c.history, c.lastCommitted, state);
-  return { state, history, lastCommitted: state };
+  return { ...c, state, history, lastCommitted: state };
 }
 
 function combinedReducer(c: Combined, ca: CombinedAction): Combined {
   switch (ca.kind) {
     case "dispatch": {
-      const next = figureReducer(c.state, ca.action);
+      const next = figureReducer(c.state, ca.action, c.openFolders);
       if (next === c.state) return c;
       // RESET_TO_STATE (project load) clears history wholesale.
       if (ca.action.type === "RESET_TO_STATE") {
-        return { state: next, history: emptyHistory(), lastCommitted: next };
+        return {
+          ...c,
+          state: next,
+          history: emptyHistory(),
+          lastCommitted: next,
+        };
       }
       if (TRANSIENT_ACTIONS.has(ca.action.type)) {
         // Apply but don't push.
@@ -122,7 +140,12 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
       const base = sealed(c);
       const u = undoHistory(base.history, base.state);
       if (u === null) return base;
-      return { state: u.next, history: u.history, lastCommitted: u.next };
+      return {
+        ...base,
+        state: u.next,
+        history: u.history,
+        lastCommitted: u.next,
+      };
     }
     case "redo": {
       // Symmetric with undo: flush any uncommitted transient changes first so
@@ -133,7 +156,33 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
       const base = sealed(c);
       const r = redoHistory(base.history, base.state);
       if (r === null) return base;
-      return { state: r.next, history: r.history, lastCommitted: r.next };
+      return {
+        ...base,
+        state: r.next,
+        history: r.history,
+        lastCommitted: r.next,
+      };
+    }
+    case "openFolders": {
+      const keep = (s: FigureState): FigureState => withoutUnplaced(s, ca.open);
+      const past = c.history.past.map(keep);
+      const lastCommitted = keep(c.lastCommitted);
+      const future = c.history.future.map(keep);
+      return {
+        // One object while nothing is uncommitted: `sealed` compares the two.
+        state: c.state === c.lastCommitted ? lastCommitted : keep(c.state),
+        // A step that only added such images now does nothing, and goes too.
+        history: {
+          past: past.filter(
+            (s, i) => !sameValue(s, past[i + 1] ?? lastCommitted),
+          ),
+          future: future.filter(
+            (s, i) => !sameValue(s, future[i - 1] ?? lastCommitted),
+          ),
+        },
+        lastCommitted,
+        openFolders: ca.open,
+      };
     }
   }
 }
@@ -143,11 +192,13 @@ export { combinedReducer };
 
 export function useHistoryReducer(
   initial: FigureState,
+  openFolders: readonly string[] = [],
 ): [FigureState, (a: FigureAction) => void, HistoryControls] {
   const [combined, setCombined] = useState<Combined>({
     state: initial,
     history: emptyHistory(),
     lastCommitted: initial,
+    openFolders,
   });
   // Not `useReducer`, which may reduce only in the next render: `commit` has to
   // give the very object that will be shown, because "unsaved changes" compares
@@ -178,6 +229,12 @@ export function useHistoryReducer(
   const commitPause = useCallback((): void => {
     dispatchCombined({ kind: "commit", isPause: true });
   }, [dispatchCombined]);
+  const setOpenFolders = useCallback(
+    (open: readonly string[]): void => {
+      dispatchCombined({ kind: "openFolders", open });
+    },
+    [dispatchCombined],
+  );
 
   // Avoid stale-closure consumers reading canUndo/canRedo via refs.
   const ctrlRef = useRef<HistoryControls | null>(null);
@@ -186,6 +243,7 @@ export function useHistoryReducer(
     redo,
     commit,
     commitPause,
+    setOpenFolders,
     canUndo:
       combined.history.past.length > 0 ||
       combined.state !== combined.lastCommitted,

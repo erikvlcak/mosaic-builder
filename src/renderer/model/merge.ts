@@ -1,5 +1,5 @@
 import type { Panel } from "./panels";
-import { findPanelAt, newPanelId } from "./panels";
+import { byPlace, findPanelAt, newPanelId } from "./panels";
 
 export interface CellCoord {
   row: number;
@@ -65,9 +65,8 @@ export function canMergeSelection(
 /**
  * Replace every panel inside `rect` with one merged panel. The new panel's
  * imageId is the imageId of the panel currently at `rect.row,rect.col`
- * (top-left); other cells' images are dropped (the reducer's caller must
- * track this and release them back to the unplaced tray section by NOT
- * removing them from the pool).
+ * (top-left); other cells' images are dropped. Which of them stay in the pool
+ * is for `figureReducer` to decide.
  *
  * Pure: returns a new array; does not mutate input.
  */
@@ -93,7 +92,7 @@ export function mergePanels(panels: readonly Panel[], rect: Rect): Panel[] {
 
   const out = panels.filter((p) => !inside(p));
   out.push(merged);
-  out.sort((a, b) => a.row - b.row || a.col - b.col);
+  out.sort(byPlace);
   return out;
 }
 
@@ -130,6 +129,6 @@ export function unmergePanel(
       out.push(p);
     }
   }
-  out.sort((a, b) => a.row - b.row || a.col - b.col);
+  out.sort(byPlace);
   return out;
 }

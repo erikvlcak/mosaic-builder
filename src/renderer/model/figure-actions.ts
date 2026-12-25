@@ -7,10 +7,12 @@ import type {
   Rotation,
 } from "./panels";
 import {
+  byPlace,
   DEFAULT_TRANSFORM,
   findPanelAt,
   isValidCrop,
   newPanelId,
+  panelsToFill,
 } from "./panels";
 import type {
   FigureState,
@@ -25,9 +27,11 @@ import {
   type CellCoord,
 } from "./merge";
 import type { Annotation, AnnotationKind } from "./annotations";
+import { isTreeFile, pathKey } from "./paths";
 import type { Corner as AnnoCorner, GlobalAnnoStyle } from "./global-style";
 import { followImages, followPanels } from "./relocate-anno";
 import { sameValue } from "./same-value";
+import { usedFiles, waitingImages } from "./used-files";
 import {
   hasEqualTracks,
   setTrackWeight,
@@ -56,12 +60,15 @@ export interface RelinkPatch {
 
 export type FigureAction =
   | { type: "ADD_TO_POOL"; item: ImagePoolItem }
-  | { type: "IMPORT_IMAGES"; items: ImagePoolItem[]; startPanelId?: string }
-  | { type: "PLACE_INTO_PANEL"; imageId: string; panelId: string }
+  | { type: "IMPORT_IMAGES"; items: ImagePoolItem[] }
+  | {
+      type: "PLACE_IMAGES";
+      items: readonly ImagePoolItem[];
+      startPanelId: string;
+    }
   | { type: "SWAP_PANELS"; aPanelId: string; bPanelId: string }
-  | { type: "REPLACE_INTO_PANEL"; imageId: string; panelId: string }
-  | { type: "UNPLACE_PANEL"; panelId: string }
-  | { type: "REMOVE_FROM_POOL"; imageId: string }
+  | { type: "UNPLACE_PANELS"; panelIds: readonly string[] }
+  | { type: "REMOVE_FROM_POOL"; imageIds: readonly string[] }
   | { type: "RELINK_POOL_IMAGE"; imageId: string; patch: RelinkPatch }
   | { type: "RESIZE_GRID"; rows: number; cols: number }
   | { type: "SET_GUTTER_PX"; gutterPx: number }
@@ -130,38 +137,36 @@ export const addToPool = (item: ImagePoolItem): FigureAction => ({
   type: "ADD_TO_POOL",
   item,
 });
-export const importImages = (
-  items: ImagePoolItem[],
-  startPanelId?: string,
-): FigureAction => ({
+export const importImages = (items: ImagePoolItem[]): FigureAction => ({
   type: "IMPORT_IMAGES",
   items,
-  ...(startPanelId !== undefined ? { startPanelId } : {}),
 });
-export const placeIntoPanel = (
-  imageId: string,
-  panelId: string,
-): FigureAction => ({ type: "PLACE_INTO_PANEL", imageId, panelId });
+/**
+ * One step for images new to the pool or unplaced in it: the first replaces
+ * what the start panel shows, the others go where `panelsToFill` says.
+ */
+export const placeImages = (
+  items: readonly ImagePoolItem[],
+  startPanelId: string,
+): FigureAction => ({ type: "PLACE_IMAGES", items, startPanelId });
 export const swapPanels = (
   aPanelId: string,
   bPanelId: string,
 ): FigureAction => ({ type: "SWAP_PANELS", aPanelId, bPanelId });
-export const replaceIntoPanel = (
-  imageId: string,
-  panelId: string,
-): FigureAction => ({ type: "REPLACE_INTO_PANEL", imageId, panelId });
-export const removeFromPool = (imageId: string): FigureAction => ({
+export const removeFromPool = (imageIds: readonly string[]): FigureAction => ({
   type: "REMOVE_FROM_POOL",
-  imageId,
+  imageIds,
 });
 export const relinkPoolImage = (
   imageId: string,
   patch: RelinkPatch,
 ): FigureAction => ({ type: "RELINK_POOL_IMAGE", imageId, patch });
-export const unplacePanel = (panelId: string): FigureAction => ({
-  type: "UNPLACE_PANEL",
-  panelId,
+export const unplacePanels = (panelIds: readonly string[]): FigureAction => ({
+  type: "UNPLACE_PANELS",
+  panelIds,
 });
+export const unplacePanel = (panelId: string): FigureAction =>
+  unplacePanels([panelId]);
 export const resizeGrid = (rows: number, cols: number): FigureAction => ({
   type: "RESIZE_GRID",
   rows,
@@ -322,22 +327,17 @@ function isImagePlaced(panels: readonly Panel[], imageId: string): boolean {
   return panels.some((p) => p.imageId === imageId);
 }
 
-/**
- * Replace a panel's imageId AND transform together. They are paired:
- * `imageId === undefined` ⇔ `transform === undefined`.
- */
-function setPanelImage(
+/** The first image into the first panel, and so on while there are both. */
+function fillPanels(
   panels: Panel[],
-  panelId: string,
-  imageId: string | undefined,
+  panelIds: readonly string[],
+  images: readonly ImagePoolItem[],
 ): Panel[] {
-  return panels.map((p) =>
-    p.id === panelId
-      ? imageId === undefined
-        ? omitImage(p)
-        : withFreshImage(p, imageId)
-      : p,
-  );
+  const imageOf = new Map(panelIds.map((id, i) => [id, images[i]?.id]));
+  return panels.map((p) => {
+    const imageId = imageOf.get(p.id);
+    return imageId === undefined ? p : withFreshImage(p, imageId);
+  });
 }
 
 function withFreshImage(p: Panel, imageId: string): Panel {
@@ -401,6 +401,24 @@ function mapPanel(
   return { panels: next, changed };
 }
 
+/**
+ * `s` with these panels empty. Their scale bars go too, also those bound only
+ * to the panel: what they measured is gone.
+ */
+function withEmptied(
+  s: FigureState,
+  panelIds: ReadonlySet<string>,
+): FigureState {
+  if (panelIds.size === 0) return s;
+  return {
+    ...s,
+    panels: s.panels.map((p) => (panelIds.has(p.id) ? omitImage(p) : p)),
+    annotations: s.annotations.filter(
+      (an) => !(an.kind === "scalebar" && panelIds.has(an.panelId)),
+    ),
+  };
+}
+
 /** `s` with the annotation added, or `s` itself when it isn't valid there. */
 function withAnnotation(s: FigureState, ann: Annotation): FigureState {
   // Dedup by id.
@@ -422,12 +440,47 @@ function withAnnotation(s: FigureState, ann: Annotation): FigureState {
   return { ...s, annotations: [...s.annotations, ann] };
 }
 
-export function figureReducer(s: FigureState, a: FigureAction): FigureState {
+/**
+ * `s` without the images that no panel shows and nobody would miss. One whose
+ * file is in an open folder goes: the file tree offers it again (file tree,
+ * design D13). The others stay, also those in a hidden folder, because only
+ * "Other images" lists them. But it lists files (D16), so a spare copy would be
+ * in the project unseen: one per file stays, the one with the scale typed last,
+ * and none while a panel shows the file. Returns `s` itself when none goes.
+ */
+export function withoutUnplaced(
+  s: FigureState,
+  openFolders: readonly string[],
+): FigureState {
+  const unplaced = waitingImages(s);
+  // Paths are slow to compare, and this runs on every move of a drag.
+  if (unplaced.length === 0) return s;
+  const shown = usedFiles(s);
+  const waiting = new Map<string, string>();
+  for (const { id, filePath, calibration } of unplaced) {
+    if (isTreeFile(openFolders, filePath)) continue;
+    const key = pathKey(filePath);
+    if (shown.has(key)) continue;
+    if (!waiting.has(key) || calibration?.source === "manual") {
+      waiting.set(key, id);
+    }
+  }
+  if (waiting.size === unplaced.length) return s;
+  const kept = new Set(waiting.values());
+  const gone = new Set(unplaced.filter((item) => !kept.has(item.id)));
+  return { ...s, pool: s.pool.filter((item) => !gone.has(item)) };
+}
+
+export function figureReducer(
+  s: FigureState,
+  a: FigureAction,
+  openFolders: readonly string[] = [],
+): FigureState {
   const next = reduce(s, a);
   // A project opens as it was saved.
-  return next === s || a.type === "RESET_TO_STATE"
-    ? next
-    : followImages(s, followPanels(s, next));
+  if (next === s || a.type === "RESET_TO_STATE") return next;
+  const kept = withoutUnplaced(next, openFolders);
+  return followImages(s, followPanels(s, kept));
 }
 
 function reduce(s: FigureState, a: FigureAction): FigureState {
@@ -438,38 +491,21 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
     }
 
     case "IMPORT_IMAGES": {
-      if (a.items.length === 0) return s;
-      const pooled = new Set(s.pool.map((p) => p.id));
-      // Only fresh ids get placed: an id already in the pool may already be
-      // on a panel, and an image may occupy at most one panel.
-      const fresh = a.items.filter((it) => !pooled.has(it.id));
+      const fresh = a.items.filter((it) => !isImageInPool(s, it.id));
       if (fresh.length === 0) return s;
-      const pool = [...s.pool, ...fresh];
+      return { ...s, pool: [...s.pool, ...fresh] };
+    }
 
-      if (a.startPanelId === undefined) return { ...s, pool };
-      const start = findPanelById(s.panels, a.startPanelId);
-      if (start === undefined) return { ...s, pool };
-      if (start.imageId !== undefined || start.hidden === true) {
-        return { ...s, pool };
-      }
-
-      // Fill forward only, never wrapping back to earlier empties. Sorted by
-      // (row, col) rather than trusting `s.panels` order so the fill order
-      // always matches the row-major auto-letter order shown on the canvas.
-      const candidates = s.panels
-        .filter((p) => p.imageId === undefined && p.hidden !== true)
-        .sort((x, y) => x.row - y.row || x.col - y.col)
-        .filter(
-          (p) =>
-            p.row > start.row || (p.row === start.row && p.col >= start.col),
-        );
-
-      let panels = s.panels;
-      const n = Math.min(fresh.length, candidates.length);
-      for (let i = 0; i < n; i++) {
-        panels = setPanelImage(panels, candidates[i]!.id, fresh[i]!.id);
-      }
-      return { ...s, pool, panels };
+    case "PLACE_IMAGES": {
+      const targets = panelsToFill(s.panels, a.startPanelId);
+      if (targets.length === 0 || a.items.length === 0) return s;
+      if (a.items.some((it) => isImagePlaced(s.panels, it.id))) return s;
+      const fresh = a.items.filter((it) => !isImageInPool(s, it.id));
+      return {
+        ...s,
+        pool: [...s.pool, ...fresh],
+        panels: fillPanels(s.panels, targets, a.items),
+      };
     }
 
     case "RELINK_POOL_IMAGE": {
@@ -480,15 +516,6 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       if (fields.every((k) => next[k] === item[k])) return s;
       const pool = s.pool.map((p) => (p === item ? next : p));
       return { ...s, pool };
-    }
-
-    case "PLACE_INTO_PANEL": {
-      if (!isImageInPool(s, a.imageId)) return s;
-      if (isImagePlaced(s.panels, a.imageId)) return s;
-      const target = findPanelById(s.panels, a.panelId);
-      if (target === undefined) return s;
-      if (target.imageId !== undefined) return s;
-      return { ...s, panels: setPanelImage(s.panels, a.panelId, a.imageId) };
     }
 
     case "SWAP_PANELS": {
@@ -505,59 +532,21 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       return { ...s, panels: next };
     }
 
-    case "REPLACE_INTO_PANEL": {
-      if (!isImageInPool(s, a.imageId)) return s;
-      const target = findPanelById(s.panels, a.panelId);
-      if (target === undefined) return s;
-      if (target.imageId === a.imageId) return s;
-      // If the new image is already placed in some *other* panel, this is a no-op:
-      // a "replace" is from the tray, not a 2-cell move. Use SWAP_PANELS for that.
-      const placedElsewhere = s.panels.some(
-        (p) => p.id !== a.panelId && p.imageId === a.imageId,
+    case "UNPLACE_PANELS": {
+      const occupied = s.panels.filter(
+        (p) => p.imageId !== undefined && a.panelIds.includes(p.id),
       );
-      if (placedElsewhere) return s;
-      // Fresh image, fresh framing — overwrite any prior transform.
-      return { ...s, panels: setPanelImage(s.panels, a.panelId, a.imageId) };
-    }
-
-    case "UNPLACE_PANEL": {
-      const target = findPanelById(s.panels, a.panelId);
-      if (target === undefined) return s;
-      if (target.imageId === undefined) return s;
-      const panels = s.panels.map((p) =>
-        p.id === a.panelId ? omitImage(p) : p,
-      );
-      // Drop scale bars anchored to the now-empty panel — same logic as
-      // REMOVE_FROM_POOL applies to a single panel.
-      const annotations = s.annotations.filter(
-        (an) => !(an.kind === "scalebar" && an.panelId === a.panelId),
-      );
-      return { ...s, panels, annotations };
+      return withEmptied(s, new Set(occupied.map((p) => p.id)));
     }
 
     case "REMOVE_FROM_POOL": {
-      if (!s.pool.some((p) => p.id === a.imageId)) return s;
-      // Snapshot panels currently holding this image — used to drop scale
-      // bars whose anchor panel just lost its calibration source.
-      const affectedPanelIds = new Set(
-        s.panels.filter((p) => p.imageId === a.imageId).map((p) => p.id),
+      const pool = s.pool.filter((p) => !a.imageIds.includes(p.id));
+      if (pool.length === s.pool.length) return s;
+      const showing = s.panels.filter(
+        (p) => p.imageId !== undefined && a.imageIds.includes(p.imageId),
       );
-      const panels = s.panels.map((p) =>
-        p.imageId === a.imageId ? omitImage(p) : p,
-      );
-      const annotations =
-        affectedPanelIds.size === 0
-          ? s.annotations
-          : s.annotations.filter(
-              (an) =>
-                !(an.kind === "scalebar" && affectedPanelIds.has(an.panelId)),
-            );
-      return {
-        ...s,
-        pool: s.pool.filter((p) => p.id !== a.imageId),
-        panels,
-        annotations,
-      };
+      const emptied = withEmptied(s, new Set(showing.map((p) => p.id)));
+      return { ...emptied, pool };
     }
 
     case "RESIZE_GRID": {
@@ -565,7 +554,7 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       const cols = clampInt(a.cols, 1, 10);
       if (rows === s.rows && cols === s.cols) return s;
       const r = resizePanels(s.panels, s.rows, s.cols, rows, cols);
-      // Released imageIds simply stay in the pool unplaced — no pool mutation.
+      // Released images stay in the pool here; `withoutUnplaced` decides.
       const keptPanelIds = new Set(r.panels.map((p) => p.id));
       const letterOverrides = filterOverrides(s.letterOverrides, keptPanelIds);
       // Resizing the grid invalidates per-track weights (length changes) and
@@ -1023,9 +1012,7 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       };
       // Keep the array sorted in row-major order so iteration order is
       // stable for letter-label derivation and rendering.
-      const panels = [...s.panels, fresh].sort(
-        (p, q) => p.row - q.row || p.col - q.col,
-      );
+      const panels = [...s.panels, fresh].sort(byPlace);
       // A fresh panel has no entry in a free-form rects map; revert to
       // uniform so the renderer has something to draw.
       const layout: GridLayout =

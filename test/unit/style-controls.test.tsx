@@ -38,7 +38,7 @@ const scalebar = (): HTMLElement | null =>
 
 describe("StyleControls", () => {
   it("opens Letters from an enabled button on a fresh figure (B3)", async () => {
-    // initialFigureState: empty tray, nothing selected.
+    // initialFigureState: no images, nothing selected.
     render(<Harness dispatch={vi.fn()} />);
     const btn = screen.getByTestId<HTMLButtonElement>("style-letters-btn");
     expect(btn.disabled).toBe(false);

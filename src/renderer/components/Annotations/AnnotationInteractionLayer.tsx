@@ -42,7 +42,7 @@ import {
 } from "../../model/figure-actions";
 import { browseZoneRect, type PanelRect } from "../../render/coords";
 import { snapDelta, type Guideline, type SnapRect } from "../../render/snap";
-import { DRAG_MIME, parseDrag } from "../../dnd/drag-payload";
+import { DRAG_MIME, parseDrag, type DragPayload } from "../../dnd/drag-payload";
 import type { ImagePoolItem } from "../../model/pool";
 import type { Tool } from "../Toolbar/AnnotationToolbar";
 import type { DefaultSymbolStyle } from "../../model/default-symbol-style";
@@ -130,25 +130,20 @@ interface Props {
   /** A move, resize or rotate drag ended: the whole drag is one undo step. */
   onCommit?: () => void;
   /**
-   * Forward HTML5 tray drops that land on this layer to the panel
+   * Forward drops of a panel's image that land on this layer to the panel
    * underneath. The layer sits at zIndex 3 above the GridCells panels and
-   * intercepts drag events; without this passthrough, dragging a thumbnail
-   * onto the canvas is silently ignored. Hit-testing uses `panelRectsById`.
+   * intercepts drag events; without this passthrough, dragging an image onto
+   * an empty panel is silently ignored. Hit-testing uses `panelRectsById`.
    * Same payload shape as GridCells's `DropEvent`.
    */
-  onTrayDrop?: (e: {
-    from:
-      | { kind: "tray"; imageId: string }
-      | { kind: "panel"; panelId: string };
-    targetPanelId: string;
-  }) => void;
+  onImageDrop?: (e: { from: DragPayload; targetPanelId: string }) => void;
   /**
    * Forward dragover hover changes to the parent so the drop-ghost layer can
    * preview the would-be placement. The annotation layer is the topmost
    * hit-target so dragover on a panel underneath never reaches GridCells —
    * hit-test panelRectsById and report.
    */
-  onTrayDragHoverChange?: (panelId: string | null) => void;
+  onImageDragHoverChange?: (panelId: string | null) => void;
   /**
    * Forward native dblclick to a panel hit-tested via panelRectsById.
    * Without this, GridCells's per-panel onDoubleClick never fires in
@@ -379,8 +374,8 @@ export const AnnotationInteractionLayer = forwardRef<
     onEditingChange,
     dispatch,
     onCommit,
-    onTrayDrop,
-    onTrayDragHoverChange,
+    onImageDrop,
+    onImageDragHoverChange,
     onPanelDoubleClick,
     gridHitAt,
     onPanelClick,
@@ -1219,7 +1214,7 @@ export const AnnotationInteractionLayer = forwardRef<
   }
 
   // -------------------------------------------------------------------
-  // TRAY-DROP PASSTHROUGH
+  // IMAGE-DROP PASSTHROUGH
   // -------------------------------------------------------------------
   // The layer sits on top of GridCells (zIndex: 3) and is the topmost
   // hit-target across the canvas. Without explicit drag handlers the
@@ -1238,13 +1233,13 @@ export const AnnotationInteractionLayer = forwardRef<
     };
   }
   function onLayerDragOver(e: React.DragEvent<HTMLDivElement>): void {
-    if (onTrayDrop === undefined) return;
+    if (onImageDrop === undefined) return;
     if (!e.dataTransfer.types.includes(DRAG_MIME)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
-    if (onTrayDragHoverChange !== undefined) {
+    if (onImageDragHoverChange !== undefined) {
       const pt = clientToFigurePoint(e);
-      onTrayDragHoverChange(
+      onImageDragHoverChange(
         pt === null ? null : panelAt(panelRectsById, pt.fx, pt.fy),
       );
     }
@@ -1259,7 +1254,7 @@ export const AnnotationInteractionLayer = forwardRef<
   // the preview is gated on `dragSource !== null`, which `drop`/`dragend` clear.
   // So dragleave has nothing left to do.
   function onLayerDrop(e: React.DragEvent<HTMLDivElement>): void {
-    if (onTrayDrop === undefined) return;
+    if (onImageDrop === undefined) return;
     if (!e.dataTransfer.types.includes(DRAG_MIME)) return;
     e.preventDefault();
     const from = parseDrag(e.dataTransfer.getData(DRAG_MIME));
@@ -1268,7 +1263,7 @@ export const AnnotationInteractionLayer = forwardRef<
     if (pt === null) return;
     const targetPanelId = panelAt(panelRectsById, pt.fx, pt.fy);
     if (targetPanelId === null) return;
-    onTrayDrop({ from, targetPanelId });
+    onImageDrop({ from, targetPanelId });
   }
 
   // Same passthrough idea, for native dblclick: GridCells's per-panel

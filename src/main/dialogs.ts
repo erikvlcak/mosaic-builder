@@ -59,6 +59,18 @@ export async function pickMosaicSavePath(
   );
 }
 
+/** The first path that was chosen, or null when it was canceled. */
+async function showOpen(
+  parentWindow: BrowserWindow | null,
+  opts: Electron.OpenDialogOptions,
+): Promise<string | null> {
+  const r =
+    parentWindow !== null
+      ? await dialog.showOpenDialog(parentWindow, opts)
+      : await dialog.showOpenDialog(opts);
+  return r.canceled ? null : (r.filePaths[0] ?? null);
+}
+
 export interface PickOpenInput {
   parentWindow: BrowserWindow | null;
 }
@@ -66,17 +78,17 @@ export interface PickOpenInput {
 export async function pickMosaicOpenPath(
   input: PickOpenInput,
 ): Promise<PickPathResult> {
-  const opts: Electron.OpenDialogOptions = {
+  const filePath = await showOpen(input.parentWindow, {
     title: "Open mosaic project",
     filters: [{ name: "Mosaic project", extensions: ["mosaic"] }],
     properties: ["openFile"],
-  };
-  const r =
-    input.parentWindow !== null
-      ? await dialog.showOpenDialog(input.parentWindow, opts)
-      : await dialog.showOpenDialog(opts);
-  if (r.canceled || r.filePaths.length === 0) {
-    return { canceled: true, filePath: undefined };
-  }
-  return { canceled: false, filePath: r.filePaths[0]! };
+  });
+  return { canceled: filePath === null, filePath: filePath ?? undefined };
+}
+
+export async function pickFolder(input: PickOpenInput): Promise<string | null> {
+  return showOpen(input.parentWindow, {
+    title: "Open folder",
+    properties: ["openDirectory"],
+  });
 }

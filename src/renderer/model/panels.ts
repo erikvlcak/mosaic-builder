@@ -115,9 +115,36 @@ export function findPanelAt(
   return null;
 }
 
+/** Row by row, the order of the letters. For `sort`. */
+export function byPlace(a: Panel, b: Panel): number {
+  return a.row - b.row || a.col - b.col;
+}
+
+/** Whether an image can go into it without replacing one. */
+export function isEmptyPanel(panel: Panel): boolean {
+  return panel.imageId === undefined && panel.hidden !== true;
+}
+
 /** Row by row: the reducer keeps the panels in that order. */
 export function firstEmptyPanel(panels: readonly Panel[]): Panel | undefined {
-  return panels.find((p) => p.imageId === undefined && p.hidden !== true);
+  return panels.find(isEmptyPanel);
+}
+
+/**
+ * The panels that several images dropped on `startPanelId` go to, in order:
+ * that one, whatever is in it, then the empty ones after it. Never back to
+ * earlier ones. Sorted here, so that it is always the order of the letters.
+ */
+export function panelsToFill(
+  panels: readonly Panel[],
+  startPanelId: string,
+): string[] {
+  const start = panels.find((p) => p.id === startPanelId);
+  if (start === undefined) return [];
+  const after = panels
+    .filter((p) => isEmptyPanel(p) && byPlace(p, start) > 0)
+    .sort(byPlace);
+  return [start, ...after].map((p) => p.id);
 }
 
 /**

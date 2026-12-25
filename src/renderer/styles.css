@@ -659,44 +659,269 @@ body {
   gap: 6px;
 }
 
-/* Tray refinements */
+/* The left panel (file tree, design D1) */
 
-.tray-add-icon {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 auto;
-  margin-right: 6px;
-  vertical-align: -2px;
+.file-panel {
+  position: relative;
+  flex: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
-.tray-progress {
-  font-size: 12px;
-  color: var(--c-text-muted);
+.file-panel-header {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 12px;
 }
-.tray-progress:empty {
-  /* Cancels one flex gap of the column. display: none would hide the status
-     region from screen readers until its text is already there. */
-  margin-top: -10px;
+.split-button {
+  flex: 1;
 }
-.tray-section-row {
+.split-button .btn-primary {
+  padding: 7px 10px;
+}
+.split-button .btn-primary:first-child {
+  flex: 1;
+}
+.split-button .btn-primary:last-child {
+  border-left-color: var(--c-on-accent);
+}
+.add-images-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+.file-tree,
+.other-images ul {
+  min-height: 0;
+  /* Room for the edge, which must not cover the scrollbar. */
+  margin: 0 6px 0 0;
+  padding: 0 0 12px 6px;
+  overflow-y: auto;
+  list-style: none;
+  user-select: none;
+  /* The system's own scrollbar is light in both themes. */
+  scrollbar-color: var(--c-border-strong) transparent;
+}
+.other-images {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* A long folder must not push it out of sight, nor it a short one. */
+.file-tree + .other-images {
+  flex: none;
+  max-height: 45%;
+  border-top: 1px solid var(--c-divider);
+}
+.other-images .section-heading {
+  flex: none;
+  padding: 0 14px 6px;
+}
+.file-tree + .other-images .section-heading {
+  padding-top: 12px;
+}
+.other-images li {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
 }
-.tray-section-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 9px;
+.other-images .file-row {
+  flex: 1;
+  min-width: 0;
+}
+.other-image-remove {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  appearance: none;
+  border: none;
+  background: none;
+  color: var(--c-text-muted);
+  font-size: 16px;
+  line-height: 1;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.other-image-remove:hover {
+  color: var(--c-danger);
   background: var(--c-surface-muted);
-  border: 1px solid var(--c-border);
-  font-size: 10px;
+}
+/* Over the lists, or they would move under the pointer with every file that is
+   placed. */
+.file-panel-progress {
+  position: absolute;
+  inset: auto 7px 0 0;
+  padding: 6px 14px;
+  background: var(--c-surface);
+  border-top: 1px solid var(--c-divider);
+  font-size: 12px;
+  color: var(--c-text-muted);
+  pointer-events: none;
+}
+/* Not `display: none`: that would hide the status region from screen readers
+   until its text is already there. */
+.file-panel-progress:empty {
+  padding: 0;
+  border: none;
+}
+.file-row,
+.folder-row,
+.tree-note {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 4px 8px;
+  border-radius: var(--r-md);
+  font-size: 12px;
+}
+.file-row {
+  gap: 8px;
+  height: 48px;
+  cursor: grab;
+  user-select: none;
+  /* A folder can hold thousands: only those in view are laid out. */
+  content-visibility: auto;
+  contain-intrinsic-height: 48px;
+}
+.folder-row {
+  gap: 2px;
+  appearance: none;
+  border: none;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.folder-row--open {
   font-weight: 600;
+}
+/* What lies outside a row isn't drawn. */
+.file-row:focus-visible {
+  outline-offset: -2px;
+}
+.file-row:hover,
+.folder-row:hover {
+  background: var(--c-surface-muted);
+}
+.file-row[aria-current="true"],
+.folder-row[aria-current="true"] {
+  background: var(--c-accent-soft);
+}
+.file-row[aria-pressed="true"] {
+  background: var(--c-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--c-accent);
+}
+.file-row[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+.file-row-picture {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  background: var(--c-thumb-bg);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+.file-row-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.file-row-name,
+.folder-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-row-arrow {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--c-text-muted);
+  transition: transform var(--t-fast);
+}
+.folder-row[aria-expanded="true"] .folder-row-arrow {
+  transform: rotate(90deg);
+}
+.tree-used {
+  flex: none;
+  font-weight: 600;
+  color: var(--c-accent);
+  font-variant-numeric: tabular-nums;
+}
+.tree-note {
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--c-text-muted);
+}
+.panel-edge {
+  position: absolute;
+  inset: 0 -1px 0 auto;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.panel-edge:hover,
+.panel-edge:active,
+.panel-edge:focus-visible {
+  border-right: 2px solid var(--c-accent);
+}
+.panel-edge:focus-visible {
+  outline: none;
+}
+
+/* Above the canvas, whose layers go up to 7, and below every menu and dialog. */
+.hover-preview {
+  position: fixed;
+  top: 8px;
+  bottom: 8px;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  pointer-events: none;
+}
+.hover-preview-card {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  background: var(--c-surface);
+  border-radius: var(--r-md);
+  box-shadow:
+    0 0 0 1px var(--c-border),
+    var(--sh-lg);
+  font-size: 12px;
+}
+.hover-preview-card img {
+  display: block;
+  margin: 0 auto;
+  background: var(--c-thumb-bg);
+}
+.hover-preview-name {
+  padding: 8px 10px 0;
+  font-weight: 600;
+  /* A file name often has no space to break at. */
+  overflow-wrap: anywhere;
+}
+.hover-preview-note {
+  padding: 2px 10px 0;
   color: var(--c-text-muted);
   font-variant-numeric: tabular-nums;
+}
+.hover-preview-note--error {
+  color: var(--c-danger);
+}
+.hover-preview-note--error::first-letter {
+  text-transform: uppercase;
+}
+.hover-preview-card > :last-child {
+  padding-bottom: 8px;
 }
 
 /* Properties panel refinements */
@@ -1048,108 +1273,6 @@ body {
   }
 }
 
-.thumb {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px;
-  border: 1px solid transparent;
-  border-radius: var(--r-md);
-  user-select: none;
-  transition:
-    background var(--t-fast),
-    border-color var(--t-fast);
-}
-.thumb-remove {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  font-size: 14px;
-  color: var(--c-text-muted);
-  background: var(--c-surface-sunken);
-  border: 1px solid var(--c-border);
-  border-radius: var(--r-sm);
-  cursor: pointer;
-}
-.thumb:hover .thumb-remove,
-.thumb-remove:focus-visible {
-  display: inline-flex;
-}
-.thumb-remove:hover {
-  color: var(--c-danger);
-  border-color: var(--c-danger);
-}
-.thumb--draggable {
-  cursor: grab;
-  background: var(--c-surface-muted);
-}
-.thumb--draggable:hover {
-  background: var(--c-surface-sunken);
-  border-color: var(--c-border);
-}
-.thumb--draggable:active {
-  cursor: grabbing;
-}
-.thumb--placed {
-  /* "Placed" reads as done (check badge), not disabled — keep full contrast.
-     Still draggable: drag onto a panel to move/swap the placed image. */
-  cursor: grab;
-}
-.thumb--placed:active {
-  cursor: grabbing;
-}
-.thumb--armed {
-  border-color: var(--c-accent);
-  box-shadow: 0 0 0 1px var(--c-accent);
-}
-.thumb-badge {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 18px;
-  height: 18px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--c-on-accent);
-  background: var(--c-accent);
-  border-radius: 50%;
-}
-.thumb-badge svg {
-  width: 12px;
-  height: 12px;
-}
-.thumb-picture {
-  position: relative;
-  flex: 0 0 auto;
-}
-.thumb-canvas {
-  display: block;
-  background: var(--c-thumb-bg);
-  border-radius: 3px;
-}
-.thumb-loading {
-  position: absolute;
-  inset: 0;
-  /* The glyph sits low in its line; this centres the ring it draws. */
-  padding-bottom: 11px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 40px;
-  line-height: 1;
-  /* The picture box is dark in both themes; the text colours are not light in
-     both. */
-  color: var(--c-on-accent);
-}
 .export-choice {
   margin: 0;
   padding: 0;
@@ -1166,24 +1289,6 @@ body {
   margin-top: 2px;
   font-size: 11px;
   color: var(--c-text-faint);
-}
-.thumb-meta {
-  min-width: 0;
-  flex: 1;
-}
-.thumb-name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 12px;
-}
-.thumb-sub {
-  font-size: 10px;
-  color: var(--c-text-faint);
-  letter-spacing: 0.02em;
-}
-.thumb-sub--error {
-  color: var(--c-danger);
 }
 
 /* Empty / hole cells (spec 02). */

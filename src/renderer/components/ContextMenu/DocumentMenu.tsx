@@ -6,6 +6,7 @@ import type { FigureState } from "../../model/figure-state";
 import type { CellCoord } from "../../model/merge";
 import { SeveralMenu, SymbolMenu, TextMenu } from "./AnnotationMenus";
 import { ContextMenu } from "./ContextMenu";
+import { FileMenu, FolderMenu } from "./FileMenu";
 import { GutterMenu } from "./GutterMenu";
 import { LetterMenu } from "./LetterMenu";
 import {
@@ -16,7 +17,6 @@ import {
 } from "./PanelMenus";
 import { PaneMenu } from "./PaneMenu";
 import { ScaleBarMenu } from "./ScaleBarMenu";
-import { TrayMenu } from "./TrayMenu";
 
 /** What the menus read and call. */
 export interface MenuEnv {
@@ -47,9 +47,15 @@ export interface MenuEnv {
   /** Opens a popover of the toolbar's STYLE group. */
   onOpenStyle: (popover: "letters" | "scalebar") => void;
   onHideLetters: () => void;
-  onPlaceIntoFirstEmpty: (imageId: string) => void;
-  onRemoveImage: (imageId: string) => void;
-  onShowInFigure: (imageId: string) => void;
+  /** False for a file that can't be read. */
+  canPlaceFile: (path: string) => boolean;
+  /** Into the first empty panel, with the others when it is selected. */
+  onPlaceFile: (path: string) => void;
+  /** Selects the next panel that shows the file. */
+  onShowInFigure: (path: string) => void;
+  /** In the Finder or the File Explorer. */
+  onShowOnDisk: (path: string) => void;
+  onCloseFolder: (folder: string) => void;
 }
 
 interface Props {
@@ -156,10 +162,24 @@ function contentFor(
         label: "Letter",
         items: <LetterMenu panelId={target.panelId} env={env} />,
       };
-    case "tray-image":
+    case "file":
+    case "other-image": {
+      const isOther = target.kind === "other-image";
       return {
-        label: "Tray image",
-        items: <TrayMenu imageId={target.imageId} env={env} />,
+        label: isOther ? "Other image" : "File",
+        items: <FileMenu path={target.path} isOther={isOther} env={env} />,
+      };
+    }
+    case "folder":
+      return {
+        label: "Folder",
+        items: (
+          <FolderMenu
+            path={target.path}
+            isOpenFolder={target.isOpenFolder}
+            env={env}
+          />
+        ),
       };
     default: {
       const _exhaustive: never = target;

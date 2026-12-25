@@ -104,3 +104,21 @@ describe("pickMosaicOpenPath", () => {
     expect(r.canceled).toBe(true);
   });
 });
+
+describe("pickFolder", () => {
+  it("asks for one folder and gives its path, or null when canceled", async () => {
+    const { pickFolder } = await import("../../src/main/dialogs");
+    showOpenDialog.mockResolvedValueOnce({
+      canceled: false,
+      filePaths: ["/lab/figure 1"],
+    });
+    expect(await pickFolder({ parentWindow: null })).toBe("/lab/figure 1");
+    expect(showOpenDialog).toHaveBeenCalledWith({
+      title: "Open folder",
+      properties: ["openDirectory"],
+    });
+
+    showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    expect(await pickFolder({ parentWindow: null })).toBeNull();
+  });
+});

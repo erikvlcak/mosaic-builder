@@ -2,6 +2,7 @@ import { useState } from "react";
 import { basename } from "../../basename";
 import { oneMessage, pageNotices } from "../../image/picked-files";
 import type { RelinkPatch } from "../../model/figure-actions";
+import { messageOf } from "../../model/message-of";
 
 export interface MissingEntry {
   imageId: string;
@@ -78,7 +79,7 @@ export function RelinkModal({
       setPending((prev) => prev.filter((p) => p.imageId !== entry.imageId));
       setNotices((prev) => [...prev, ...pageNotices([f])]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(messageOf(e));
     } finally {
       setBusy(null);
     }

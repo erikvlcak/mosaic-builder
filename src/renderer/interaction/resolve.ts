@@ -3,7 +3,7 @@
  * precedence is written once, in order, instead of emerging from listener
  * registration order and `e.defaultPrevented` handshakes:
  *
- *   1. Outside the canvas pane → native (tray/properties scroll normally).
+ *   1. Outside the canvas pane → native (the side panels scroll normally).
  *   2. Space / middle button → viewport pan (the hand tool wins over
  *      everything, including object drags).
  *   3. Frame mode → gestures retarget onto the framed image, regardless

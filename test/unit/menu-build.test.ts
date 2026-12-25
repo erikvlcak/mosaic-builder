@@ -1,5 +1,31 @@
+import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 import { describe, it, expect, vi } from "vitest";
-import { buildMenuTemplate } from "../../src/main/menu";
+import { buildMenuTemplate, installMenu } from "../../src/main/menu";
+
+const installed = vi.hoisted(() =>
+  vi.fn<(template: MenuItemConstructorOptions[]) => void>(),
+);
+vi.mock("electron", () => ({
+  Menu: { buildFromTemplate: installed, setApplicationMenu: () => {} },
+}));
+
+function itemsOf(
+  parent: MenuItemConstructorOptions | undefined,
+): MenuItemConstructorOptions[] {
+  return parent?.submenu as MenuItemConstructorOptions[];
+}
+
+function itemNamed(
+  items: MenuItemConstructorOptions[],
+  label: string,
+): MenuItemConstructorOptions | undefined {
+  return items.find((item) => item.label === label);
+}
+
+/** What a click calls; Electron's own arguments play no part here. */
+function click(item: MenuItemConstructorOptions | undefined): void {
+  (item?.click as (() => void) | undefined)?.();
+}
 
 describe("buildMenuTemplate", () => {
   it("includes File submenu with New/Open/Save/Save As/Export and accelerators", () => {
@@ -146,5 +172,123 @@ describe("buildMenuTemplate", () => {
     prev?.click?.();
     expect(send).toHaveBeenCalledWith("menu:next-tab");
     expect(send).toHaveBeenCalledWith("menu:prev-tab");
+  });
+
+  it("File ▸ Open Folder… is ⇧⌘O and comes right after Open…", () => {
+    const send = vi.fn();
+    const file = itemsOf(
+      itemNamed(buildMenuTemplate({ isMac: true, send }), "File"),
+    );
+    expect(file.map((item) => item.label).slice(1, 4)).toEqual([
+      "Open…",
+      "Open Folder…",
+      "Open Recent Folder",
+    ]);
+    const openFolder = itemNamed(file, "Open Folder…");
+    expect(openFolder?.accelerator).toBe("CommandOrControl+Shift+O");
+    click(openFolder);
+    expect(send).toHaveBeenCalledWith("menu:open-folder");
+  });
+
+  it("File ▸ Open Recent Folder lists the folders, with Clear list at the bottom", () => {
+    const send = vi.fn();
+    const openRecentFolder = vi.fn();
+    const tpl = buildMenuTemplate({
+      isMac: true,
+      send,
+      recentFolders: [
+        { path: "/lab/figure 1", label: "figure 1" },
+        { path: "/lab/R&D", label: "R&D" },
+      ],
+      openRecentFolder,
+    });
+    const recent = itemNamed(
+      itemsOf(itemNamed(tpl, "File")),
+      "Open Recent Folder",
+    );
+    expect(recent?.enabled).toBe(true);
+    const items = itemsOf(recent);
+    // A menu shows "&&" as "&" and swallows a single one.
+    expect(items.map((item) => item.label ?? item.type)).toEqual([
+      "figure 1",
+      "R&&D",
+      "separator",
+      "Clear list",
+    ]);
+    click(items[1]);
+    expect(openRecentFolder).toHaveBeenCalledWith("/lab/R&D");
+    click(items[3]);
+    expect(send).toHaveBeenCalledWith("menu:clear-recent-folders");
+  });
+
+  it("File ▸ Open Recent Folder is gray without folders", () => {
+    const tpl = buildMenuTemplate({ isMac: true, send: vi.fn() });
+    const file = itemsOf(itemNamed(tpl, "File"));
+    expect(itemNamed(file, "Open Recent Folder")?.enabled).toBe(false);
+  });
+});
+
+describe("installMenu", () => {
+  function fakeWindow() {
+    const send = vi.fn();
+    const window = { isDestroyed: () => false, webContents: { send } };
+    return { window: window as unknown as BrowserWindow, send };
+  }
+
+  /** The labels of the last installed menu's tabs and recent folders. */
+  function shown(): { tabs: string[]; checked: string[]; folders: string[] } {
+    const tpl = installed.mock.lastCall![0];
+    const tabs = itemsOf(itemNamed(tpl, "Window")).filter(
+      (item) => item.type === "radio",
+    );
+    const file = itemsOf(itemNamed(tpl, "File"));
+    const folders = itemsOf(itemNamed(file, "Open Recent Folder"));
+    return {
+      tabs: tabs.map((item) => item.label!),
+      checked: tabs.filter((item) => item.checked).map((item) => item.label!),
+      folders: folders.slice(0, -2).map((item) => item.label!),
+    };
+  }
+
+  const tabs = [
+    { id: "a", title: "cells.mosaic", dirty: false },
+    { id: "b", title: "Untitled 2", dirty: false },
+  ];
+  const recentFolders = [{ path: "/lab/figure 1", label: "figure 1" }];
+
+  it("keeps the tabs when the folders change, and the folders when the tabs do", () => {
+    const { window } = fakeWindow();
+    installMenu(window, { tabs, activeTabId: "b" });
+    installMenu(window, { recentFolders });
+    expect(shown()).toEqual({
+      tabs: ["cells.mosaic", "Untitled 2"],
+      checked: ["Untitled 2"],
+      folders: ["figure 1"],
+    });
+    installMenu(window, { tabs: tabs.slice(0, 1), activeTabId: "a" });
+    expect(shown()).toEqual({
+      tabs: ["cells.mosaic"],
+      checked: ["cells.mosaic"],
+      folders: ["figure 1"],
+    });
+  });
+
+  it("installs no new menu while its content is the same", () => {
+    const { window } = fakeWindow();
+    installMenu(window, { recentFolders });
+    installed.mockClear();
+    installMenu(window, { recentFolders: [{ ...recentFolders[0]! }] });
+    expect(installed).not.toHaveBeenCalled();
+  });
+
+  it("sends the chosen folder's path to the window", () => {
+    const { window, send } = fakeWindow();
+    installMenu(window, { recentFolders });
+    const file = itemsOf(itemNamed(installed.mock.lastCall![0], "File"));
+    click(itemsOf(itemNamed(file, "Open Recent Folder"))[0]);
+    expect(send).toHaveBeenCalledWith(
+      "menu:open-recent-folder",
+      "/lab/figure 1",
+    );
   });
 });

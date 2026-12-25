@@ -19,7 +19,7 @@ import {
   serializeDrag,
   type DragPayload,
 } from "../../dnd/drag-payload";
-import { previewForDrop } from "../../dnd/preview-for-drop";
+import { dispatchDrop, sourcePanelOf } from "../../dnd/dispatch-drop";
 import { gutterStrips, type GutterStrip } from "../../interaction/figure-hit";
 import { useSpaceHeld } from "../../interaction/InteractionContext";
 import { resolvePointerDown } from "../../interaction/resolve";
@@ -98,11 +98,9 @@ function GridCellsImpl({
   // live inside the state.panels.map callback.
   const spaceHeld = useSpaceHeld();
 
-  // Image currently being dragged (visual dim on its source panel only).
-  const draggingImageId =
-    dragSource !== null && dragSource.kind === "tray"
-      ? dragSource.imageId
-      : null;
+  // Its image is being dragged; the panel is dimmed.
+  const sourcePanelId =
+    dragSource === null ? undefined : sourcePanelOf(state, dragSource)?.id;
 
   const selectedId = selectedIdOf(panelInteraction);
   const editingId = editingIdOf(panelInteraction);
@@ -221,6 +219,10 @@ function GridCellsImpl({
         const occupied = panel.imageId !== undefined;
         const isHidden = panel.hidden === true;
         const browseZone = browseZoneRect(r);
+        const refusesDrag = (): boolean =>
+          dragSource !== null &&
+          dispatchDrop(state, { from: dragSource, targetPanelId: panel.id }) ===
+            null;
 
         function onDragOver(e: React.DragEvent<HTMLDivElement>): void {
           if (!e.dataTransfer.types.includes(DRAG_MIME)) return;
@@ -228,12 +230,7 @@ function GridCellsImpl({
           // dragSource is the local truth during a drag; on first-cross-window
           // edge cases it may be null until the next dragstart — fall back to
           // "move" so the OS cursor doesn't lock to "no-drop" spuriously.
-          const preview =
-            dragSource === null
-              ? null
-              : previewForDrop(state, dragSource, panel.id);
-          e.dataTransfer.dropEffect =
-            preview !== null && !preview.valid ? "none" : "move";
+          e.dataTransfer.dropEffect = refusesDrag() ? "none" : "move";
           if (hoverPanelId !== panel.id) onHoverPanelChange(panel.id);
         }
         // No per-panel onDragLeave clear: over an empty panel the annotation
@@ -255,19 +252,14 @@ function GridCellsImpl({
           onDrop({ from, targetPanelId: panel.id });
         }
         // Direct image moving: dragging a placed panel picks up its IMAGE.
-        // The payload is the same tray payload thumbnails use, so
-        // dispatchDrop/previewForDrop resolve it to SWAP_PANELS (move when
-        // the target is empty, swap when occupied) with zero dnd-pipeline
-        // changes.
+        // dispatchDrop resolves it to SWAP_PANELS (move when the target is
+        // empty, swap when occupied).
         function onDragStart(e: React.DragEvent<HTMLDivElement>): void {
           if (panel.imageId === undefined) {
             e.preventDefault();
             return;
           }
-          const payload: DragPayload = {
-            kind: "tray",
-            imageId: panel.imageId,
-          };
+          const payload: DragPayload = { panelId: panel.id };
           e.dataTransfer.setData(DRAG_MIME, serializeDrag(payload));
           e.dataTransfer.effectAllowed = "move";
           onDragSourceChange(payload);
@@ -312,11 +304,8 @@ function GridCellsImpl({
 
         // editing: no outline here — FrameChrome owns Frame-mode chrome.
         // Hover outline switches to a "not allowed" treatment for invalid drops
-        // (e.g., dropping a tray image whose source is already placed).
-        const hoverInvalid =
-          hoverPanelId === panel.id &&
-          dragSource !== null &&
-          !previewForDrop(state, dragSource, panel.id).valid;
+        // (e.g., dropping an image on its own panel).
+        const hoverInvalid = hoverPanelId === panel.id && refusesDrag();
         const outline =
           hoverPanelId === panel.id
             ? hoverInvalid
@@ -365,10 +354,7 @@ function GridCellsImpl({
               cursor,
               outline,
               outlineOffset: -2,
-              opacity:
-                draggingImageId !== null && panel.imageId === draggingImageId
-                  ? 0.5
-                  : 1,
+              opacity: panel.id === sourcePanelId ? 0.5 : 1,
               transition: "outline-color 80ms ease, opacity 80ms ease",
               boxSizing: "border-box",
             }}

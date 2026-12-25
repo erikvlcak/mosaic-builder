@@ -1,4 +1,5 @@
 import { basename } from "../basename";
+import { pathKey } from "../model/paths";
 
 /** What the shell knows about a tab without reaching into its document. */
 export interface TabInfo {
@@ -69,7 +70,8 @@ export function resolveOpenTarget(
   activeId: string,
   path: string,
 ): OpenTarget {
-  const open = tabs.find((t) => t.path === path);
+  const key = pathKey(path);
+  const open = tabs.find((t) => t.path !== null && pathKey(t.path) === key);
   if (open !== undefined) return { kind: "switch", tabId: open.id };
   const active = tabs.find((t) => t.id === activeId);
   if (active?.untouched === true) return { kind: "into-active" };
