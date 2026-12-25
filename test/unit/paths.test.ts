@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { isInFolders, isInside, pathKey } from "../../src/renderer/model/paths";
+import {
+  isHiddenName,
+  isInFolders,
+  isInside,
+  isTreeFile,
+  pathKey,
+} from "../../src/renderer/model/paths";
 
 describe("pathKey", () => {
   it.each([
@@ -46,5 +52,34 @@ describe("isInFolders", () => {
     expect(isInFolders(["/a", "/b"], "/b/x.tif")).toBe(true);
     expect(isInFolders(["/a", "/b"], "/c/x.tif")).toBe(false);
     expect(isInFolders([], "/a/x.tif")).toBe(false);
+  });
+});
+
+describe("isHiddenName", () => {
+  it.each([
+    [".raw", true],
+    ["$RECYCLE.BIN", true],
+    ["System Volume Information", true],
+    ["a.png", false],
+  ])("%s: %s", (name, expected) => {
+    expect(isHiddenName(name)).toBe(expected);
+  });
+});
+
+describe("isTreeFile", () => {
+  it.each([
+    [["/p"], "/p/a.png", true],
+    [["/p"], "/p/s/a.png", true],
+    [["/p"], "/p/.h/a.png", false],
+    [["/p"], "/p/.h/s/a.png", false],
+    [["/p"], "/p/.a.png", false],
+    [["/p"], "/q/a.png", false],
+    [["/p/.h"], "/p/.h/a.png", true],
+    [["/p/.h/s"], "/p/.h/s/a.png", true],
+    [["/"], "/.h/a.png", false],
+    [["D:\\"], "D:\\$RECYCLE.BIN\\a.png", false],
+    [["D:\\"], "d:\\s\\a.png", true],
+  ])("the tree of %j can have %s: %s", (folders, path, expected) => {
+    expect(isTreeFile(folders, path)).toBe(expected);
   });
 });

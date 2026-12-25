@@ -4,6 +4,7 @@ import {
   APP_EVENTS,
   EXPORT_PROGRESS_CHANNEL,
   FOLDER_CHANGED_CHANNEL,
+  MENU_EVENT_CHANNEL,
   OPEN_RECENT_FOLDER_CHANNEL,
   SELECT_TAB_CHANNEL,
   type DiscardChoice,
@@ -69,6 +70,10 @@ const api: MosaicApi = {
       API_CHANNELS.listFolder,
       folder,
     ) as Promise<FolderListing>,
+  missingFolders: (folders) =>
+    ipcRenderer.invoke(API_CHANNELS.missingFolders, folders) as Promise<
+      string[]
+    >,
   watchFolders: (folders) => {
     ipcRenderer.send(API_CHANNELS.watchFolders, folders);
   },
@@ -109,7 +114,7 @@ const api: MosaicApi = {
     ) as Promise<SaveProjectResult>,
   loadProject: () =>
     ipcRenderer.invoke(API_CHANNELS.projectLoad) as Promise<LoadProjectResult>,
-  onMenuEvent: (handler) => subscribe<MenuEvent>("menu:event", handler),
+  onMenuEvent: (handler) => subscribe<MenuEvent>(MENU_EVENT_CHANNEL, handler),
   confirmDiscard: (docName: string) =>
     ipcRenderer.invoke(
       API_CHANNELS.confirmDiscard,

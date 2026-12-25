@@ -149,6 +149,22 @@ describe("a saved project", () => {
     expect(isUnsaved()).toBe(false);
   });
 
+  it("says that a folder is gone that was saved collapsed (D12)", async () => {
+    const { disk, chooseInMenu } = start();
+    nextProject([
+      { path: "/gone", expanded: [] },
+      { path: "/pics", expanded: [] },
+    ]);
+    await chooseInMenu("menu:open");
+    expect(treeLines()).toEqual([
+      "gone",
+      "Folder not foundOpen folder…",
+      "pics",
+    ]);
+    expect(disk.listed).toEqual([]);
+    expect(isUnsaved()).toBe(false);
+  });
+
   it("is not unsaved when an open folder takes an unplaced image out of it", async () => {
     const { chooseInMenu } = start();
     const unplaced = [{ ...image("b"), filePath: "/pics/b.png" }];

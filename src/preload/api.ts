@@ -17,6 +17,7 @@ export const API_CHANNELS = {
   openImages: "mosaic:open-images",
   pickFolder: "mosaic:pick-folder",
   listFolder: "mosaic:list-folder",
+  missingFolders: "mosaic:missing-folders",
   watchFolders: "mosaic:watch-folders",
   readPaths: "mosaic:read-paths",
   showInFolder: "mosaic:show-in-folder",
@@ -59,6 +60,9 @@ export const MENU_EVENTS = {
 } as const;
 
 export type MenuEvent = (typeof MENU_EVENTS)[keyof typeof MENU_EVENTS];
+
+/** Main→renderer, with a `MenuEvent`. */
+export const MENU_EVENT_CHANNEL = "menu:event";
 
 /** Window ▸ <tab name>: carries the tab id, so it isn't a `MenuEvent`. */
 export const SELECT_TAB_CHANNEL = "menu:select-tab";
@@ -382,6 +386,8 @@ export interface MosaicApi {
   pickFolder(): Promise<string | null>;
   /** What lies directly in the folder. Never rejects. */
   listFolder(folder: string): Promise<FolderListing>;
+  /** Those that aren't there any more. It reads none of them. Never rejects. */
+  missingFolders(folders: string[]): Promise<string[]>;
   /**
    * Replaces the whole set of watched folders; subfolders aren't included. A
    * missing folder is tried again each time.

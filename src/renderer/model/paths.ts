@@ -29,6 +29,30 @@ export function isInFolders(folders: readonly string[], path: string): boolean {
   return folders.some((folder) => isInside(folder, path));
 }
 
+/** Windows keeps these in every drive, and Explorer hides them. */
+const SYSTEM_FOLDERS = new Set(["$recycle.bin", "system volume information"]);
+
+/** Whether the file tree leaves out a file or folder of this name. */
+export function isHiddenName(name: string): boolean {
+  return name.startsWith(".") || SYSTEM_FOLDERS.has(name.toLowerCase());
+}
+
+/**
+ * Whether the tree of these open folders can have the file: it lies in one of
+ * them, with no hidden folder or name on the way. The open folder itself, and
+ * what it lies in, can be hidden: the user chose it.
+ */
+export function isTreeFile(folders: readonly string[], path: string): boolean {
+  return folders.some(
+    (folder) =>
+      isInside(folder, path) &&
+      !pathKey(path)
+        .slice(pathKey(folder).length)
+        .split("/")
+        .some(isHiddenName),
+  );
+}
+
 /** The folders between `folder` and `path`, spelled as in `path`, outer first. */
 export function foldersBetween(folder: string, path: string): string[] {
   const out: string[] = [];

@@ -29,7 +29,7 @@ import {
 } from "./dialogs";
 import type { ExportProcess } from "./export/export-host";
 import { createExports } from "./export/exports";
-import { listFolder } from "./folders/list-folder";
+import { listFolder, missingFolders } from "./folders/list-folder";
 import { recentFolders } from "./folders/recent-folders";
 import {
   createFolderWatches,
@@ -252,6 +252,10 @@ function registerIpc(): void {
 
   ipcMain.handle(API_CHANNELS.listFolder, (_event, folder: string) =>
     listFolder(folder),
+  );
+
+  ipcMain.handle(API_CHANNELS.missingFolders, (_event, folders: string[]) =>
+    missingFolders(folders),
   );
 
   ipcMain.on(API_CHANNELS.watchFolders, (event, folders: string[]) => {

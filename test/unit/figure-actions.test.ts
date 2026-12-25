@@ -2183,6 +2183,14 @@ describe("figureReducer with open folders", () => {
     expect(s.pool).toEqual([elsewhere]);
   });
 
+  it("keeps an unplaced image in a hidden folder, which the tree can't show", () => {
+    const hidden = { ...IMG_B, id: "h", filePath: "/x/.raw/a.png" };
+    const s = figureReducer(initialFigureState(), importImages([hidden]), [
+      "/x",
+    ]);
+    expect(s.pool).toEqual([hidden]);
+  });
+
   it("drops the images that didn't fit, and keeps moved ones", () => {
     let s = initialFigureState();
     s = figureReducer(s, placeImages([IMG_A, IMG_B], "panel-4"), ["/x"]);

@@ -4,6 +4,7 @@ import {
   type MenuItemConstructorOptions,
 } from "electron";
 import {
+  MENU_EVENT_CHANNEL,
   MENU_EVENTS,
   OPEN_RECENT_FOLDER_CHANNEL,
   SELECT_TAB_CHANNEL,
@@ -231,7 +232,8 @@ export function installMenu(
   // On macOS the menu outlives its window (⌘⇧W), and ⌘W or a stale
   // Window ▸ <tab> item would reach a destroyed webContents.
   const send = (event: MenuEvent): void => {
-    if (!window.isDestroyed()) window.webContents.send("menu:event", event);
+    if (!window.isDestroyed())
+      window.webContents.send(MENU_EVENT_CHANNEL, event);
   };
   const selectTab = (tabId: string): void => {
     if (!window.isDestroyed()) {

@@ -5,7 +5,12 @@ import type {
 } from "../../../preload/api";
 import { basename } from "../../basename";
 import type { FolderSet } from "../../model/folders";
-import { foldersBetween, isInside, pathKey } from "../../model/paths";
+import {
+  foldersBetween,
+  isInside,
+  isTreeFile,
+  pathKey,
+} from "../../model/paths";
 
 /** One line of the file tree, a depth of 0 being an open folder's. */
 export type TreeRow =
@@ -34,7 +39,8 @@ export type TreeRow =
 
 /**
  * The tree from the top, as one flat list. `listings` goes by `pathKey`. An
- * expanded folder without one is still being read, and has nothing below it.
+ * expanded folder without one is still being read, and has nothing below it. An
+ * open folder that is missing says so also when it is collapsed.
  */
 export function treeRows(
   folders: FolderSet,
@@ -48,8 +54,9 @@ export function treeRows(
     const expanded = expandedKeys.has(key);
     const isOpenFolder = depth === 0;
     rows.push({ kind: "folder", path, name, depth, isOpenFolder, expanded });
-    const listing = expanded ? listings.get(key) : undefined;
+    const listing = listings.get(key);
     if (listing === undefined) return;
+    if (!expanded && !(isOpenFolder && isMissing(listing))) return;
     const below = depth + 1;
     if (!listing.ok || listing.entries.length === 0) {
       const note = listing.ok ? "empty" : listing.reason;
@@ -68,6 +75,36 @@ export function treeRows(
 
   for (const path of folders.open) addFolder(path, nameOf(path), 0);
   return rows;
+}
+
+export function isMissing(listing: FolderListing | undefined): boolean {
+  return listing?.ok === false && listing.reason === "missing";
+}
+
+/**
+ * Whether the tree has the file, once the folders on the way are expanded. One
+ * that wasn't read yet is taken to have it, or every image of a project would
+ * be missing from the tree until its folders are read.
+ */
+export function canShow(
+  open: readonly string[],
+  listings: ReadonlyMap<string, FolderListing>,
+  path: string,
+): boolean {
+  if (!isTreeFile(open, path)) return false;
+  const top = open.find((folder) => isInside(folder, path))!;
+  const folders = [top, ...foldersBetween(top, path)].map(pathKey);
+  return folders.every((folder, i) => {
+    const listing = listings.get(folder);
+    if (listing === undefined) return true;
+    const next = folders[i + 1];
+    const kind = next === undefined ? "image" : "folder";
+    const key = next ?? pathKey(path);
+    return (
+      listing.ok &&
+      listing.entries.some((e) => e.kind === kind && pathKey(e.path) === key)
+    );
+  });
 }
 
 /** A drive, and "/", have no name but their path. */

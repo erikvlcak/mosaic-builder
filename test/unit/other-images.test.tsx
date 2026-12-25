@@ -8,6 +8,7 @@ import {
 } from "../../src/renderer/model/figure-state";
 import { otherImages } from "../../src/renderer/model/other-images";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
+import { isInFolders } from "../../src/renderer/model/paths";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import {
   fakeDisk,
@@ -15,6 +16,7 @@ import {
   fileRow,
   openInApp,
   otherLines,
+  projectOf,
   sendDrag,
   settled,
   stubBrowser,
@@ -45,7 +47,7 @@ function figureOf(pool: ImagePoolItem[], placed: number): FigureState {
 }
 
 describe("otherImages", () => {
-  it("has one entry for each file outside the open folders, in the pool's order", () => {
+  it("has one entry for each file that isn't in the tree, in the pool's order", () => {
     const state = figureOf(
       [
         from("1", "/old/b.png"),
@@ -56,7 +58,11 @@ describe("otherImages", () => {
       ],
       3,
     );
-    expect(otherImages(state, ["/pics"])).toEqual([
+    const isIn =
+      (...folders: string[]) =>
+      (path: string) =>
+        isInFolders(folders, path);
+    expect(otherImages(state, isIn("/pics"))).toEqual([
       {
         path: "/old/b.png",
         name: "b.png",
@@ -72,7 +78,7 @@ describe("otherImages", () => {
         placed: 1,
       },
     ]);
-    expect(otherImages(state, ["/pics", "/old"])).toEqual([]);
+    expect(otherImages(state, isIn("/pics", "/old"))).toEqual([]);
   });
 });
 
@@ -158,6 +164,49 @@ describe("Other images", () => {
       true,
     ]);
     expect(await savedPaths()).toEqual(["/pics/a.png"]);
+  });
+
+  it("gets a placed image whose file is gone from its open folder (D16)", async () => {
+    const pool = [from("1", "/pics/a.png"), from("2", "/pics/sub/c.png")];
+    const disk = await start(figureOf(pool, 2));
+    await disk.change("/pics", ["sub/", "a.png", "b.png"]);
+    await disk.open("/pics");
+    expect(otherLines()).toEqual([]);
+    await disk.change("/pics", ["b.png"]);
+    expect(otherLines()).toEqual(["a.png✓", "c.png✓"]);
+    await disk.change("/pics", ["sub/", "a.png", "b.png"]);
+    expect(otherLines()).toEqual([]);
+    expect(treeLines()).toEqual(["pics", "sub✓ 1", "a.png✓", "b.png"]);
+  });
+
+  it("get none while the folders of a project are read for the first time", async () => {
+    let answer = () => {};
+    const { api } = fakeDisk({ "/pics": ["a.png"] });
+    const project = projectOf(figureOf([from("1", "/pics/a.png")], 1));
+    const folders = [{ path: "/pics", expanded: ["."] }];
+    await openInApp(initialFigureState(), {
+      ...api,
+      loadProject: () => Promise.resolve({ ...project, folders }),
+      listFolder: (folder) =>
+        new Promise((resolve) => {
+          answer = () => void api.listFolder(folder).then(resolve);
+        }),
+    });
+    expect([treeLines(), otherLines()]).toEqual([["pics"], []]);
+    answer();
+    await settled();
+    expect([treeLines(), otherLines()]).toEqual([["pics", "a.png✓"], []]);
+  });
+
+  it("get a file added from a hidden folder, which stays unread", async () => {
+    const disk = await start(figureOf([], 0));
+    await disk.open("/pics");
+    await add("/pics/.raw/x.png");
+    expect(otherLines()).toEqual(["x.png×"]);
+    expect(isHighlighted("x.png")).toBe(true);
+    expect(await savedPaths()).toEqual(["/pics/.raw/x.png"]);
+    expect(disk.watched).toEqual(["/pics"]);
+    expect(disk.listed).not.toContain("/pics/.raw");
   });
 
   it("get what is added from elsewhere, each file once, in one undo step", async () => {

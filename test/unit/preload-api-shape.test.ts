@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { API_CHANNELS, type MosaicApi } from "../../src/preload/api";
+import {
+  API_CHANNELS,
+  MENU_EVENT_CHANNEL,
+  type MosaicApi,
+} from "../../src/preload/api";
 
 describe("preload API contract", () => {
   it("declares stable channel names", () => {
@@ -11,6 +15,7 @@ describe("preload API contract", () => {
     expect(API_CHANNELS.openImages).toBe("mosaic:open-images");
     expect(API_CHANNELS.pickFolder).toBe("mosaic:pick-folder");
     expect(API_CHANNELS.listFolder).toBe("mosaic:list-folder");
+    expect(API_CHANNELS.missingFolders).toBe("mosaic:missing-folders");
     expect(API_CHANNELS.watchFolders).toBe("mosaic:watch-folders");
     expect(API_CHANNELS.readPaths).toBe("mosaic:read-paths");
     expect(API_CHANNELS.showInFolder).toBe("mosaic:show-in-folder");
@@ -19,6 +24,7 @@ describe("preload API contract", () => {
     expect(API_CHANNELS.loadPreview).toBe("mosaic:load-preview");
     expect(API_CHANNELS.projectSave).toBe("mosaic:project-save");
     expect(API_CHANNELS.projectLoad).toBe("mosaic:project-load");
+    expect(MENU_EVENT_CHANNEL).toBe("menu:event");
   });
 
   it("MosaicApi shape", () => {
@@ -33,6 +39,7 @@ describe("preload API contract", () => {
       openImages: () => Promise.resolve({ canceled: true }),
       pickFolder: () => Promise.resolve(null),
       listFolder: () => Promise.resolve({ ok: true, entries: [] }),
+      missingFolders: () => Promise.resolve([]),
       watchFolders: () => {},
       onFolderChanged: () => () => {},
       readPaths: () => Promise.resolve({ folders: [], files: [], refused: [] }),

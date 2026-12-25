@@ -138,6 +138,8 @@ export function fakeDisk(folders: FakeFolders) {
         const entries = names.map((name) => entryOf(folder, name));
         return Promise.resolve({ ok: true, entries });
       },
+      missingFolders: (all) =>
+        Promise.resolve(all.filter((folder) => folders[folder] === undefined)),
       watchFolders: (all) => {
         disk.watched = all;
       },

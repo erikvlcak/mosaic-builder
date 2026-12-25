@@ -26,7 +26,7 @@ import {
   type CellCoord,
 } from "./merge";
 import type { Annotation, AnnotationKind } from "./annotations";
-import { isInFolders, pathKey } from "./paths";
+import { isTreeFile, pathKey } from "./paths";
 import type { Corner as AnnoCorner, GlobalAnnoStyle } from "./global-style";
 import { followImages, followPanels } from "./relocate-anno";
 import { sameValue } from "./same-value";
@@ -464,10 +464,10 @@ function withAnnotation(s: FigureState, ann: Annotation): FigureState {
 /**
  * `s` without the images that no panel shows and nobody would miss. One whose
  * file is in an open folder goes: the file tree offers it again (file tree,
- * design D13). The others stay, because only "Other images" lists them. But it
- * lists files (D16), so a spare copy would be in the project unseen: one per
- * file stays, the one with the scale typed last, and none while a panel shows
- * the file. Returns `s` itself when none goes.
+ * design D13). The others stay, also those in a hidden folder, because only
+ * "Other images" lists them. But it lists files (D16), so a spare copy would be
+ * in the project unseen: one per file stays, the one with the scale typed last,
+ * and none while a panel shows the file. Returns `s` itself when none goes.
  */
 export function withoutUnplaced(
   s: FigureState,
@@ -484,7 +484,7 @@ export function withoutUnplaced(
   );
   const waiting = new Map<string, string>();
   for (const { id, filePath, calibration } of unplaced) {
-    if (isInFolders(openFolders, filePath)) continue;
+    if (isTreeFile(openFolders, filePath)) continue;
     const key = pathKey(filePath);
     if (shown.has(key)) continue;
     if (!waiting.has(key) || calibration?.source === "manual") {

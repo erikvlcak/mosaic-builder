@@ -292,10 +292,10 @@ export const DocumentView = memo(function DocumentView({
     reveal: folders.reveal,
     pushToast,
   });
-  const treeRows = folders.rows;
+  const { rows: treeRows, canShow } = folders;
   const others = useMemo(
-    () => otherImages({ pool: state.pool, panels: state.panels }, openFolders),
-    [state.pool, state.panels, openFolders],
+    () => otherImages({ pool: state.pool, panels: state.panels }, canShow),
+    [state.pool, state.panels, canShow],
   );
   const {
     placeable,

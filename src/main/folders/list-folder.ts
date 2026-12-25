@@ -2,10 +2,8 @@ import type { Dirent } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { FolderEntry, FolderListing } from "../../preload/api";
+import { isHiddenName } from "../../renderer/model/paths";
 import { mimeFromExt } from "../mime";
-
-/** Windows keeps these in every drive, and Explorer hides them. */
-const SYSTEM_FOLDERS = new Set(["$recycle.bin", "system volume information"]);
 
 const byName = new Intl.Collator(undefined, { numeric: true });
 
@@ -28,6 +26,22 @@ export async function listFolder(folder: string): Promise<FolderListing> {
   return { ok: true, entries };
 }
 
+/** Those that aren't there any more. It reads none of them. Never rejects. */
+export async function missingFolders(
+  folders: readonly string[],
+): Promise<string[]> {
+  const missing = await Promise.all(folders.map(isMissing));
+  return folders.filter((_, i) => missing[i]);
+}
+
+async function isMissing(folder: string): Promise<boolean> {
+  try {
+    return !(await stat(folder)).isDirectory();
+  } catch (err) {
+    return isGone(err);
+  }
+}
+
 /** Whether a failed read means that there is no such folder. */
 export function isGone(err: unknown): boolean {
   const { code } = err as NodeJS.ErrnoException;
@@ -40,9 +54,7 @@ async function entryOf(
   item: Dirent,
 ): Promise<FolderEntry | null> {
   const { name } = item;
-  if (name.startsWith(".") || SYSTEM_FOLDERS.has(name.toLowerCase())) {
-    return null;
-  }
+  if (isHiddenName(name)) return null;
   const entryPath = path.join(folder, name);
   const mime = mimeFromExt(name);
   if (item.isDirectory()) return { kind: "folder", name, path: entryPath };

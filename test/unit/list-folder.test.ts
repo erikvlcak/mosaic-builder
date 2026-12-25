@@ -1,6 +1,6 @@
 import { chmod, mkdir, symlink, utimes, writeFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { listFolder } from "../../src/main/folders/list-folder";
+import { listFolder, missingFolders } from "../../src/main/folders/list-folder";
 import { tempDir } from "../helpers/temp-dir";
 
 const at = tempDir("list");
@@ -88,5 +88,18 @@ describe("listFolder", () => {
       ok: false,
       reason: "unreadable",
     });
+  });
+});
+
+describe("missingFolders", () => {
+  it("gives those that are gone, not those that can't be read", async () => {
+    await mkdir(at("there"));
+    await mkdir(at("shut/inner"), { recursive: true });
+    await writeFile(at("a-file"), "");
+    await chmod(at("shut"), 0o000);
+    const folders = ["there", "no-more", "a-file", "shut", "shut/inner"];
+    const missing = await missingFolders(folders.map((name) => at(name)));
+    await chmod(at("shut"), 0o700);
+    expect(missing).toEqual([at("no-more"), at("a-file")]);
   });
 });

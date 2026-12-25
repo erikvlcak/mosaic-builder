@@ -19,6 +19,7 @@ import {
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import {
   fakeDisk,
+  type FakeFolders,
   filePanel,
   fileRow,
   openInApp,
@@ -31,6 +32,8 @@ import {
 import { image } from "../helpers/figures";
 
 stubBrowser();
+
+const noop = () => {};
 
 const scrolledTo = vi.fn<(line: string | null) => void>();
 beforeEach(() => {
@@ -207,6 +210,92 @@ describe("keeping up with the disk (B4)", () => {
     fireEvent.click(folderRow("pics"));
     await settled();
     expect(new Set(disk.listed)).toEqual(new Set(["/pics", "/pics/sub"]));
+  });
+
+  it("follows a collapsed folder that goes away and comes back (D7)", async () => {
+    const folders: FakeFolders = { "/pics": ["a.png"] };
+    const disk = fakeDisk(folders);
+    stubApi(disk.api);
+    render(<App />);
+    await disk.open("/pics");
+    fireEvent.click(folderRow("pics"));
+    await settled();
+    disk.listed.length = 0;
+
+    delete folders["/pics"];
+    fireEvent.focus(window);
+    await settled();
+    expect(treeLines()).toEqual(["pics", "Folder not foundOpen folder…"]);
+    folders["/pics"] = ["a.png"];
+    fireEvent.focus(window);
+    await settled();
+    expect(treeLines()).toEqual(["pics"]);
+    expect(disk.listed).toEqual([]);
+  });
+
+  it("never puts an older check for a collapsed folder over its listing", async () => {
+    const disk = fakeDisk({ "/pics": ["a.png"] });
+    const answers: ((missing: string[]) => void)[] = [];
+    stubApi({
+      ...disk.api,
+      missingFolders: () => new Promise((resolve) => answers.push(resolve)),
+    });
+    render(<App />);
+    await disk.open("/pics");
+    const toggle = async () => {
+      fireEvent.click(folderRow("pics"));
+      await settled();
+    };
+    await toggle();
+    fireEvent.focus(window);
+    expect(answers).toHaveLength(2);
+    await toggle();
+    answers[0]!(["/pics"]);
+    await settled();
+    expect(treeLines()).toEqual(["pics", "a.png"]);
+
+    await toggle();
+    answers[1]!(["/pics"]);
+    await settled();
+    expect(treeLines()).toEqual(["pics"]);
+    answers[2]!(["/pics"]);
+    await settled();
+    expect(treeLines()).toEqual(["pics", "Folder not foundOpen folder…"]);
+  });
+
+  it("draws nothing again when a check finds nothing new", async () => {
+    const folders: FakeFolders = { "/pics": [] };
+    const { api } = fakeDisk(folders);
+    const missingFolders = vi.fn(api.missingFolders);
+    const { result } = renderHook(() =>
+      useDocumentFolders({
+        api: { ...api, missingFolders },
+        initial: { open: ["/pics", "/gone"], expanded: [] },
+        isActive: true,
+        pushToast: noop,
+        onOpened: noop,
+      }),
+    );
+    await settled();
+    expect(result.current.rows.map((row) => row.kind)).toEqual([
+      "folder",
+      "folder",
+      "note",
+    ]);
+    const before = result.current;
+    fireEvent.focus(window);
+    await settled();
+    expect(missingFolders.mock.lastCall).toEqual([["/pics", "/gone"]]);
+    expect(result.current).toBe(before);
+
+    delete folders["/pics"];
+    fireEvent.focus(window);
+    act(() => result.current.close("/pics"));
+    await settled();
+    expect(result.current.rows).toHaveLength(2);
+    act(() => result.current.open("/pics"));
+    expect(result.current.rows).toHaveLength(3);
+    await settled();
   });
 
   it("does nothing in a background tab, and catches up when it is shown again (B-keep7)", async () => {
