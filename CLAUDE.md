@@ -186,7 +186,7 @@ Key modules (all under `src/renderer/`):
 
 The file tree offers what is on the disk; "Other images" below it lists the
 project's images that the tree can't show (`canShow`): their files are outside
-the open folders, in a hidden folder, or gone.
+the open folders, in a hidden folder or one that can't be read, or gone.
 
 - `hooks/useDocumentFolders.ts` has the open and expanded folders of a document,
   outside `FigureState`: Undo never changes them. **Only the active tab lists

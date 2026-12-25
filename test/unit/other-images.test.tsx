@@ -12,6 +12,7 @@ import { isInFolders } from "../../src/renderer/model/paths";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import {
   fakeDisk,
+  type FakeFolders,
   filePanel,
   fileRow,
   openInApp,
@@ -302,6 +303,34 @@ describe("Other images", () => {
       "/old/z.png",
       "/pics/a.png",
     ]);
+  });
+
+  it("get no file that was saved into a collapsed folder and then placed (D16)", async () => {
+    const folders: FakeFolders = {
+      "/pics": ["sub/", "gone.png"],
+      "/pics/sub": ["a.png"],
+    };
+    const disk = fakeDisk(folders);
+    await start(figureOf([from("1", "/pics/gone.png")], 1), disk.api);
+    await disk.open("/pics");
+    fireEvent.click(filePanel().getByText("sub"));
+    await settled();
+    fireEvent.click(filePanel().getByText("sub"));
+    await disk.change("/pics", ["sub/"]);
+    expect(otherLines()).toEqual(["gone.png✓"]);
+    folders["/pics/sub"] = ["a.png", "new.png"];
+    await pickFor("0-1", "/pics/sub/new.png");
+    expect(otherLines()).toEqual(["gone.png✓"]);
+
+    fireEvent.click(filePanel().getByText("pics"));
+    await settled();
+    expect(otherLines()).toEqual(["gone.png✓"]);
+    folders["/pics"] = ["sub/", "newer.png"];
+    await pickFor("1-0", "/pics/newer.png");
+    expect(otherLines()).toEqual([]);
+    fireEvent.click(filePanel().getByText("pics"));
+    await settled();
+    expect(otherLines()).toEqual(["gone.png✓"]);
   });
 
   it("an image that waits is placed when it is picked again for a panel", async () => {

@@ -15,7 +15,7 @@ import {
   toggleFolder,
   type FolderSet,
 } from "../model/folders";
-import { isInFolders, isTreeFile, pathKey } from "../model/paths";
+import { isInFolders, isInside, isTreeFile, pathKey } from "../model/paths";
 import { sameValue } from "../model/same-value";
 import type { Toast } from "./useToasts";
 
@@ -34,6 +34,11 @@ export interface DocumentFolders {
   rows: readonly TreeRow[];
   /** Whether the tree has the file, as far as its folders have been read. */
   canShow: (this: void, path: string) => boolean;
+  /**
+   * For files that were just read. The listing of a collapsed folder can be
+   * older than they are, and says nothing about them any more.
+   */
+  noteFound: (this: void, paths: readonly string[]) => void;
   /** The row to scroll to and highlight; `times` grows with each one. */
   shown: { path: string; times: number } | null;
   /** Shows the folder where it is when it is in the tree already. */
@@ -212,6 +217,11 @@ export function useDocumentFolders({
     },
     [change, show],
   );
+  const noteFound = useCallback(
+    (paths: readonly string[]): void =>
+      setTree((tree) => withFound(tree, paths)),
+    [],
+  );
   const replaceAll = useCallback(
     (set: FolderSet): void => {
       change(() => set);
@@ -222,15 +232,22 @@ export function useDocumentFolders({
 
   const rows = useMemo(() => treeRows(folders, listings), [folders, listings]);
   const { open: openFolders } = folders;
-  const canShow = useCallback(
-    (path: string): boolean => isShown(openFolders, listings, path),
-    [openFolders, listings],
-  );
+  const canShow = useMemo(() => {
+    // Asked about every image on each move of a drag, and a folder can have
+    // thousands of files.
+    const known = new Map<string, boolean>();
+    return (path: string): boolean => {
+      const answer = known.get(path) ?? isShown(openFolders, listings, path);
+      known.set(path, answer);
+      return answer;
+    };
+  }, [openFolders, listings]);
   return useMemo(
     () => ({
       folders,
       rows,
       canShow,
+      noteFound,
       shown,
       open,
       pickAndOpen,
@@ -243,6 +260,7 @@ export function useDocumentFolders({
       folders,
       rows,
       canShow,
+      noteFound,
       shown,
       open,
       pickAndOpen,
@@ -289,6 +307,25 @@ function withChecked(
       }
       return isMissing(now.listings.get(key)) ? withoutListing(now, key) : now;
     }, tree);
+}
+
+/** `tree` itself when it has them all, or has read none of their folders. */
+function withFound(tree: Tree, paths: readonly string[]): Tree {
+  const { folders, listings } = tree;
+  const lacking = paths.filter(
+    (path) =>
+      isTreeFile(folders.open, path) && !isShown(folders.open, listings, path),
+  );
+  if (lacking.length === 0) return tree;
+  // Those on screen are read again when they change.
+  const onScreen = new Set(foldersOnScreen(folders).map(pathKey));
+  const kept = [...listings].filter(
+    ([key]) =>
+      onScreen.has(key) || !lacking.some((path) => isInside(key, path)),
+  );
+  return kept.length === listings.size
+    ? tree
+    : { ...tree, listings: new Map(kept) };
 }
 
 function withoutListing(tree: Tree, key: string): Tree {

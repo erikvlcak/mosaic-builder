@@ -29,6 +29,8 @@ export interface FilePlacementDeps {
   openFolder: (folder: string) => void;
   /** Highlights the file where the left panel lists it. */
   reveal: (path: string) => void;
+  /** Tells the tree of files that were just read. */
+  noteFound: (paths: readonly string[]) => void;
   pushToast: (t: Omit<Toast, "id">) => void;
 }
 
@@ -72,6 +74,7 @@ export function useFilePlacement({
   dispatch,
   openFolder,
   reveal,
+  noteFound,
   pushToast,
 }: FilePlacementDeps): FilePlacement {
   /** Gives what to say about those that don't fit. */
@@ -85,12 +88,13 @@ export function useFilePlacement({
       const room =
         start === undefined ? 0 : panelsToFill(state.panels, start).length;
       if (start !== undefined) {
+        noteFound(files.map((file) => file.filePath));
         dispatch(placeImages(itemsToPlace(files, state), start));
       }
       const left = files.slice(room);
       return left.length > 0 ? [noRoomFor(left, commit())] : [];
     },
-    [commit, dispatch],
+    [commit, dispatch, noteFound],
   );
 
   const lastPlaced = useRef<Promise<void>>(Promise.resolve());

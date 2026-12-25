@@ -290,6 +290,7 @@ export const DocumentView = memo(function DocumentView({
     dispatch,
     openFolder: folders.open,
     reveal: folders.reveal,
+    noteFound: folders.noteFound,
     pushToast,
   });
   const { rows: treeRows, canShow } = folders;

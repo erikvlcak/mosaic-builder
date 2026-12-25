@@ -263,6 +263,37 @@ describe("keeping up with the disk (B4)", () => {
     expect(treeLines()).toEqual(["pics", "Folder not foundOpen folder…"]);
   });
 
+  it("checks for missing folders in the active tab only, and not over a read on its way", async () => {
+    const answers: ((missing: string[]) => void)[] = [];
+    const api = {
+      ...fakeDisk({}).api,
+      listFolder: () => new Promise<FolderListing>(noop),
+      missingFolders: () =>
+        new Promise<string[]>((resolve) => answers.push(resolve)),
+    };
+    const initial = { open: ["/pics"], expanded: [] };
+    const { result, rerender } = renderHook(
+      ({ isActive }) =>
+        useDocumentFolders({
+          api,
+          initial,
+          isActive,
+          pushToast: noop,
+          onOpened: noop,
+        }),
+      { initialProps: { isActive: false } },
+    );
+    fireEvent.focus(window);
+    expect(answers).toHaveLength(0);
+    rerender({ isActive: true });
+    expect(answers).toHaveLength(1);
+
+    act(() => result.current.toggle("/pics"));
+    answers[0]!(["/pics"]);
+    await settled();
+    expect(result.current.rows.map((row) => row.kind)).toEqual(["folder"]);
+  });
+
   it("draws nothing again when a check finds nothing new", async () => {
     const folders: FakeFolders = { "/pics": [] };
     const { api } = fakeDisk(folders);
