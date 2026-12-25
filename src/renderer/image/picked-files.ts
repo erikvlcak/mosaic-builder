@@ -50,8 +50,7 @@ export function itemsToPlace(
   files: readonly OpenedImageDto[],
   state: Pick<FigureState, "pool" | "panels">,
 ): ImagePoolItem[] {
-  const placed = new Set(state.panels.map((p) => p.imageId));
-  const waiting = state.pool.filter((item) => !placed.has(item.id));
+  const waiting = waitingImages(state);
   return files.flatMap((file) => {
     const at = waiting.findIndex(
       (item) => pathKey(item.filePath) === pathKey(file.filePath),
@@ -62,21 +61,32 @@ export function itemsToPlace(
   });
 }
 
+/** The images of the project that no panel shows. "Other images" lists them. */
+export function waitingImages(
+  state: Pick<FigureState, "pool" | "panels">,
+): ImagePoolItem[] {
+  const placed = new Set(state.panels.map((p) => p.imageId));
+  return state.pool.filter((item) => !placed.has(item.id));
+}
+
 /**
- * What to tell the user about a batch: at most one toast of each kind, because
- * a toast per file would push the first ones out of the tray.
+ * What to tell the user about a batch, `infos` first: at most one toast of each
+ * kind, because a toast per file would push the first ones out of the tray.
  */
-export function importNotices(r: {
-  files: readonly OpenedImageDto[];
-  refused: readonly string[];
-}): { kind: "error" | "info"; message: string }[] {
-  const multiPage = pageNotices(r.files);
+export function importNotices(
+  r: {
+    files: readonly OpenedImageDto[];
+    refused: readonly string[];
+  },
+  infos: readonly string[] = [],
+): { kind: "error" | "info"; message: string }[] {
+  const allInfos = [...infos, ...pageNotices(r.files)];
   const notices: ReturnType<typeof importNotices> = [];
   if (r.refused.length > 0) {
     notices.push({ kind: "error", message: oneMessage(r.refused) });
   }
-  if (multiPage.length > 0) {
-    notices.push({ kind: "info", message: oneMessage(multiPage) });
+  if (allInfos.length > 0) {
+    notices.push({ kind: "info", message: oneMessage(allInfos) });
   }
   return notices;
 }

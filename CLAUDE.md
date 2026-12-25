@@ -64,14 +64,16 @@ src/renderer/  React 18 UI. No Node access; all OS work goes through `window.api
 
 **`src/preload/api.ts` is the single source of truth for the IPC contract.**
 The renderer imports it as types only. Every channel string is a constant
-there: `API_CHANNELS`, `MENU_EVENTS` and `APP_EVENTS`, plus
-`SELECT_TAB_CHANNEL` and `EXPORT_PROGRESS_CHANNEL`, whose messages carry data.
+there: `API_CHANNELS`, `MENU_EVENTS` and `APP_EVENTS`, plus those whose
+messages carry data: `SELECT_TAB_CHANNEL`, `OPEN_RECENT_FOLDER_CHANNEL`,
+`FOLDER_CHANGED_CHANNEL` and `EXPORT_PROGRESS_CHANNEL`.
 Add a feature touching IPC? Update `api.ts` first, then both sides.
 
 ### Renderer architecture
 
-`App.tsx` is only a shell: top bar, tab strip, theme, toasts and the one
-subscription to menu and app events. Each open figure is a
+`App.tsx` is only a shell: top bar, tab strip, theme, toasts, the one
+subscription to menu and app events, and what all tabs share of the left panel
+(its width, the recent folders, the previews). Each open figure is a
 **`DocumentView.tsx`** with its own reducer, undo history, zoom, selection and
 tool. **All of them stay mounted**; background tabs are `display: none` (see
 "Background tabs" below). `tabs/useTabs.ts` owns the tab list and every tab
@@ -97,12 +99,17 @@ Key modules (all under `src/renderer/`):
   panels (non-overlapping rectangles partitioning a `rows × cols` grid;
   merged panels carry `rowSpan`/`colSpan` > 1), gutter, annotations,
   globalStyle, letterOverrides. Invariant: panels exactly partition the grid.
+  One image id sits in at most one panel, so a file that two panels show is two
+  images of the pool.
 
 - **`model/figure-actions.ts`** — `FigureAction` discriminated union + the
   `figureReducer` switch (with an exhaustiveness guard at the bottom). Action
   creators are colocated; UI never builds raw action objects. The reducer
   is pure and rejects invalid transitions by returning the same state
-  reference (so `===` short-circuits propagate).
+  reference (so `===` short-circuits propagate). It also decides what stays in
+  the project: an image that no panel shows leaves the pool, in the same undo
+  step, when its file lies in an open folder. **No caller removes it, or checks
+  the folders itself.**
 
 - **`model/figure-derivations.ts`** — `deriveFigure(state, opts)` produces
   the immutable `Figure` shape consumed by render code: turns panels into
@@ -142,22 +149,28 @@ Key modules (all under `src/renderer/`):
   letter, style and gutter fields) mutate state without pushing history.**
   Call `history.commit()` on `pointerup`/blur to seal a drag/edit into one
   undo step. `RESET_TO_STATE` (project load) clears history wholesale.
-  Capped at `MAX_HISTORY = 50` entries (`state/history.ts`).
+  Capped at `MAX_HISTORY = 50` entries (`state/history.ts`). It also hands the
+  reducer the open folders (`setOpenFolders`), which are no part of
+  `FigureState`.
 
 - **`hooks/useFieldCommit.ts`** — debounced commit helper for property-form
   inputs; pairs with the transient-action pattern above. A change that is
   complete at once (a toggle, a select) calls `markDirty()`, then `flush()`:
   `flush()` alone does nothing.
 
-- **`dnd/`** — HTML5 drag/drop payloads (`drag-payload.ts`) and the
-  reducer-action mapper (`dispatch-drop.ts`). Drops dispatch one of
-  `placeIntoPanel`, `swapPanels`, `replaceIntoPanel`.
+- **`dnd/`** — HTML5 drag/drop. During a drag only its types can be read, so
+  each kind has its own (`dragKindOf`). A panel's image is moved or swapped, by
+  the handlers on the panels and the annotation layer (`dispatch-drop.ts`).
+  Files, from the left panel or another app, are copied in, by the one handler
+  on the document's root (`hooks/useFileDrops.ts`).
 
 - **`image/`** — the editor's pictures. The renderer never sees an
   original: it draws from **working copies** (8-bit RGBA, at most 2048 px).
   `working-copy-store.ts` follows `state.pool` and loads them one at a time;
   `hooks/useWorkingCopies.ts` hands them to `DocumentView`. Import, undo,
   relink and project load only change the pool, **never set a bitmap**.
+  The left panel's small pictures are previews (`preview-store.ts`), and only
+  one that something wants is sure to stay.
   `ImagePoolItem.width`/`height` are always the original's. Loading,
   unreadable and missing are the store's state, not `FigureState`'s.
 
@@ -166,13 +179,31 @@ Key modules (all under `src/renderer/`):
   tiles (`export/overlay-tiles.ts`). Sizes and limits: `model/export-size.ts`,
   which main uses too.
 
+### The left panel (`components/FileTree/`)
+
+The file tree offers what is on the disk; "Other images" below it lists the
+project's images outside the open folders, which the tree can't show.
+
+- `hooks/useDocumentFolders.ts` has the open and expanded folders of a document,
+  outside `FigureState`: Undo never changes them. **Only the active tab lists
+  and watches**, because `watchFolders` replaces the window's whole set.
+- `usePlaceableFiles` is the selection and the drag, `useFilePlacement` the way
+  into the figure, for clicks, keys and drops alike. It reads the headers first,
+  one batch after the other, so go by the state that `commit()` gives there,
+  never by the state last drawn.
+- **Compare paths only through `model/paths.ts`**, never with `===`: macOS and
+  Windows spell one folder in several ways. The original spelling is what is
+  shown, saved and sent to main.
+
 ### Reading images (`src/main/images/`)
 
-- **`sharp` runs only in the two helper processes** (`image-helper.ts` and
+- **`sharp` runs only in helper processes** (`image-helper.ts` and
   `export-helper.ts`), so nothing that `src/main/index.ts` imports may import
   it: a crash in native decoding must not take the unsaved tabs with it.
   `helper-host.ts` (main's side) sends the image helper one request at a time
-  and starts a new one after a crash.
+  and starts a new one after a crash. The helper runs twice, the second one for
+  previews, so that a bad file in an open folder can't hold up an import. A
+  request can't be taken back: the preview store asks for one at a time.
 - `read-image.ts` reads headers and makes the working copies. A file it can't
   use is refused with an `ImageRefusedError`, whose reason the user reads.
 - `tiff-tags.ts` reads a TIFF's tags itself, before `sharp` sees the file:
@@ -198,8 +229,9 @@ Key modules (all under `src/renderer/`):
 
 > **Verbs are fixed; modes change only the subject.** Scroll pans;
 > `⌘`/`Ctrl`+scroll and pinch zoom; drag moves the thing under the
-> cursor; `Space`+drag and middle-drag always pan the viewport; a
-> right-click opens the menu of the topmost object; `Esc` unwinds one level.
+> cursor, and copies a file into the figure; `Space`+drag and middle-drag
+> always pan the viewport; a right-click opens the menu of the topmost object;
+> `Esc` unwinds one level.
 
 All gesture-routing precedence lives in **`interaction/resolve.ts`**
 (pure functions, table-driven tests): `resolveWheel`,
@@ -245,7 +277,7 @@ goes through `useMenu().run`, which makes it one undo step. Gray is
 
 `DocumentMenu.tsx` maps a `MenuTarget` to its items. A new item goes into that
 target's component, with what it calls in `MenuEnv`; pass the target's ids,
-because the selection can be something else (a tray image, the framed panel).
+because the selection can be something else (files, the framed panel).
 A new object needs a `MenuTarget` kind, and the compiler lists the switches
 to extend. Render a menu outside the thing it is about: React events bubble
 through the portal.
@@ -276,10 +308,11 @@ into `FigureState`.
 - `model/serialize.ts` translates between runtime `FigureState` (+ canvas)
   and on-disk `MosaicFile`. Computes posix `relPath` for pool images
   when the .mosaic file shares a root with the image; otherwise stores
-  absolute `filePath`.
+  absolute `filePath`. The open folders are saved the same way, at the root of
+  the file: under `state` they would get into the undo history.
 - `main/project-io.ts` owns disk I/O. Loader returns `images` (where each
-  file is now, with its header) and `missing` (paths to relink); the
-  renderer's `RelinkModal` resolves stragglers.
+  file is now, with its header), `folders` (where each one is now) and `missing`
+  (paths to relink); the renderer's `RelinkModal` resolves stragglers.
 
 ## Testing conventions
 

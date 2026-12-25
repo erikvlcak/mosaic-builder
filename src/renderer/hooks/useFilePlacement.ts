@@ -1,9 +1,15 @@
 import { useCallback, useMemo, useRef } from "react";
-import type { MosaicApi, OpenedImageDto } from "../../preload/api";
+import { flushSync } from "react-dom";
+import type {
+  MosaicApi,
+  OpenedImageDto,
+  ReadPathsResult,
+} from "../../preload/api";
 import {
   importNotices,
   itemsToPlace,
   poolItemsFrom,
+  waitingImages,
 } from "../image/picked-files";
 import {
   importImages,
@@ -16,10 +22,11 @@ import { pathKey } from "../model/paths";
 import type { Toast } from "./useToasts";
 
 export interface FilePlacementDeps {
-  api: Pick<MosaicApi, "readPaths">;
+  api: Pick<MosaicApi, "readPaths" | "pathOfFile">;
   /** Ends what is being edited, and gives the state of that very moment. */
   commit: () => FigureState;
   dispatch: (action: FigureAction) => void;
+  openFolder: (folder: string) => void;
   /** Highlights the file where the left panel lists it. */
   reveal: (path: string) => void;
   pushToast: (t: Omit<Toast, "id">) => void;
@@ -36,12 +43,16 @@ export interface FilePlacement {
     paths: readonly string[],
     panelId: string | null,
   ) => Promise<void>;
-  /** The same for files whose header was read already. */
-  placeOpened: (
+  /**
+   * For what is dropped from another app (file tree, design D17). Folders open
+   * in the tree; without a panel, images only join the project. Call it during
+   * the drop.
+   */
+  drop: (
     this: void,
-    files: readonly OpenedImageDto[],
+    files: readonly File[],
     panelId: string | null,
-  ) => void;
+  ) => Promise<void>;
   /**
    * For files that come in without a panel. One whose folder is open is in the
    * tree already, and stays out of the project (file tree, design D16).
@@ -53,11 +64,13 @@ export function useFilePlacement({
   api,
   commit,
   dispatch,
+  openFolder,
   reveal,
   pushToast,
 }: FilePlacementDeps): FilePlacement {
+  /** Gives what to say about those that don't fit. */
   const placeOpened = useCallback(
-    (files: readonly OpenedImageDto[], panelId: string | null): void => {
+    (files: readonly OpenedImageDto[], panelId: string | null): string[] => {
       // Not the state last drawn: two placements can come between two renders.
       const state = commit();
       // The panel can go away while the files are read.
@@ -68,33 +81,45 @@ export function useFilePlacement({
       if (start !== undefined) {
         dispatch(placeImages(itemsToPlace(files, state), start));
       }
-      const left = files.length - room;
-      if (left > 0) pushToast({ kind: "info", message: notPlaced(left) });
+      const left = files.slice(room);
+      return left.length > 0 ? [noRoomFor(left, commit())] : [];
     },
-    [commit, dispatch, pushToast],
+    [commit, dispatch],
   );
 
   const lastPlaced = useRef<Promise<void>>(Promise.resolve());
-  const place = useCallback(
-    (paths: readonly string[], panelId: string | null): Promise<void> => {
+  /** `takeIn` gets what lies at the paths, and gives what there is to say. */
+  const readInTurn = useCallback(
+    (
+      paths: readonly string[],
+      takeIn: (read: ReadPathsResult) => string[],
+      refused: readonly string[] = [],
+    ): Promise<void> => {
       const reading = api.readPaths([...paths]).catch((err: unknown) => {
         const message = err instanceof Error ? err.message : String(err);
         pushToast({ kind: "error", message });
         return null;
       });
       const before = lastPlaced.current;
-      async function placeInTurn(): Promise<void> {
+      async function takeInTurn(): Promise<void> {
         // A file that is quicker to read must not overtake an earlier one.
         await before;
         const read = await reading;
         if (read === null) return;
-        placeOpened(read.files, panelId);
-        for (const notice of importNotices(read)) pushToast(notice);
+        const all = { ...read, refused: [...refused, ...read.refused] };
+        const notices = importNotices(all, takeIn(read));
+        for (const notice of notices) pushToast(notice);
       }
-      lastPlaced.current = placeInTurn();
+      lastPlaced.current = takeInTurn();
       return lastPlaced.current;
     },
-    [api, placeOpened, pushToast],
+    [api, pushToast],
+  );
+
+  const place = useCallback(
+    (paths: readonly string[], panelId: string | null): Promise<void> =>
+      readInTurn(paths, (read) => placeOpened(read.files, panelId)),
+    [readInTurn, placeOpened],
   );
 
   const addOpened = useCallback(
@@ -110,13 +135,54 @@ export function useFilePlacement({
     [commit, dispatch, reveal],
   );
 
-  return useMemo(
-    () => ({ place, placeOpened, addOpened }),
-    [place, placeOpened, addOpened],
+  const drop = useCallback(
+    (files: readonly File[], panelId: string | null): Promise<void> => {
+      const paths = files.map((file) => api.pathOfFile(file));
+      // Such as a picture out of a browser or a mail.
+      const notOnDisk = files
+        .filter((_, i) => paths[i] === "")
+        .map(
+          ({ name }) =>
+            `${name} could not be opened: it has to be saved on this computer first.`,
+        );
+      function takeIn(read: ReadPathsResult): string[] {
+        // Rendered at once, because only then the reducer knows the folders,
+        // and leaves the files in them to the tree.
+        flushSync(() => read.folders.forEach((folder) => openFolder(folder)));
+        // The panel can go away while the files are read.
+        const isThere = commit().panels.some((p) => p.id === panelId);
+        if (isThere) return placeOpened(read.files, panelId);
+        addOpened(read.files);
+        return [];
+      }
+      return readInTurn(
+        paths.filter((path) => path !== ""),
+        takeIn,
+        notOnDisk,
+      );
+    },
+    [api, commit, readInTurn, openFolder, placeOpened, addOpened],
   );
+
+  return useMemo(() => ({ place, drop, addOpened }), [place, drop, addOpened]);
 }
 
-function notPlaced(count: number): string {
-  const images = count === 1 ? "1 image was" : `${count} images were`;
-  return `Not enough empty panels: ${images} not placed.`;
+/**
+ * Those that joined the project all the same are in "Other images". Any others
+ * stay where they came from, which is then the one thing true of all.
+ */
+function noRoomFor(
+  files: readonly OpenedImageDto[],
+  state: Pick<FigureState, "pool" | "panels">,
+): string {
+  const waiting = new Set(
+    waitingImages(state).map((item) => pathKey(item.filePath)),
+  );
+  const areListed = files.every((file) => waiting.has(pathKey(file.filePath)));
+  const one = files.length === 1;
+  const images = one ? "1 image" : `${files.length} images`;
+  const where = areListed
+    ? `${one ? "is" : "are"} in Other images`
+    : `${one ? "was" : "were"} not placed`;
+  return `Not enough empty panels: ${images} ${where}.`;
 }

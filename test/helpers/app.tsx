@@ -1,6 +1,18 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
-import type { FolderEntry, MenuEvent, MosaicApi } from "../../src/preload/api";
+import type {
+  FolderEntry,
+  MenuEvent,
+  MosaicApi,
+  OpenedImageDto,
+} from "../../src/preload/api";
 import { basename } from "../../src/renderer/basename";
 import { App } from "../../src/renderer/App";
 import type { FigureState } from "../../src/renderer/model/figure-state";
@@ -177,6 +189,75 @@ export const fileRow = (name: string): HTMLElement =>
     .find((row) => row !== null)!;
 
 /**
+ * A drag event as a browser sends it: jsdom has no DragEvent, and leaves out
+ * the pointer's place. False when the app has prevented the default.
+ */
+export function sendDrag(
+  type: "dragOver" | "dragLeave" | "drop",
+  target: Element,
+  [clientX, clientY]: readonly [number, number],
+  dataTransfer: object,
+): boolean {
+  const event = createEvent[type](target);
+  Object.defineProperties(event, {
+    clientX: { value: clientX },
+    clientY: { value: clientY },
+    dataTransfer: { value: dataTransfer },
+  });
+  return fireEvent(target, event);
+}
+
+/**
+ * Drops files from another app, as a browser does it: the app gets them only
+ * with the drop, and no drop where it doesn't want one. Gives what the pointer
+ * showed.
+ */
+export async function dropFiles(
+  target: Element,
+  paths: readonly string[],
+  point: readonly [number, number] = [0, 0],
+): Promise<string> {
+  const data = {
+    types: ["Files"],
+    files: [] as File[],
+    getData: () => "",
+    dropEffect: "none",
+  };
+  if (sendDrag("dragOver", target, point, data)) data.dropEffect = "none";
+  if (data.dropEffect !== "none") {
+    data.files = paths.map((path) => new File([], path));
+    if (sendDrag("drop", target, point, data)) {
+      throw new Error("A browser would open the file.");
+    }
+    data.files = [];
+  }
+  await settled();
+  return data.dropEffect;
+}
+
+/** By the name alone: `docx` is refused, and a folder has no dot. */
+const readPaths: MosaicApi["readPaths"] = (paths) => {
+  const isImage = (path: string) => /\.(png|jpe?g|tiff?)$/.test(path);
+  const others = paths.filter((path) => basename(path).includes("."));
+  return Promise.resolve({
+    folders: paths.filter((path) => !others.includes(path)),
+    files: others.filter(isImage).map(openedImage),
+    refused: others
+      .filter((path) => !isImage(path))
+      .map((path) => `${basename(path)} is not a PNG, JPEG or TIFF image.`),
+  });
+};
+
+export const openedImage = (filePath: string): OpenedImageDto => ({
+  filePath,
+  mime: "image/png",
+  width: 200,
+  height: 100,
+  bitDepth: 8,
+  pages: 1,
+});
+
+/**
  * Puts a `window.api` in place that can show images; `more` is what else the
  * test needs. Gives what chooses an item of the native menu, or a folder of
  * its Open Recent Folder, and waits until the app has done it. Needs
@@ -189,6 +270,8 @@ export function stubApi(
   let openRecentFolder: ((folder: string) => void) | undefined;
   const api: Partial<MosaicApi> = {
     ...fakeDisk({}).api,
+    readPaths,
+    pathOfFile: (file) => file.name,
     loadPreview: () =>
       Promise.resolve({
         ok: true,

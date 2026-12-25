@@ -285,10 +285,11 @@ export const DocumentView = memo(function DocumentView({
   >(null);
   const [croppingPanelId, setCroppingPanelId] = useState<string | null>(null);
   const [annotationEditing, setAnnotationEditing] = useState<boolean>(false);
-  const { place, addOpened } = useFilePlacement({
+  const { place, drop, addOpened } = useFilePlacement({
     api: window.api,
     commit: history.commit,
     dispatch,
+    openFolder: folders.open,
     reveal: folders.reveal,
     pushToast,
   });
@@ -973,7 +974,12 @@ export const DocumentView = memo(function DocumentView({
     panelRectsById: panelRectsByIdMemo,
     imagesById: imagesByIdMemo,
   };
+  const isModalOpen =
+    calibratingImageId !== null ||
+    croppingPanelId !== null ||
+    missingImages.length > 0;
   const fileDrops = useFileDrops({
+    enabled: !isModalOpen,
     scrollRef: scrollRef as React.RefObject<HTMLElement>,
     wrapperRef: wrapperRef as React.RefObject<HTMLElement>,
     figurePxPerCssPx: FIGURE_PX_W / zoom.cssW,
@@ -983,6 +989,7 @@ export const DocumentView = memo(function DocumentView({
       clearSelectedFiles();
       void place(paths, panelId);
     },
+    onDropFromSystem: (files, panelId) => void drop(files, panelId),
   });
   const documentMenu = useDocumentMenu({
     scrollRef: scrollRef as React.RefObject<HTMLElement>,
@@ -1009,11 +1016,7 @@ export const DocumentView = memo(function DocumentView({
       setActiveTool("select");
       setOpenStylePopover(null);
     },
-    keysEnabled:
-      isActive &&
-      calibratingImageId === null &&
-      croppingPanelId === null &&
-      missingImages.length === 0,
+    keysEnabled: isActive && !isModalOpen,
   });
   const closeMenu = documentMenu.close;
 

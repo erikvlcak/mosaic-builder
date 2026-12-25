@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { act, createEvent, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import type { MosaicApi, OpenedImageDto } from "../../src/preload/api";
 import {
   initialFigureState,
@@ -12,6 +12,7 @@ import {
   fakeDisk,
   fileRow,
   openInApp,
+  sendDrag,
   settled,
   stubBrowser,
   treeLines,
@@ -115,34 +116,20 @@ function dragFrom(source: Element) {
     effectAllowed: "uninitialized",
     dropEffect: "none",
   };
-  // jsdom has no DragEvent, and leaves out the pointer's place.
-  function send(
-    type: "dragOver" | "dragLeave" | "drop",
-    target: Element,
-    [clientX, clientY]: [number, number],
-  ): void {
-    const event = createEvent[type](target);
-    Object.defineProperties(event, {
-      clientX: { value: clientX },
-      clientY: { value: clientY },
-      dataTransfer: { value: dataTransfer },
-    });
-    fireEvent(target, event);
-  }
   fireEvent.dragStart(source, { dataTransfer });
   return {
     async over(target: Element, point: [number, number]): Promise<string> {
-      send("dragOver", target, point);
+      sendDrag("dragOver", target, point, dataTransfer);
       await twoFrames();
       return dataTransfer.dropEffect;
     },
     /** Out of the window. */
     async leave(target: Element): Promise<void> {
-      send("dragLeave", target, [0, 0]);
+      sendDrag("dragLeave", target, [0, 0], dataTransfer);
       await twoFrames();
     },
     async drop(target: Element, point: [number, number]): Promise<void> {
-      send("drop", target, point);
+      sendDrag("drop", target, point, dataTransfer);
       fireEvent.dragEnd(source);
       await settled();
     },
