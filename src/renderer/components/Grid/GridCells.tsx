@@ -306,7 +306,7 @@ function GridCellsImpl({
 
         // editing: no outline here — FrameChrome owns Frame-mode chrome.
         // Hover outline switches to a "not allowed" treatment for invalid drops
-        // (e.g., dropping a tray image whose source is already placed).
+        // (e.g., dropping an image on its own panel).
         const hoverInvalid =
           hoverPanelId === panel.id &&
           dragSource !== null &&

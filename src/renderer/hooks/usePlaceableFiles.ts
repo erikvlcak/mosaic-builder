@@ -21,6 +21,13 @@ export interface FileActions {
   place: (path: string) => void;
   /** The same for a double-click, whose own clicks have changed the selection. */
   placeDoubleClicked: (path: string) => void;
+  /** False for a file that can't be read. */
+  canPlace: (path: string) => boolean;
+  /**
+   * What a drag or a menu that starts on the file is about, which is selected
+   * from then on: the selection when the file is in it, else this file alone.
+   */
+  take: (path: string) => readonly string[];
   /** Gives the files that are dragged. */
   startDrag: (path: string) => readonly string[];
   endDrag: () => void;
@@ -38,8 +45,6 @@ interface PlaceableFilesDeps {
   files: readonly PreviewSource[];
   previews: PreviewStore;
   place: FilePlacement["place"];
-  /** Files were selected. */
-  onSelect: () => void;
   /** A drag ended, wherever. */
   onDragEnd: () => void;
   isActive: boolean;
@@ -66,7 +71,6 @@ export function usePlaceableFiles(deps: PlaceableFilesDeps): {
   const change = useCallback((next: FileSelection): void => {
     selectionRef.current = next;
     setSelection(next);
-    if (next.paths.length > 0) latest.current.onSelect();
   }, []);
   const clearSelection = useCallback(
     (): void => change(NO_FILES_SELECTED),
@@ -103,6 +107,11 @@ export function usePlaceableFiles(deps: PlaceableFilesDeps): {
       clearSelection();
       void latest.current.place(paths, null);
     }
+    function take(path: string): readonly string[] {
+      const paths = withSelected(path);
+      change({ paths, anchor: path });
+      return paths;
+    }
     return {
       select: (path, keys, clicks = 0) => {
         const before = selectionRef.current;
@@ -117,11 +126,13 @@ export function usePlaceableFiles(deps: PlaceableFilesDeps): {
         place(path);
       },
       place,
+      canPlace: (path) => withSelected(path).length > 0,
+      take,
       startDrag: (path) => {
-        const paths = withSelected(path);
-        change({ paths, anchor: path });
+        const paths = take(path);
         const { files } = latest.current;
-        setDragged(files.find((file) => file.path === paths[0]) ?? null);
+        const [first] = paths.map(pathKey);
+        setDragged(files.find((file) => pathKey(file.path) === first) ?? null);
         return paths;
       },
       endDrag: () => {

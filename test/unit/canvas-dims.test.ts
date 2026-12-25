@@ -31,7 +31,7 @@ describe("placedPoolImages", () => {
     expect(placed).toEqual([a]);
   });
 
-  it("returns empty when nothing is placed (unplaced tray images don't size)", () => {
+  it("returns empty when nothing is placed (unplaced images don't size)", () => {
     expect(placedPoolImages([img(4000, 3000)], new Set())).toEqual([]);
   });
 });

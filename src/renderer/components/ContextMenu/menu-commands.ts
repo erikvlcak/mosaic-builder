@@ -9,6 +9,7 @@ import {
 } from "../../model/figure-actions";
 import type { FigureState } from "../../model/figure-state";
 import type { PanelInteraction } from "../../model/panel-interaction";
+import { panelsShowing } from "../../model/used-files";
 import { emptySelection, setSelection } from "../../state/anno-selection";
 import { duplicateAnnotations, newSymbol } from "../Annotations/new-annotation";
 import type { MenuEnv } from "./DocumentMenu";
@@ -20,6 +21,8 @@ interface Args {
   symbolStyle: DefaultSymbolStyle;
   /** The canvas box of this document. */
   wrapperRef: RefObject<HTMLElement>;
+  /** The panel that is selected or framed. */
+  focusedPanelId: string | null;
   setPanelInteraction: Dispatch<SetStateAction<PanelInteraction>>;
   selectAnnotations: (ids: ReadonlySet<string>) => void;
   clearCells: () => void;
@@ -30,7 +33,7 @@ interface Args {
 
 /**
  * The commands that only the right-click menu has. What it shares with the
- * toolbar, the sidebar and the shortcuts is in `DocumentView`.
+ * toolbar, the side panels and the shortcuts is in `DocumentView`.
  */
 export function menuCommands({
   state,
@@ -38,6 +41,7 @@ export function menuCommands({
   hit,
   symbolStyle,
   wrapperRef,
+  focusedPanelId,
   setPanelInteraction,
   selectAnnotations,
   clearCells,
@@ -81,18 +85,17 @@ export function menuCommands({
     },
 
     // Selecting alone never scrolls (right-click menu, design D18).
-    onShowInFigure: (imageId) => {
-      const panel = state.panels.find((p) => p.imageId === imageId);
-      if (panel === undefined) return;
-      // The image being framed stays in Frame mode, as when it is clicked.
-      setPanelInteraction((pi) =>
-        pi?.panelId === panel.id ? pi : { mode: "selected", panelId: panel.id },
-      );
+    onShowInFigure: (path) => {
+      const showing = panelsShowing(state, path);
+      const at = showing.findIndex((id) => id === focusedPanelId);
+      const panelId = showing[(at + 1) % showing.length];
+      if (panelId === undefined) return;
+      setPanelInteraction({ mode: "selected", panelId });
       selectAnnotations(emptySelection());
       clearCells();
       // Inside this document: panel ids repeat across tabs.
       wrapperRef.current
-        ?.querySelector(`[data-panel-id="${panel.id}"]`)
+        ?.querySelector(`[data-panel-id="${panelId}"]`)
         ?.scrollIntoView({ block: "center", inline: "center" });
     },
   };

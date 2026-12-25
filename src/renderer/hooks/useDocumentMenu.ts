@@ -225,7 +225,9 @@ function opensBeside(target: MenuTarget): boolean {
     case "gap":
     case "gutter":
     case "pane":
-    case "tray-image":
+    case "file":
+    case "folder":
+    case "other-image":
       return false;
   }
 }

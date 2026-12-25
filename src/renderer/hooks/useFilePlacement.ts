@@ -1,9 +1,18 @@
 import { useCallback, useMemo, useRef } from "react";
 import type { MosaicApi, OpenedImageDto } from "../../preload/api";
-import { importNotices, itemsToPlace } from "../image/picked-files";
-import { placeImages, type FigureAction } from "../model/figure-actions";
+import {
+  importNotices,
+  itemsToPlace,
+  poolItemsFrom,
+} from "../image/picked-files";
+import {
+  importImages,
+  placeImages,
+  type FigureAction,
+} from "../model/figure-actions";
 import type { FigureState } from "../model/figure-state";
 import { firstEmptyPanel, panelsToFill } from "../model/panels";
+import { pathKey } from "../model/paths";
 import type { Toast } from "./useToasts";
 
 export interface FilePlacementDeps {
@@ -11,6 +20,8 @@ export interface FilePlacementDeps {
   /** Ends what is being edited, and gives the state of that very moment. */
   commit: () => FigureState;
   dispatch: (action: FigureAction) => void;
+  /** Highlights the file where the left panel lists it. */
+  reveal: (path: string) => void;
   pushToast: (t: Omit<Toast, "id">) => void;
 }
 
@@ -31,12 +42,18 @@ export interface FilePlacement {
     files: readonly OpenedImageDto[],
     panelId: string | null,
   ) => void;
+  /**
+   * For files that come in without a panel. One whose folder is open is in the
+   * tree already, and stays out of the project (file tree, design D16).
+   */
+  addOpened: (this: void, files: readonly OpenedImageDto[]) => void;
 }
 
 export function useFilePlacement({
   api,
   commit,
   dispatch,
+  reveal,
   pushToast,
 }: FilePlacementDeps): FilePlacement {
   const placeOpened = useCallback(
@@ -80,7 +97,23 @@ export function useFilePlacement({
     [api, placeOpened, pushToast],
   );
 
-  return useMemo(() => ({ place, placeOpened }), [place, placeOpened]);
+  const addOpened = useCallback(
+    (files: readonly OpenedImageDto[]): void => {
+      const [first] = files;
+      if (first === undefined) return;
+      const { pool } = commit();
+      const listed = new Set(pool.map((item) => pathKey(item.filePath)));
+      const added = files.filter((file) => !listed.has(pathKey(file.filePath)));
+      dispatch(importImages(poolItemsFrom(added, pool)));
+      reveal(first.filePath);
+    },
+    [commit, dispatch, reveal],
+  );
+
+  return useMemo(
+    () => ({ place, placeOpened, addOpened }),
+    [place, placeOpened, addOpened],
+  );
 }
 
 function notPlaced(count: number): string {

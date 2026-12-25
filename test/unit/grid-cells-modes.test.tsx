@@ -855,7 +855,7 @@ describe("GridCells — empty-panel browse zone", () => {
       />,
     );
     const zone = screen.getByTestId(`browse-zone-${empty.row}-${empty.col}`);
-    const payload = serializeDrag({ kind: "image", imageId: "img1" });
+    const payload = serializeDrag({ kind: "panel", panelId: "from" });
     const dataTransfer = {
       types: [DRAG_MIME],
       getData: (mime: string) => (mime === DRAG_MIME ? payload : ""),
@@ -877,7 +877,7 @@ describe("GridCells — empty-panel browse zone", () => {
     fireEvent(zone, dropEvent);
 
     expect(onDrop).toHaveBeenCalledWith({
-      from: { kind: "image", imageId: "img1" },
+      from: { kind: "panel", panelId: "from" },
       targetPanelId: empty.id,
     });
   });

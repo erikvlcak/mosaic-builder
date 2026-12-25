@@ -66,7 +66,6 @@ export type FigureAction =
     }
   | { type: "PLACE_INTO_PANEL"; imageId: string; panelId: string }
   | { type: "SWAP_PANELS"; aPanelId: string; bPanelId: string }
-  | { type: "REPLACE_INTO_PANEL"; imageId: string; panelId: string }
   | { type: "UNPLACE_PANELS"; panelIds: readonly string[] }
   | { type: "REMOVE_FROM_POOL"; imageIds: readonly string[] }
   | { type: "RELINK_POOL_IMAGE"; imageId: string; patch: RelinkPatch }
@@ -161,10 +160,6 @@ export const swapPanels = (
   aPanelId: string,
   bPanelId: string,
 ): FigureAction => ({ type: "SWAP_PANELS", aPanelId, bPanelId });
-export const replaceIntoPanel = (
-  imageId: string,
-  panelId: string,
-): FigureAction => ({ type: "REPLACE_INTO_PANEL", imageId, panelId });
 export const removeFromPool = (imageIds: readonly string[]): FigureAction => ({
   type: "REMOVE_FROM_POOL",
   imageIds,
@@ -569,21 +564,6 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
         return p;
       });
       return { ...s, panels: next };
-    }
-
-    case "REPLACE_INTO_PANEL": {
-      if (!isImageInPool(s, a.imageId)) return s;
-      const target = findPanelById(s.panels, a.panelId);
-      if (target === undefined) return s;
-      if (target.imageId === a.imageId) return s;
-      // If the new image is already placed in some *other* panel, this is a no-op:
-      // a "replace" is from the tray, not a 2-cell move. Use SWAP_PANELS for that.
-      const placedElsewhere = s.panels.some(
-        (p) => p.id !== a.panelId && p.imageId === a.imageId,
-      );
-      if (placedElsewhere) return s;
-      // Fresh image, fresh framing — overwrite any prior transform.
-      return { ...s, panels: setPanelImage(s.panels, a.panelId, a.imageId) };
     }
 
     case "UNPLACE_PANELS": {

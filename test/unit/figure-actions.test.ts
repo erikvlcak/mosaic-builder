@@ -22,7 +22,6 @@ import {
   placeImages,
   placeIntoPanel,
   swapPanels,
-  replaceIntoPanel,
   removeFromPool,
   unplacePanel,
   unplacePanels,
@@ -191,11 +190,11 @@ describe("figureReducer (panel-id actions)", () => {
     expect(s2).toBe(s);
   });
 
-  it("REPLACE_INTO_PANEL puts new image in panel; kicked image stays in pool unplaced", () => {
+  it("PLACE_IMAGES puts a new image in panel; kicked image stays in pool unplaced", () => {
     let s = withPool(IMG_A, IMG_B);
     const p1 = panelIdAt(s, 0, 0);
     s = figureReducer(s, placeIntoPanel("a", p1));
-    s = figureReducer(s, replaceIntoPanel("b", p1));
+    s = figureReducer(s, placeImages([IMG_B], p1));
     expect(s.panels.find((p) => p.id === p1)?.imageId).toBe("b");
     const placedIds = new Set(
       s.panels
@@ -512,13 +511,13 @@ describe("figureReducer (transform actions)", () => {
     expect(src?.transform).toBeUndefined();
   });
 
-  it("REPLACE_INTO_PANEL resets transform for the incoming image", () => {
+  it("PLACE_IMAGES resets transform for the incoming image", () => {
     let s = withPool(IMG_A, IMG_B);
     const p1 = panelIdAt(s, 0, 0);
     s = figureReducer(s, placeIntoPanel("a", p1));
     const custom = { ...DEFAULT_TRANSFORM, zoom: 3 };
     s = figureReducer(s, setPanelTransform(p1, custom));
-    s = figureReducer(s, replaceIntoPanel("b", p1));
+    s = figureReducer(s, placeImages([IMG_B], p1));
     const target = s.panels.find((p) => p.id === p1);
     expect(target?.imageId).toBe("b");
     expect(target?.transform).toEqual(DEFAULT_TRANSFORM);

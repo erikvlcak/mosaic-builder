@@ -417,18 +417,6 @@ describe("placing files without a drag (B11)", () => {
     expect(treeLines()).toEqual(["pics", "a.png✓", "bad.png", "c.png✓"]);
   });
 
-  it("arms either a file or a tray image, never both", async () => {
-    const figure = figureOf();
-    await start(["a.png"], { ...figure, pool: [image("other")] });
-    const thumb = () => screen.getByTestId("thumb-other");
-    const isArmed = () => thumb().getAttribute("aria-pressed") === "true";
-    fireEvent.click(thumb());
-    fireEvent.click(fileRow("a.png"));
-    expect([isArmed(), isSelected("a.png")]).toEqual([false, true]);
-    fireEvent.click(thumb());
-    expect([isArmed(), isSelected("a.png")]).toEqual([true, false]);
-  });
-
   it("keeps the selected panel's image when Delete is pressed on a file", async () => {
     await start(["a.png"], figureOf({ 0: fileOf("a.png") }));
     fireEvent.click(panel("0-0"));

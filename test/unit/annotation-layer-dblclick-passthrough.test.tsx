@@ -6,7 +6,7 @@
  * hit-target, so native dblclick fired on the backdrop and never reached
  * GridCells's panel onDoubleClick. The fix forwards dblclick from the
  * annotation layer to a panel hit-tested via panelRectsById, mirroring
- * the existing onTrayDrop passthrough.
+ * the existing onImageDrop passthrough.
  */
 
 import { describe, it, expect, vi, beforeAll } from "vitest";

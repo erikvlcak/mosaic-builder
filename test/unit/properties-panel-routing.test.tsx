@@ -31,7 +31,7 @@ const POOLED_STATE = {
 };
 
 describe("PropertiesPanel routes by selection", () => {
-  it("shows the overview and the STYLE pointer, with no style form, when nothing is selected and the tray has images (B8)", () => {
+  it("shows the overview and the STYLE pointer, with no style form, when nothing is selected and the project has images (B8)", () => {
     const state = {
       ...POOLED_STATE,
       annotations: [

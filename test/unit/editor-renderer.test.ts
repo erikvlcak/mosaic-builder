@@ -418,7 +418,7 @@ describe("editor-renderer: working copies", () => {
     vi.unstubAllGlobals();
   });
 
-  // FIG shows one image, "img-cal"; "in-tray" is on no panel.
+  // FIG shows one image, "img-cal"; "waiting" is on no panel.
   function mounted() {
     const canvas = document.createElement("canvas");
     canvas.getContext = (() => ({
@@ -452,17 +452,17 @@ describe("editor-renderer: working copies", () => {
     );
   });
 
-  it("does not repaint for an image that is only in the tray", () => {
+  it("does not repaint for an image that is on no panel", () => {
     const { r, paint } = mounted();
-    r.setImageStatus(new Map([["in-tray", "loading"]]));
-    r.setImages(new Map([["in-tray", bitmap()]]));
+    r.setImageStatus(new Map([["waiting", "loading"]]));
+    r.setImages(new Map([["waiting", bitmap()]]));
     paint();
     expect(drawFigureSpy).not.toHaveBeenCalled();
   });
 
   it("paints a later figure from the newest pictures", () => {
     const { r, paint } = mounted();
-    const images = new Map([["in-tray", bitmap()]]);
+    const images = new Map([["waiting", bitmap()]]);
     r.setImages(images);
     r.setFigure({ ...FIG });
     paint();

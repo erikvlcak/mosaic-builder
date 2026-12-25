@@ -22,7 +22,7 @@ interface Props {
 
 /**
  * The ribbon's STYLE group (design D4): figure-wide letter and scale-bar
- * style, reachable whatever is selected and whether or not the tray has
+ * style, reachable whatever is selected and whether or not the figure has
  * images, so neither button is ever disabled.
  */
 export function StyleControls({

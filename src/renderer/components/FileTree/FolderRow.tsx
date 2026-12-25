@@ -28,6 +28,7 @@ export const FolderRow = memo(function FolderRow({
     <button
       type="button"
       className={`folder-row${isOpenFolder ? " folder-row--open" : ""}`}
+      data-folder={path}
       aria-expanded={expanded}
       aria-current={isHighlighted}
       style={{ paddingLeft: rowIndent(depth) }}

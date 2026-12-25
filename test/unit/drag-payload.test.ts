@@ -10,11 +10,6 @@ import {
 } from "../../src/renderer/dnd/drag-payload";
 
 describe("drag-payload", () => {
-  it("round-trips an image drag", () => {
-    const p = { kind: "image" as const, imageId: "abc" };
-    expect(parseDrag(serializeDrag(p))).toEqual(p);
-  });
-
   it("round-trips a panel drag", () => {
     const p = { kind: "panel" as const, panelId: "panel-7" };
     expect(parseDrag(serializeDrag(p))).toEqual(p);
@@ -30,10 +25,6 @@ describe("drag-payload", () => {
 
   it("rejects missing panelId on panel kind", () => {
     expect(parseDrag(JSON.stringify({ kind: "panel" }))).toBe(null);
-  });
-
-  it("rejects non-string imageId on image kind", () => {
-    expect(parseDrag(JSON.stringify({ kind: "image", imageId: 7 }))).toBe(null);
   });
 
   it("round-trips files, and gives none for anything else", () => {

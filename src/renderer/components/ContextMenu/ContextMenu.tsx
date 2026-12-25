@@ -50,7 +50,7 @@ interface Props {
 
 /**
  * The menu of a right-click (right-click menu, design D1). It lives in the
- * page body, because the canvas pane, the tray and the tab strip clip.
+ * page body, because the canvas pane, the left panel and the tab strip clip.
  *
  * The layer around it takes the press that closes the menu, so that press does
  * nothing else (D9). It has to be gone on `pointerdown`: a right press's

@@ -16,7 +16,7 @@ import { computeGridLayout, rotatedImageDims } from "./coords";
  * Returns 1 when every image already fits: a figure with only small images
  * exports at editor size.
  *
- * It goes by the panels, not the pool: an unplaced tray image contributes no
+ * It goes by the panels, not the pool: an unplaced image contributes no
  * pixels to the export and must not inflate its resolution.
  */
 export function computeExportScale(

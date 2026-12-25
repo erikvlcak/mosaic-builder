@@ -1,4 +1,4 @@
-/** An image of the figure, or of the tray. */
+/** The image of a panel. */
 export const DRAG_MIME = "application/x-mosaic-drag";
 
 /**
@@ -7,9 +7,10 @@ export const DRAG_MIME = "application/x-mosaic-drag";
  */
 export const FILES_MIME = "application/x-mosaic-files";
 
-export type DragPayload =
-  | { kind: "image"; imageId: string }
-  | { kind: "panel"; panelId: string };
+export interface DragPayload {
+  kind: "panel";
+  panelId: string;
+}
 
 export function serializeDrag(p: DragPayload): string {
   return JSON.stringify(p);
@@ -19,15 +20,8 @@ export function parseDrag(raw: string): DragPayload | null {
   const v = parseJson(raw);
   if (typeof v !== "object" || v === null) return null;
   const o = v as Record<string, unknown>;
-  if (o.kind === "image") {
-    if (typeof o.imageId !== "string") return null;
-    return { kind: "image", imageId: o.imageId };
-  }
-  if (o.kind === "panel") {
-    if (typeof o.panelId !== "string") return null;
-    return { kind: "panel", panelId: o.panelId };
-  }
-  return null;
+  if (o.kind !== "panel" || typeof o.panelId !== "string") return null;
+  return { kind: "panel", panelId: o.panelId };
 }
 
 export function serializeFiles(paths: readonly string[]): string {

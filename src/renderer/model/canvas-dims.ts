@@ -3,8 +3,8 @@ import type { Annotation } from "./annotations";
 
 /**
  * The subset of the pool that is actually placed in a panel. Canvas sizing
- * and export resolution derive from these only — an image sitting unplaced
- * in the tray must not grow the canvas (which the user reads as the canvas
+ * and export resolution derive from these only — an image that is on no
+ * panel must not grow the canvas (which the user reads as the canvas
  * "expanding for no reason"). Once dragged into a panel it counts, and the
  * canvas resizes then. `placedIds` is the set of panel imageIds.
  */

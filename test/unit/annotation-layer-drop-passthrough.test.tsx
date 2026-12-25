@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Regression: tray drops onto the canvas were silently swallowed because
+ * Regression: image drops onto the canvas were silently swallowed because
  * AnnotationInteractionLayer sat on top of GridCells (zIndex: 3) with
  * `pointerEvents: "auto"` (or a full-area select-mode backdrop) and no drag
  * handlers — so the browser's "no droppable target" branch ran and the
@@ -60,9 +60,9 @@ const PANEL_RECTS: Map<string, PanelRect> = new Map([
 ]);
 
 function setup(activeTool: "select" | "text" = "select"): {
-  onTrayDrop: ReturnType<typeof vi.fn>;
+  onImageDrop: ReturnType<typeof vi.fn>;
 } {
-  const onTrayDrop = vi.fn();
+  const onImageDrop = vi.fn();
   render(
     <AnnotationInteractionLayer
       activeTool={activeTool}
@@ -81,7 +81,7 @@ function setup(activeTool: "select" | "text" = "select"): {
       onSelectionChange={() => {}}
       onEditingChange={() => {}}
       dispatch={vi.fn()}
-      onTrayDrop={onTrayDrop}
+      onImageDrop={onImageDrop}
     />,
   );
   // Stub the layer's bounding rect so clientX/Y math maps to figure-px.
@@ -98,17 +98,17 @@ function setup(activeTool: "select" | "text" = "select"): {
       y: 0,
       toJSON: () => ({}),
     }) as DOMRect;
-  return { onTrayDrop };
+  return { onImageDrop };
 }
 
-function trayDataTransfer(imageId: string): {
+function imageDataTransfer(panelId: string): {
   types: string[];
   getData: (mime: string) => string;
   setData: () => void;
   dropEffect: string;
   effectAllowed: string;
 } {
-  const payload = serializeDrag({ kind: "image", imageId });
+  const payload = serializeDrag({ kind: "panel", panelId });
   return {
     types: [DRAG_MIME],
     getData: (mime: string) => (mime === DRAG_MIME ? payload : ""),
@@ -128,7 +128,7 @@ function dispatchDrag(
   clientX: number,
   clientY: number,
   dataTransfer:
-    | ReturnType<typeof trayDataTransfer>
+    | ReturnType<typeof imageDataTransfer>
     | { types: string[]; getData: () => string },
 ): void {
   const ev =
@@ -139,42 +139,42 @@ function dispatchDrag(
   fireEvent(el, ev);
 }
 
-describe("AnnotationInteractionLayer: tray drag passthrough", () => {
-  it("forwards a tray drop to onTrayDrop with the panel id under the cursor (select tool)", () => {
-    const { onTrayDrop } = setup("select");
+describe("AnnotationInteractionLayer: image drag passthrough", () => {
+  it("forwards an image drop to onImageDrop with the panel id under the cursor (select tool)", () => {
+    const { onImageDrop } = setup("select");
     const layer = screen.getByTestId("annotation-layer");
 
-    const dt = trayDataTransfer("img-1");
+    const dt = imageDataTransfer("from-1");
     // dragover MUST be preventDefault'd somewhere on the path or the browser
-    // rejects the drop. Asserting that onTrayDrop fires on drop is sufficient
+    // rejects the drop. Asserting that onImageDrop fires on drop is sufficient
     // to prove the layer is forwarding correctly.
     dispatchDrag(layer, "dragOver", 100, 100, dt);
     dispatchDrag(layer, "drop", 100, 100, dt);
 
-    expect(onTrayDrop).toHaveBeenCalledTimes(1);
-    expect(onTrayDrop).toHaveBeenCalledWith({
-      from: { kind: "image", imageId: "img-1" },
+    expect(onImageDrop).toHaveBeenCalledTimes(1);
+    expect(onImageDrop).toHaveBeenCalledWith({
+      from: { kind: "panel", panelId: "from-1" },
       targetPanelId: PANEL_ID,
     });
   });
 
-  it("forwards a tray drop in a creation tool too (text)", () => {
-    const { onTrayDrop } = setup("text");
+  it("forwards an image drop in a creation tool too (text)", () => {
+    const { onImageDrop } = setup("text");
     const layer = screen.getByTestId("annotation-layer");
 
-    const dt = trayDataTransfer("img-2");
+    const dt = imageDataTransfer("from-2");
     dispatchDrag(layer, "dragOver", 50, 50, dt);
     dispatchDrag(layer, "drop", 50, 50, dt);
 
-    expect(onTrayDrop).toHaveBeenCalledTimes(1);
-    expect(onTrayDrop).toHaveBeenCalledWith({
-      from: { kind: "image", imageId: "img-2" },
+    expect(onImageDrop).toHaveBeenCalledTimes(1);
+    expect(onImageDrop).toHaveBeenCalledWith({
+      from: { kind: "panel", panelId: "from-2" },
       targetPanelId: PANEL_ID,
     });
   });
 
   it("ignores non-mosaic drags (no DRAG_MIME on dataTransfer)", () => {
-    const { onTrayDrop } = setup("select");
+    const { onImageDrop } = setup("select");
     const layer = screen.getByTestId("annotation-layer");
 
     const foreignDt = {
@@ -184,7 +184,7 @@ describe("AnnotationInteractionLayer: tray drag passthrough", () => {
     dispatchDrag(layer, "dragOver", 100, 100, foreignDt);
     dispatchDrag(layer, "drop", 100, 100, foreignDt);
 
-    expect(onTrayDrop).not.toHaveBeenCalled();
+    expect(onImageDrop).not.toHaveBeenCalled();
   });
 
   it("dragleave does NOT clear the hover mid-drag (flicker guard)", () => {
@@ -195,7 +195,7 @@ describe("AnnotationInteractionLayer: tray drag passthrough", () => {
     // If that cleared the hover, the preview would toggle target→null→target =
     // flicker. dragover is the sole source of hover truth; dragleave must not
     // clear (drop/dragend do the real clear via dragSource going null).
-    const onTrayDragHoverChange = vi.fn();
+    const onImageDragHoverChange = vi.fn();
     render(
       <AnnotationInteractionLayer
         activeTool="select"
@@ -214,8 +214,8 @@ describe("AnnotationInteractionLayer: tray drag passthrough", () => {
         onSelectionChange={() => {}}
         onEditingChange={() => {}}
         dispatch={vi.fn()}
-        onTrayDrop={vi.fn()}
-        onTrayDragHoverChange={onTrayDragHoverChange}
+        onImageDrop={vi.fn()}
+        onImageDragHoverChange={onImageDragHoverChange}
       />,
     );
     const layers = screen.getAllByTestId("annotation-layer");
@@ -226,15 +226,15 @@ describe("AnnotationInteractionLayer: tray drag passthrough", () => {
     const ev = createEvent.dragLeave(layer);
     Object.defineProperty(ev, "relatedTarget", { get: () => sibling });
     fireEvent(layer, ev);
-    expect(onTrayDragHoverChange).not.toHaveBeenCalledWith(null);
+    expect(onImageDragHoverChange).not.toHaveBeenCalledWith(null);
   });
 
-  it("does not fire onTrayDrop when the cursor is outside every panel rect", () => {
+  it("does not fire onImageDrop when the cursor is outside every panel rect", () => {
     // Tighten panel rect so (190,190) is outside it.
     const tightRects: Map<string, PanelRect> = new Map([
       [PANEL_ID, { x: 0, y: 0, w: 100, h: 100 }],
     ]);
-    const onTrayDrop = vi.fn();
+    const onImageDrop = vi.fn();
     render(
       <AnnotationInteractionLayer
         activeTool="select"
@@ -253,7 +253,7 @@ describe("AnnotationInteractionLayer: tray drag passthrough", () => {
         onSelectionChange={() => {}}
         onEditingChange={() => {}}
         dispatch={vi.fn()}
-        onTrayDrop={onTrayDrop}
+        onImageDrop={onImageDrop}
       />,
     );
     const layer = screen.getByTestId("annotation-layer");
@@ -270,10 +270,10 @@ describe("AnnotationInteractionLayer: tray drag passthrough", () => {
         toJSON: () => ({}),
       }) as DOMRect;
 
-    const dt = trayDataTransfer("img-3");
+    const dt = imageDataTransfer("img-3");
     dispatchDrag(layer, "dragOver", 190, 190, dt);
     dispatchDrag(layer, "drop", 190, 190, dt);
 
-    expect(onTrayDrop).not.toHaveBeenCalled();
+    expect(onImageDrop).not.toHaveBeenCalled();
   });
 });

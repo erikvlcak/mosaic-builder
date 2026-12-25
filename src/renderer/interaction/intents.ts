@@ -47,7 +47,9 @@ export type MenuTarget =
   | { kind: AnnotationMenuKind; annotationId: string }
   | { kind: "annotations"; annotationIds: readonly string[] }
   | { kind: "letter"; panelId: string }
-  | { kind: "tray-image"; imageId: string }
+  /** Of the file tree, and of "Other images". */
+  | { kind: "file" | "other-image"; path: string }
+  | { kind: "folder"; path: string; isOpenFolder: boolean }
   | { kind: "pane" };
 
 /** Everything at one point of the canvas; `resolveContextMenu` picks one. */

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode } from "react";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   act,
   fireEvent,
@@ -12,6 +12,7 @@ import {
 import { App } from "../../src/renderer/App";
 import { useWorkingCopies } from "../../src/renderer/hooks/useWorkingCopies";
 import { initialFigureState } from "../../src/renderer/model/figure-state";
+import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { toMosaicFile } from "../../src/renderer/model/serialize";
 import type {
@@ -25,6 +26,7 @@ import type {
   StartExportResult,
   WorkingCopyResult,
 } from "../../src/preload/api";
+import { filePanel, stubBrowser } from "../helpers/app";
 
 class FakeBitmap {
   closed = false;
@@ -66,6 +68,8 @@ function fakeContext(canvas: HTMLCanvasElement): RenderingContext {
   }) as unknown as RenderingContext;
 }
 
+stubBrowser();
+
 beforeEach(() => {
   made = [];
   requests = [];
@@ -89,6 +93,8 @@ beforeEach(() => {
     loadProject: () => Promise.resolve(project),
     startExport: (request) => startExport(request),
     onExportProgress: () => () => {},
+    // The rows' small previews have nothing to do with the pictures here.
+    loadPreview: () => new Promise(() => {}),
     loadWorkingCopy: (filePath, mime) =>
       new Promise((answer) => requests.push({ filePath, mime, answer })),
   };
@@ -117,11 +123,6 @@ beforeEach(() => {
       return fakeContext(this);
     },
   );
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
 /** One turn of the event loop runs everything a settled promise sets off. */
@@ -162,18 +163,28 @@ function willPick(files: OpenedImageDto[], refused: string[] = []): void {
   openImages = () => Promise.resolve({ canceled: false, files, refused });
 }
 
-/** Opens a project saved as `/old/fig.mosaic`, through the menu. */
+/**
+ * Opens a project saved as `/old/fig.mosaic`, through the menu. The first
+ * panels show the images.
+ */
 async function openProject(
   pool: ImagePoolItem[],
   images: ResolvedImageDto[],
   missing: MissingImageDto[] = [],
 ): Promise<void> {
   const filePath = "/old/fig.mosaic";
+  const blank = initialFigureState();
+  const panels = blank.panels.map((panel, i) => {
+    const imageId = pool[i]?.id;
+    return imageId === undefined
+      ? panel
+      : { ...panel, imageId, transform: DEFAULT_TRANSFORM };
+  });
   project = {
     ok: true,
     filePath,
     file: toMosaicFile({
-      state: { ...initialFigureState(), pool },
+      state: { ...blank, pool, panels },
       canvas: { widthPx: 100, heightPx: 100, background: "#FFFFFF" },
       appVersion: "0.0.0",
     }),
@@ -185,7 +196,7 @@ async function openProject(
   await settled();
 }
 
-async function addToTray(...names: string[]): Promise<void> {
+async function addImages(...names: string[]): Promise<void> {
   willPick(names.map(picked));
   fireEvent.click(screen.getByTestId("add-images"));
   await settled();
@@ -207,11 +218,9 @@ const press = (name: string) =>
 function painted(): unknown[] {
   drawn = [];
   act(() => frames.splice(0).forEach((frame) => frame(0)));
-  const canvas = screen.getByTestId("editor-canvas");
-  return drawn.filter((d) => d.canvas === canvas).map((d) => d.what);
+  const figures: HTMLElement[] = screen.getAllByTestId("editor-canvas");
+  return drawn.filter((d) => figures.includes(d.canvas)).map((d) => d.what);
 }
-
-const tray = () => within(screen.getByTestId("tray"));
 
 function drawApp(): void {
   render(
@@ -224,28 +233,22 @@ function drawApp(): void {
 describe("pictures follow the pool", () => {
   it("brings a removed image back with its picture on Undo (B18)", async () => {
     drawApp();
-    await addToTray("cells.png");
+    await addImages("cells.png");
     const first = await answer(0);
-    expect(first).toBeDefined();
-    expect(drawn.map((d) => d.what)).toContain(first);
+    expect(first?.closed).toBe(false);
 
-    press("Remove cells.png");
-    expect(tray().queryByText("cells.png")).toBeNull();
+    press("Remove cells.png from project");
+    expect(filePanel().queryByText("cells.png")).toBeNull();
     expect(first?.closed).toBe(true);
 
-    drawn = [];
     undo();
-    expect(tray().getByText("cells.png")).toBeDefined();
+    expect(filePanel().getByText("cells.png")).toBeDefined();
     expect(requests.map((r) => [r.filePath, r.mime])).toEqual([
       ["/pics/cells.png", "image/png"],
       ["/pics/cells.png", "image/png"],
     ]);
     const second = await answer(1);
-    const thumbnail = tray()
-      .getByText("cells.png")
-      .closest("[data-testid^='thumb-']")!
-      .querySelector("canvas");
-    expect(drawn).toContainEqual({ canvas: thumbnail, what: second });
+    expect(second?.closed).toBe(false);
   });
 
   it("shows on the panel what its picture is doing, then the picture (B4)", async () => {
@@ -269,25 +272,24 @@ describe("pictures follow the pool", () => {
     expect(painted()).not.toContain(second);
   });
 
-  it("marks an unreadable image in the tray and on its panel, and loads the rest (B19)", async () => {
+  it("marks an unreadable image on its panel, and loads the rest (B19)", async () => {
     drawApp();
     await addToPanel("broken.png");
-    await addToTray("good.png");
-    expect(tray().getByText("Loading 1 of 2…")).toBeDefined();
+    await addImages("good.png");
+    expect(filePanel().getByText("Loading 1 of 2…")).toBeDefined();
 
     await answer(0, { ok: false, reason: "unreadable", message: "damaged" });
-    expect(tray().getByText("Can't read this image")).toBeDefined();
-    expect(tray().getByText("Loading 2 of 2…")).toBeDefined();
+    expect(filePanel().getByText("Loading 2 of 2…")).toBeDefined();
     expect(painted()).toContain("Can't read this image");
 
     const good = await answer(1);
-    expect(drawn.map((d) => d.what)).toContain(good);
+    expect(good?.closed).toBe(false);
   });
 
   it("closes every bitmap of a closed tab", async () => {
     drawApp();
     await addToPanel("a.png");
-    await addToTray("b.png");
+    await addImages("b.png");
     await answer(0);
     await answer(1);
     expect(made.some((bitmap) => !bitmap.closed)).toBe(true);
@@ -330,7 +332,7 @@ describe("adding a batch", () => {
     await settled();
 
     expect(
-      tray()
+      filePanel()
         .getAllByText(/\.png$/)
         .map((el) => el.textContent),
     ).toEqual(["a.png", "stack.png"]);
@@ -344,7 +346,7 @@ describe("adding a batch", () => {
     ]);
 
     undo();
-    expect(tray().queryByText(/\.png$/)).toBeNull();
+    expect(filePanel().queryByText(/\.png$/)).toBeNull();
   });
 
   it.each<[string, () => Promise<OpenImagesResult>]>([
@@ -402,12 +404,12 @@ describe("opening a project", () => {
       await openProject([savedImage("cells.png")], [foundImage("cells.png")]);
       expect([activeTab(), canUndo()]).toEqual(["fig.mosaic", false]);
       expect(requests.map((r) => r.filePath)).toEqual(["/pics/cells.png"]);
-      drawn = [];
       const bitmap = await answer(0);
-      expect(drawn.map((d) => d.what)).toContain(bitmap);
+      expect(painted()).toContain(bitmap);
 
       // The mark that makes a load clean must not outlive it.
-      press("Remove cells.png");
+      fireEvent.click(screen.getAllByTestId("panel-0-0").at(-1)!);
+      press("Remove from panel");
       expect([activeTab(), canUndo()]).toEqual(["fig.mosaic•", true]);
     },
   );
@@ -457,14 +459,13 @@ describe("relinking", () => {
       fireEvent.click(screen.getByTestId("relink-locate-a"));
       await settled();
       fireEvent.click(screen.getByTestId("relink-done"));
-      drawn = [];
       const bitmap = await answer(1);
 
       expect(requests.map((r) => r.filePath)).toEqual([
         savedPath,
         "/pics/cells.png",
       ]);
-      expect(drawn.map((d) => d.what)).toContain(bitmap);
+      expect(painted()).toContain(bitmap);
     },
   );
 });

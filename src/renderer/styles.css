@@ -686,30 +686,84 @@ body {
 .split-button .btn-primary:last-child {
   border-left-color: var(--c-on-accent);
 }
-.file-tree {
+.add-images-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+.file-tree,
+.other-images ul {
   min-height: 0;
-  margin: 0;
+  /* Room for the edge, which must not cover the scrollbar. */
+  margin: 0 6px 0 0;
   padding: 0 0 12px 6px;
   overflow-y: auto;
   list-style: none;
   user-select: none;
-}
-.file-panel-below {
-  min-height: 0;
-  overflow-y: auto;
-}
-/* The system's own scrollbar is light in both themes. */
-.file-tree,
-.file-panel-below {
-  /* Room for the edge, which must not cover the scrollbar. */
-  margin-right: 6px;
+  /* The system's own scrollbar is light in both themes. */
   scrollbar-color: var(--c-border-strong) transparent;
 }
+.other-images {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 /* A long folder must not push it out of sight, nor it a short one. */
-.file-tree + .file-panel-below {
+.file-tree + .other-images {
   flex: none;
   max-height: 45%;
   border-top: 1px solid var(--c-divider);
+}
+.other-images .section-heading {
+  flex: none;
+  padding: 0 14px 6px;
+}
+.file-tree + .other-images .section-heading {
+  padding-top: 12px;
+}
+.other-images li {
+  display: flex;
+  align-items: center;
+}
+.other-images .file-row {
+  flex: 1;
+  min-width: 0;
+}
+.other-image-remove {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  appearance: none;
+  border: none;
+  background: none;
+  color: var(--c-text-muted);
+  font-size: 16px;
+  line-height: 1;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.other-image-remove:hover {
+  color: var(--c-danger);
+  background: var(--c-surface-muted);
+}
+/* Over the lists, or they would move under the pointer with every file that is
+   placed. */
+.file-panel-progress {
+  position: absolute;
+  inset: auto 7px 0 0;
+  padding: 6px 14px;
+  background: var(--c-surface);
+  border-top: 1px solid var(--c-divider);
+  font-size: 12px;
+  color: var(--c-text-muted);
+  pointer-events: none;
+}
+/* Not `display: none`: that would hide the status region from screen readers
+   until its text is already there. */
+.file-panel-progress:empty {
+  padding: 0;
+  border: none;
 }
 .file-row,
 .folder-row,
@@ -868,46 +922,6 @@ body {
 }
 .hover-preview-card > :last-child {
   padding-bottom: 8px;
-}
-
-/* Tray refinements */
-
-.tray-add-icon {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 auto;
-  margin-right: 6px;
-  vertical-align: -2px;
-}
-.tray-progress {
-  font-size: 12px;
-  color: var(--c-text-muted);
-}
-.tray-progress:empty {
-  /* Cancels one flex gap of the column. display: none would hide the status
-     region from screen readers until its text is already there. */
-  margin-top: -10px;
-}
-.tray-section-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.tray-section-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 9px;
-  background: var(--c-surface-muted);
-  border: 1px solid var(--c-border);
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--c-text-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 /* Properties panel refinements */
@@ -1259,108 +1273,6 @@ body {
   }
 }
 
-.thumb {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px;
-  border: 1px solid transparent;
-  border-radius: var(--r-md);
-  user-select: none;
-  transition:
-    background var(--t-fast),
-    border-color var(--t-fast);
-}
-.thumb-remove {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  font-size: 14px;
-  color: var(--c-text-muted);
-  background: var(--c-surface-sunken);
-  border: 1px solid var(--c-border);
-  border-radius: var(--r-sm);
-  cursor: pointer;
-}
-.thumb:hover .thumb-remove,
-.thumb-remove:focus-visible {
-  display: inline-flex;
-}
-.thumb-remove:hover {
-  color: var(--c-danger);
-  border-color: var(--c-danger);
-}
-.thumb--draggable {
-  cursor: grab;
-  background: var(--c-surface-muted);
-}
-.thumb--draggable:hover {
-  background: var(--c-surface-sunken);
-  border-color: var(--c-border);
-}
-.thumb--draggable:active {
-  cursor: grabbing;
-}
-.thumb--placed {
-  /* "Placed" reads as done (check badge), not disabled — keep full contrast.
-     Still draggable: drag onto a panel to move/swap the placed image. */
-  cursor: grab;
-}
-.thumb--placed:active {
-  cursor: grabbing;
-}
-.thumb--armed {
-  border-color: var(--c-accent);
-  box-shadow: 0 0 0 1px var(--c-accent);
-}
-.thumb-badge {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 18px;
-  height: 18px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--c-on-accent);
-  background: var(--c-accent);
-  border-radius: 50%;
-}
-.thumb-badge svg {
-  width: 12px;
-  height: 12px;
-}
-.thumb-picture {
-  position: relative;
-  flex: 0 0 auto;
-}
-.thumb-canvas {
-  display: block;
-  background: var(--c-thumb-bg);
-  border-radius: 3px;
-}
-.thumb-loading {
-  position: absolute;
-  inset: 0;
-  /* The glyph sits low in its line; this centres the ring it draws. */
-  padding-bottom: 11px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 40px;
-  line-height: 1;
-  /* The picture box is dark in both themes; the text colours are not light in
-     both. */
-  color: var(--c-on-accent);
-}
 .export-choice {
   margin: 0;
   padding: 0;
@@ -1377,24 +1289,6 @@ body {
   margin-top: 2px;
   font-size: 11px;
   color: var(--c-text-faint);
-}
-.thumb-meta {
-  min-width: 0;
-  flex: 1;
-}
-.thumb-name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 12px;
-}
-.thumb-sub {
-  font-size: 10px;
-  color: var(--c-text-faint);
-  letter-spacing: 0.02em;
-}
-.thumb-sub--error {
-  color: var(--c-danger);
 }
 
 /* Empty / hole cells (spec 02). */

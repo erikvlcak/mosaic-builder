@@ -160,6 +160,15 @@ export const treeLines = (): (string | null)[] =>
     (line) => line.textContent,
   );
 
+/** Each line of "Other images", as it reads: "a.png✓", or "a.png×". */
+export const otherLines = (): (string | null)[] =>
+  Array.from(
+    filePanel()
+      .queryByRole("region", { name: "Other images" })
+      ?.querySelectorAll("li") ?? [],
+    (line) => line.textContent,
+  );
+
 /** The row of a file in the left panel, which has its path as `data-file`. */
 export const fileRow = (name: string): HTMLElement =>
   filePanel()

@@ -8,7 +8,11 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import type { ChangedOriginal, MenuEvent } from "../preload/api";
+import type {
+  ChangedOriginal,
+  MenuEvent,
+  OpenedImageDto,
+} from "../preload/api";
 import { EditorCanvas } from "./components/Canvas/EditorCanvas";
 import { ExportMenu } from "./components/Toolbar/ExportMenu";
 import { GridControls } from "./components/Toolbar/GridControls";
@@ -32,7 +36,6 @@ import { CalibrationModal } from "./components/Annotations/CalibrationModal";
 import { RelinkModal } from "./components/Modals/RelinkModal";
 import { CropImageModal } from "./components/Modals/CropImageModal";
 import { FilePanel } from "./components/FileTree/FilePanel";
-import { Tray } from "./components/Sidebar/Tray";
 import { PropertiesPanel } from "./components/Properties/PropertiesPanel";
 import { HintBar, type HintContext } from "./components/StatusHints/HintBar";
 import { GLYPHS } from "./platform/shortcuts";
@@ -48,7 +51,7 @@ import {
   selectedIdOf,
 } from "./model/panel-interaction";
 import { sameFolders, type FolderSet } from "./model/folders";
-import { firstEmptyPanel } from "./model/panels";
+import { otherImages } from "./model/other-images";
 import { usedFiles } from "./model/used-files";
 import {
   initialFigureState,
@@ -80,7 +83,6 @@ import {
   flipPanelV,
   resetPanelTransform,
   bulkRemoveAnnos,
-  placeIntoPanel,
   restorePanelAt,
   setTrackWeightAction,
   resizePanelFreeformAction,
@@ -283,25 +285,18 @@ export const DocumentView = memo(function DocumentView({
   >(null);
   const [croppingPanelId, setCroppingPanelId] = useState<string | null>(null);
   const [annotationEditing, setAnnotationEditing] = useState<boolean>(false);
-  // Click-to-place: the unplaced tray image armed for placement. Session-only
-  // UI state — never promoted into FigureState (mirrors PanelInteraction).
-  const [selectedThumbId, setSelectedThumbId] = useState<string | null>(null);
-  // Once it is gone or placed, by whatever way, the next click on an empty
-  // panel would place nothing.
-  if (
-    selectedThumbId !== null &&
-    (!state.pool.some((image) => image.id === selectedThumbId) ||
-      state.panels.some((p) => p.imageId === selectedThumbId))
-  ) {
-    setSelectedThumbId(null);
-  }
-  const { place } = useFilePlacement({
+  const { place, addOpened } = useFilePlacement({
     api: window.api,
     commit: history.commit,
     dispatch,
+    reveal: folders.reveal,
     pushToast,
   });
   const treeRows = folders.rows;
+  const others = useMemo(
+    () => otherImages({ pool: state.pool, panels: state.panels }, openFolders),
+    [state.pool, state.panels, openFolders],
+  );
   const {
     placeable,
     dragged: draggedFile,
@@ -310,12 +305,11 @@ export const DocumentView = memo(function DocumentView({
     placeSelected: placeSelectedFiles,
   } = usePlaceableFiles({
     files: useMemo(
-      () => treeRows.filter((row) => row.kind === "file"),
-      [treeRows],
+      () => [...treeRows.filter((row) => row.kind === "file"), ...others],
+      [treeRows, others],
     ),
     previews,
     place,
-    onSelect: () => setSelectedThumbId(null),
     onDragEnd: () => setHoverPanelRaf(null),
     isActive,
   });
@@ -342,7 +336,7 @@ export const DocumentView = memo(function DocumentView({
   // The model stays a fixed FIGURE_PX_W × FIGURE_PX_H — only the backing store
   // and the on-screen CSS box scale.
   //
-  // Sized from PLACED images only — an image sitting in the tray must not
+  // Sized from PLACED images only — one that waits in the left panel must not
   // grow the canvas (the user reads that as it "expanding for no reason").
   const sourceScale = useMemo(
     () =>
@@ -447,52 +441,27 @@ export const DocumentView = memo(function DocumentView({
     [shownState],
   );
 
-  const placedIds = useMemo(
-    () =>
-      new Set(
-        state.panels
-          .map((p) => p.imageId)
-          .filter((x): x is string => x !== undefined),
-      ),
-    [state.panels],
-  );
-
-  // Shared by the tray button and the empty-panel browse zone. `startPanelId`
-  // is undefined for the tray button (pool-only import).
-  const importFromPicker = useCallback(
-    async (startPanelId?: string): Promise<boolean> => {
-      let result;
-      try {
-        result = await window.api.openImages();
-      } catch (err) {
-        pushToast({
-          kind: "error",
-          message: err instanceof Error ? err.message : String(err),
-        });
-        return false;
-      }
-      if (result.canceled) return false;
-
-      const items = poolItemsFrom(result.files, stateRef.current.pool);
-      if (items.length > 0) {
-        dispatch(importImages(items, startPanelId));
-      }
-      for (const notice of importNotices(result)) pushToast(notice);
-      return items.length > 0;
-    },
-    [dispatch, pushToast],
-  );
+  const pickImages = useCallback(async (): Promise<
+    readonly OpenedImageDto[]
+  > => {
+    let result;
+    try {
+      result = await window.api.openImages();
+    } catch (err) {
+      pushToast({
+        kind: "error",
+        message: err instanceof Error ? err.message : String(err),
+      });
+      return [];
+    }
+    if (result.canceled) return [];
+    for (const notice of importNotices(result)) pushToast(notice);
+    return result.files;
+  }, [pushToast]);
 
   const onAddImagesClick = useCallback(async (): Promise<void> => {
-    await importFromPicker();
-  }, [importFromPicker]);
-
-  const onRemoveImage = useCallback(
-    (imageId: string): void => {
-      dispatch(removeFromPool([imageId]));
-    },
-    [dispatch],
-  );
+    addOpened(await pickImages());
+  }, [addOpened, pickImages]);
 
   const onDrop = useCallback(
     (ev: DropEvent): void => {
@@ -621,28 +590,6 @@ export const DocumentView = memo(function DocumentView({
     dispatch(resetPanelTransform(selectedImagePanel.id));
   }, [selectedImagePanel, dispatch]);
 
-  // Click-to-place: arm/toggle an unplaced tray image. Clicking the armed
-  // image again disarms it.
-  const onSelectThumb = useCallback(
-    (imageId: string) => {
-      setSelectedThumbId((prev) => (prev === imageId ? null : imageId));
-      clearSelectedFiles();
-    },
-    [clearSelectedFiles],
-  );
-
-  // Place `imageId` into the first empty (image-less, visible) panel. Used by
-  // Enter-on-thumbnail; no-op when the figure is full.
-  const onPlaceIntoFirstEmpty = useCallback(
-    (imageId: string) => {
-      const target = firstEmptyPanel(stateRef.current.panels);
-      if (target === undefined) return;
-      dispatch(placeIntoPanel(imageId, target.id));
-      setSelectedThumbId(null);
-    },
-    [dispatch],
-  );
-
   const onPanelSingleClick = useCallback(
     (panelId: string) => {
       const panel = stateRef.current.panels.find((p) => p.id === panelId);
@@ -650,14 +597,8 @@ export const DocumentView = memo(function DocumentView({
         panel !== undefined &&
         panel.imageId === undefined &&
         panel.hidden !== true;
-      // Click-to-place: if files are selected or an unplaced image is armed and
-      // this panel is empty, place them here (same action as a drop).
+      // Files that are selected go into it, as in a drop.
       if (isEmpty && placeSelectedFiles(panelId)) {
-        setPanelInteraction({ mode: "selected", panelId });
-        return;
-      }
-      if (isEmpty && selectedThumbId !== null) {
-        dispatch(placeIntoPanel(selectedThumbId, panelId));
         setPanelInteraction({ mode: "selected", panelId });
         return;
       }
@@ -675,12 +616,11 @@ export const DocumentView = memo(function DocumentView({
       // "selected" focus for the Unmerge action and properties panel.
       setPanelInteraction({ mode: "selected", panelId });
     },
-    [panelInteraction, selectedThumbId, placeSelectedFiles, dispatch],
+    [panelInteraction, placeSelectedFiles],
   );
 
-  // Click on an empty panel's browse zone. Selected files and an armed tray
-  // thumbnail win: the user has already said "place THIS", so popping an OS
-  // dialog would contradict them.
+  // Click on an empty panel's browse zone. Selected files win: the user has
+  // already said "place THIS", so popping an OS dialog would contradict them.
   const onPanelBrowseClick = useCallback(
     (panelId: string): void => {
       const panel = stateRef.current.panels.find((p) => p.id === panelId);
@@ -691,17 +631,14 @@ export const DocumentView = memo(function DocumentView({
         setPanelInteraction({ mode: "selected", panelId });
         return;
       }
-      if (selectedThumbId !== null) {
-        dispatch(placeIntoPanel(selectedThumbId, panelId));
+      void pickImages().then((files) => {
+        if (files.length === 0) return;
+        const items = poolItemsFrom(files, stateRef.current.pool);
+        dispatch(importImages(items, panelId));
         setPanelInteraction({ mode: "selected", panelId });
-        return;
-      }
-
-      void importFromPicker(panelId).then((placed) => {
-        if (placed) setPanelInteraction({ mode: "selected", panelId });
       });
     },
-    [dispatch, importFromPicker, placeSelectedFiles, selectedThumbId],
+    [dispatch, pickImages, placeSelectedFiles],
   );
 
   // Stretch fit has no framing degrees of freedom (the image always fills the
@@ -802,7 +739,6 @@ export const DocumentView = memo(function DocumentView({
         panelInteraction !== null ||
         selectedAnnotationIds.size > 0 ||
         selection.selected.size > 0 ||
-        selectedThumbId !== null ||
         hasSelectedFiles(),
     });
     if (intent === "disarm-tool") {
@@ -813,7 +749,6 @@ export const DocumentView = memo(function DocumentView({
       selection.clear();
       setPanelInteraction(null);
       setSelectedAnnotationIds(emptySelection());
-      setSelectedThumbId(null);
       clearSelectedFiles();
     }
   }, [
@@ -821,7 +756,6 @@ export const DocumentView = memo(function DocumentView({
     panelInteraction,
     selectedAnnotationIds,
     selection,
-    selectedThumbId,
     hasSelectedFiles,
     clearSelectedFiles,
   ]);
@@ -844,7 +778,7 @@ export const DocumentView = memo(function DocumentView({
   }, [selectedAnnotationIds, annotationEditing, removeAnnotations]);
 
   // Delete/Backspace with a placed panel focused (and no annotation
-  // selected): return the image to the tray. The panel stays selected —
+  // selected): take the image out. The panel stays selected —
   // now empty — so the user can immediately drop a replacement.
   const onUnplacePanel = useCallback(() => {
     if (focusedPanelId === null) return;
@@ -1068,7 +1002,6 @@ export const DocumentView = memo(function DocumentView({
       );
       setSelectedAnnotationIds(annotationIds);
       if (cells.size === 0) selection.clear();
-      setSelectedThumbId(null);
       clearSelectedFiles();
     },
     onBeforeOpen: () => {
@@ -1166,6 +1099,7 @@ export const DocumentView = memo(function DocumentView({
     hit,
     symbolStyle: defaultSymbolStyle,
     wrapperRef,
+    focusedPanelId,
     setPanelInteraction,
     selectAnnotations: setSelectedAnnotationIds,
     clearCells: selection.clear,
@@ -1502,31 +1436,17 @@ export const DocumentView = memo(function DocumentView({
               folders={folders}
               folderMemory={folderMemory}
               used={used}
+              others={others}
               currentFile={currentFile ?? null}
               files={placeable}
               previews={previews}
+              progress={progress}
               width={panelWidth}
               onWidthChange={onPanelWidthChange}
-            >
-              <Tray
-                pool={state.pool}
-                bitmaps={bitmaps}
-                placedIds={placedIds}
-                status={imageStatus}
-                progress={progress}
-                onAddImagesClick={() => {
-                  void onAddImagesClick();
-                }}
-                onDragSourceChange={setDragSource}
-                onRemoveImage={onRemoveImage}
-                selectedThumbId={selectedThumbId}
-                onSelectThumb={onSelectThumb}
-                onPlaceIntoFirstEmpty={onPlaceIntoFirstEmpty}
-                onImageContextMenu={(imageId, x, y) =>
-                  documentMenu.openAt({ kind: "tray-image", imageId }, x, y)
-                }
-              />
-            </FilePanel>
+              onAddImages={() => void onAddImagesClick()}
+              onRemoveImages={(ids) => dispatch(removeFromPool(ids))}
+              onOpenMenu={documentMenu.openAt}
+            />
             <div
               style={{
                 display: "flex",
@@ -1559,7 +1479,6 @@ export const DocumentView = memo(function DocumentView({
                 onClick={(e) => {
                   if (e.target === e.currentTarget) {
                     setPanelInteraction(null);
-                    setSelectedThumbId(null);
                     clearSelectedFiles();
                   }
                 }}
@@ -1686,8 +1605,8 @@ export const DocumentView = memo(function DocumentView({
                     onEditingChange={setAnnotationEditing}
                     dispatch={dispatch}
                     onCommit={history.commit}
-                    onTrayDrop={onDrop}
-                    onTrayDragHoverChange={setHoverPanelRaf}
+                    onImageDrop={onDrop}
+                    onImageDragHoverChange={setHoverPanelRaf}
                     onPanelDoubleClick={onPanelDoubleClick}
                     gridHitAt={gridHit}
                     onPanelClick={onPanelSingleClick}
@@ -1758,8 +1677,10 @@ export const DocumentView = memo(function DocumentView({
                 onUnmerge: unmerge,
                 onDeleteAnnotations: removeAnnotations,
                 onOpenStyle: setOpenStylePopover,
-                onPlaceIntoFirstEmpty,
-                onRemoveImage,
+                canPlaceFile: placeable.actions.canPlace,
+                onPlaceFile: placeable.actions.place,
+                onShowOnDisk: (path) => window.api.showInFolder(path),
+                onCloseFolder: folders.close,
               }}
               onClose={closeMenu}
               onSettle={settleEdits}

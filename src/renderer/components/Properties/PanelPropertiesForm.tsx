@@ -208,7 +208,7 @@ export function PanelPropertiesForm({
             dispatch(unplacePanel(panel.id));
             commit.flush();
           }}
-          title="Return this image to the tray (the panel becomes empty)"
+          title="Take this image out of the panel, which becomes empty"
         >
           Remove from panel
         </button>

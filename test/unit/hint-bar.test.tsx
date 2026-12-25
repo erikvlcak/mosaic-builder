@@ -41,8 +41,8 @@ describe("hintFor — one hint per interaction state (spec Part 3 table)", () =>
     {
       name: "empty panel selected",
       ctx: { ...BASE, selection: "empty-panel" },
-      mac: "Drag an image here from the tray · Click the centre to browse · Right-click for actions · Shift-click cells to merge",
-      pc: "Drag an image here from the tray · Click the centre to browse · Right-click for actions · Shift-click cells to merge",
+      mac: "Drag an image from the left panel here · Click the centre to browse · Right-click for actions · Shift-click cells to merge",
+      pc: "Drag an image from the left panel here · Click the centre to browse · Right-click for actions · Shift-click cells to merge",
     },
     {
       name: "frame mode",

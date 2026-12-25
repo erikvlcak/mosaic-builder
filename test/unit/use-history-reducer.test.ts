@@ -26,7 +26,6 @@ import {
   mergeCells,
   placeImages,
   placeIntoPanel,
-  replaceIntoPanel,
   resizeGrid,
   setImageCalibration,
   unplacePanel,
@@ -456,7 +455,7 @@ describe("open folders", () => {
 
   it.each<[string, FigureAction]>([
     ["removed", unplacePanel("panel-2")],
-    ["replaced", replaceIntoPanel("other", "panel-2")],
+    ["replaced", placeImages([image("other")], "panel-2")],
     [
       "merged away",
       mergeCells([
@@ -622,7 +621,6 @@ describe("TRANSIENT_ACTIONS categorization is exhaustive", () => {
       IMPORT_IMAGES: "history",
       PLACE_INTO_PANEL: "history",
       SWAP_PANELS: "history",
-      REPLACE_INTO_PANEL: "history",
       PLACE_IMAGES: "history",
       UNPLACE_PANELS: "history",
       REMOVE_FROM_POOL: "history",

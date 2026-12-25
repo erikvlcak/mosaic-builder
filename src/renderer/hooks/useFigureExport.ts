@@ -89,7 +89,7 @@ export function useFigureExport({
   const { widthPx, heightPx } = figure.canvas;
   const { rows, cols, gutterPx, outerGutter = true } = figure.grid;
 
-  // Placed images only — an unplaced tray image adds no pixels to the export
+  // Placed images only — an unplaced image adds no pixels to the export
   // and must not inflate its resolution.
   const placed = useMemo(
     () =>

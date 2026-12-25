@@ -9,8 +9,8 @@ export type DropPreview =
       // The image that would land in the hovered (target) panel.
       targetImageId: string;
       // For panel↔panel swaps where the source panel is currently occupied,
-      // the source panel will receive the target's old image. `undefined` for
-      // tray drags or swaps where the source was empty.
+      // the source panel will receive the target's old image. `undefined` when
+      // the target is empty.
       sourceGhost?: { panelId: string; imageId: string };
     };
 
@@ -26,21 +26,13 @@ export function previewForDrop(
   if (target === undefined) return { valid: false };
 
   const sourcePanel = sourcePanelOf(state, source);
-  const imageId =
-    source.kind === "panel" ? sourcePanel?.imageId : source.imageId;
-  if (imageId === undefined) return { valid: false };
+  if (sourcePanel?.imageId === undefined) return { valid: false };
+  if (sourcePanel.id === hoverPanelId) return { valid: false }; // onto itself
 
-  // Already placed → rearrange (move onto empty / swap onto occupied).
-  if (sourcePanel !== undefined) {
-    if (sourcePanel.id === hoverPanelId) return { valid: false }; // onto itself
-    const out: DropPreview = { valid: true, targetImageId: imageId };
-    if (target.imageId !== undefined) {
-      // Swap: the target's current image ghosts back into the source panel.
-      out.sourceGhost = { panelId: sourcePanel.id, imageId: target.imageId };
-    }
-    return out;
+  const out: DropPreview = { valid: true, targetImageId: sourcePanel.imageId };
+  if (target.imageId !== undefined) {
+    // Swap: the target's current image ghosts back into the source panel.
+    out.sourceGhost = { panelId: sourcePanel.id, imageId: target.imageId };
   }
-
-  // Not placed yet → place / replace; the dragged image lands in the target.
-  return { valid: true, targetImageId: imageId };
+  return out;
 }

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef } from "react";
 import type { DocumentFolders } from "../../hooks/useDocumentFolders";
 import type { PlaceableFiles } from "../../hooks/usePlaceableFiles";
 import type { PreviewStore } from "../../image/preview-store";
@@ -12,8 +12,10 @@ interface Props {
   folders: DocumentFolders;
   /** `usedFiles` of the figure. */
   used: ReadonlyMap<string, number>;
+  /** By `pathKey`: the row of `folders.shown`, until a press ends that. */
+  shownKey: string | null;
   /** The selected panel's file. */
-  currentFile: string | null;
+  currentKey: string | null;
   files: PlaceableFiles;
   previews: PreviewStore;
 }
@@ -31,16 +33,13 @@ const NOTES = {
 export const FileTree = memo(function FileTree({
   folders: { rows, shown, toggle, pickAndOpen },
   used,
-  currentFile,
+  shownKey,
+  currentKey,
   files: { selected, actions },
   previews,
 }: Props): JSX.Element | null {
   const listRef = useRef<HTMLUListElement>(null);
 
-  /** The `times` of the last `shown` that a press has ended. */
-  const [endedTimes, setEndedTimes] = useState(0);
-  const shownKey =
-    shown === null || shown.times === endedTimes ? null : pathKey(shown.path);
   const scrolledTimes = useRef(0);
   useEffect(() => {
     if (shown === null || shownKey === null) return;
@@ -61,7 +60,6 @@ export const FileTree = memo(function FileTree({
 
   if (rows.length === 0) return null;
 
-  const currentKey = currentFile === null ? null : pathKey(currentFile);
   const usedKeys = [...used.keys()];
 
   function drawRow(row: TreeRow): JSX.Element {
@@ -117,13 +115,7 @@ export const FileTree = memo(function FileTree({
   }
 
   return (
-    <ul
-      ref={listRef}
-      className="file-tree"
-      onPointerDownCapture={() => {
-        if (shown !== null) setEndedTimes(shown.times);
-      }}
-    >
+    <ul ref={listRef} className="file-tree">
       {rows.map((row) => (
         <li key={row.kind === "note" ? `${row.folder}?` : row.path}>
           {drawRow(row)}

@@ -58,7 +58,7 @@ export function cellKey(row: number, col: number): CellKey {
 export interface FigureState {
   /**
    * Insertion-ordered. New uploads append; placement state lives on
-   * `panels[*].imageId` so reordering placements never reshuffles the tray.
+   * `panels[*].imageId` so reordering placements never reshuffles "Other images".
    */
   pool: ImagePoolItem[];
 

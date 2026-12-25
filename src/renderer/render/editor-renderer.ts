@@ -52,7 +52,7 @@ export function createEditorRenderer(
   }
 
   // While a batch loads, every picture that arrives brings new maps. Most are
-  // for images that sit in the tray, and those must not repaint a canvas of up
+  // for images that are on no panel, and those must not repaint a canvas of up
   // to 4096 px.
   function changesFigure<T>(
     before: ReadonlyMap<string, T>,

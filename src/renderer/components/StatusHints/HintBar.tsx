@@ -42,7 +42,7 @@ export function hintFor(
     return "Drag image to another panel to move or swap · Double-click to frame · Right-click for actions · Delete removes · Shift-click cells to merge";
   }
   if (ctx.selection === "empty-panel") {
-    return "Drag an image here from the tray · Click the centre to browse · Right-click for actions · Shift-click cells to merge";
+    return "Drag an image from the left panel here · Click the centre to browse · Right-click for actions · Shift-click cells to merge";
   }
   return `Click a panel to select · Double-click to frame · Right-click for actions · Scroll to pan · ${zoomChord} to zoom`;
 }

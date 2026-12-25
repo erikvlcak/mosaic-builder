@@ -5,6 +5,7 @@
 
 import { cellKey, type FigureState } from "../model/figure-state";
 import { cellsWithoutPanel } from "../model/panels";
+import { pathKey } from "../model/paths";
 import { computePanelRectMap, type PanelRect } from "../render/coords";
 import { emptySelection, replaceSelection } from "../state/anno-selection";
 import {
@@ -115,7 +116,9 @@ export function selectionFor(
     case "gap":
     case "gutter":
     case "pane":
-    case "tray-image":
+    case "file":
+    case "folder":
+    case "other-image":
       return nothing;
   }
 }
@@ -146,8 +149,14 @@ export function targetExists(target: MenuTarget, state: FigureState): boolean {
         state.globalStyle.letters.enabled &&
         state.panels.some((p) => p.id === target.panelId && p.hidden !== true)
       );
-    case "tray-image":
-      return state.pool.some((image) => image.id === target.imageId);
+    case "other-image":
+      return state.pool.some(
+        (image) => pathKey(image.filePath) === pathKey(target.path),
+      );
+    // The disk isn't in the state. An item for a file that has gone does
+    // nothing.
+    case "file":
+    case "folder":
     case "gutter":
     case "pane":
       return true;
@@ -199,7 +208,9 @@ function targetRects(
     case "gap":
     case "gutter":
     case "pane":
-    case "tray-image":
+    case "file":
+    case "folder":
+    case "other-image":
       return [];
   }
 }

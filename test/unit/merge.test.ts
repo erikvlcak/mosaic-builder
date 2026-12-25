@@ -94,7 +94,7 @@ describe("mergePanels", () => {
     expect(merged?.imageId).toBe("imgA");
   });
 
-  it("releases imageIds of non-top-left cells (caller handles tray re-entry)", () => {
+  it("releases imageIds of non-top-left cells (the caller decides what becomes of them)", () => {
     // mergePanels is pure — it does not return released ids; the caller
     // (reducer) computes them by diffing. This test simply asserts the
     // new merged panel only carries the top-left image.

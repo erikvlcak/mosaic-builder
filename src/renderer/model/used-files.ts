@@ -18,3 +18,25 @@ export function usedFiles(
   }
   return used;
 }
+
+/** Every image of the pool with this file. */
+export function imagesOf(
+  { pool }: Pick<FigureState, "pool">,
+  path: string,
+): string[] {
+  const key = pathKey(path);
+  return pool
+    .filter((item) => pathKey(item.filePath) === key)
+    .map((item) => item.id);
+}
+
+/** The panels that show the file, row by row: the reducer keeps that order. */
+export function panelsShowing(
+  state: Pick<FigureState, "pool" | "panels">,
+  path: string,
+): string[] {
+  const imageIds = imagesOf(state, path);
+  return state.panels
+    .filter((p) => p.imageId !== undefined && imageIds.includes(p.imageId))
+    .map((p) => p.id);
+}

@@ -15,7 +15,7 @@ export interface ShortcutHandlers {
    */
   onDeleteAnnotation?: () => boolean;
   /** Delete / Backspace with a placed panel selected and NO annotation
-   *  selected: unplace the image back to the tray. */
+   *  selected: take the image out of the panel. */
   onUnplacePanel?: () => void;
   /** Enter with a placed panel selected: enter Frame mode. */
   onEnterFrame?: () => void;
@@ -100,8 +100,8 @@ export function useKeyboardShortcuts(
           if (!consumed) handlers.onUnplacePanel?.();
         }
       } else if (e.key === "Enter") {
-        // Don't hijack Enter from focusable controls (buttons, tray
-        // thumbnails) — their own activation semantics win.
+        // Don't hijack Enter from focusable controls (buttons, rows of
+        // the left panel) — their own activation semantics win.
         const t = e.target;
         if (
           t instanceof HTMLElement &&
