@@ -22,6 +22,7 @@ export const API_CHANNELS = {
   showInFolder: "mosaic:show-in-folder",
   syncRecentFolders: "mosaic:sync-recent-folders",
   loadWorkingCopy: "mosaic:load-working-copy",
+  loadPreview: "mosaic:load-preview",
   projectSave: "mosaic:project-save",
   projectLoad: "mosaic:project-load",
   confirmDiscard: "mosaic:confirm-discard",
@@ -140,6 +141,19 @@ export type WorkingCopyResult =
       /** The refusal's phrase, for a log or a tooltip. */
       message: string;
     };
+
+/** A small picture of a file, for the file tree (file tree, design D6). */
+export interface PreviewDto {
+  /** The original's size, after a JPEG's or PNG's rotation tag. */
+  width: number;
+  height: number;
+  webp: Uint8Array;
+}
+
+/** Refuses the same files as a working copy, with the same reasons. */
+export type PreviewResult =
+  | { ok: true; preview: PreviewDto }
+  | { ok: false; reason: "missing" | "unreadable"; message: string };
 
 /** A picked file. Its pixels come later, through `loadWorkingCopy`. */
 export type OpenedImageDto = ImageHeader & {
@@ -391,6 +405,15 @@ export interface MosaicApi {
     filePath: string,
     mime: OpenImagesMime,
   ): Promise<WorkingCopyResult>;
+  /**
+   * Reads one image from disk, to fit in `maxPx` × `maxPx`. No request can be
+   * taken back, and they are answered in order. Never rejects.
+   */
+  loadPreview(
+    filePath: string,
+    mime: OpenImagesMime,
+    maxPx: number,
+  ): Promise<PreviewResult>;
   saveProject(input: SaveProjectInput): Promise<SaveProjectResult>;
   loadProject(): Promise<LoadProjectResult>;
   onMenuEvent(handler: (event: MenuEvent) => void): () => void;

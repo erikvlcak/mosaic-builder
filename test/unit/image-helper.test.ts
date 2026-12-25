@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { handleHelperRequest } from "../../src/main/images/helper-handler";
 import {
   createImageHelper,
+  loadPreview,
   loadWorkingCopy,
   type HelperProcess,
 } from "../../src/main/images/helper-host";
@@ -164,6 +165,22 @@ describe("createImageHelper", () => {
   });
 });
 
+it("a preview process that dies leaves an import in the other one alone", async () => {
+  const importing = withFakes();
+  const previewing = withFakes();
+  const probed = importing.helper.probe("a.png", PNG);
+  const preview = loadPreview(previewing.helper, "b.png", PNG, 112);
+  await settle();
+  previewing.started[0]!.exit();
+  expect(await preview).toEqual({
+    ok: false,
+    reason: "unreadable",
+    message: STOPPED,
+  });
+  importing.started[0]!.finish(0, header(10));
+  expect(await probed).toEqual(header(10));
+});
+
 describe("with the real reader behind it", () => {
   const inDir = tempDir("image-helper");
 
@@ -192,7 +209,7 @@ describe("with the real reader behind it", () => {
     return file;
   }
 
-  it("answers with the header and the copy", async () => {
+  it("answers with the header, the copy and the preview", async () => {
     const file = inDir("wide.png");
     await sharp({
       create: { width: 3000, height: 30, channels: 3, background: "red" },
@@ -206,6 +223,17 @@ describe("with the real reader behind it", () => {
     const copy = await helper.loadCopy(file, PNG);
     expect([copy.width, copy.height]).toEqual([2048, 20]);
     expect([...copy.rgba.subarray(0, 4)]).toEqual([255, 0, 0, 255]);
+
+    const result = await loadPreview(helper, file, PNG, 480);
+    if (!result.ok) throw new Error(result.message);
+    const { width, height, webp } = result.preview;
+    expect([width, height]).toEqual([3000, 30]);
+    // 480 / 3000 of 30 is 4.8.
+    expect(await sharp(webp).metadata()).toMatchObject({
+      format: "webp",
+      width: 480,
+      height: 5,
+    });
   });
 
   it("brings a refusal back with its code and reason", async () => {
@@ -224,15 +252,20 @@ describe("with the real reader behind it", () => {
 
   it("tells the renderer a missing file from an unreadable one", async () => {
     const gone = inDir("gone.png");
-    expect(await loadWorkingCopy(helper, gone, PNG)).toEqual({
+    const missing = {
       ok: false,
       reason: "missing",
       message: "the file is missing",
-    });
-    expect(await loadWorkingCopy(helper, await depth32(), TIFF)).toEqual({
+    };
+    expect(await loadWorkingCopy(helper, gone, PNG)).toEqual(missing);
+    expect(await loadPreview(helper, gone, PNG, 112)).toEqual(missing);
+    const unreadable = {
       ok: false,
       reason: "unreadable",
       message: "32-bit images are not supported",
-    });
+    };
+    const deep = await depth32();
+    expect(await loadWorkingCopy(helper, deep, TIFF)).toEqual(unreadable);
+    expect(await loadPreview(helper, deep, TIFF, 112)).toEqual(unreadable);
   });
 });

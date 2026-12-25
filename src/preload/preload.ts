@@ -15,6 +15,7 @@ import {
   type MosaicApi,
   type OpenImagesMime,
   type OpenImagesResult,
+  type PreviewResult,
   type ReadPathsResult,
   type RecentFolder,
   type SaveProjectInput,
@@ -94,6 +95,13 @@ const api: MosaicApi = {
       filePath,
       mime,
     ) as Promise<WorkingCopyResult>,
+  loadPreview: (filePath: string, mime: OpenImagesMime, maxPx: number) =>
+    ipcRenderer.invoke(
+      API_CHANNELS.loadPreview,
+      filePath,
+      mime,
+      maxPx,
+    ) as Promise<PreviewResult>,
   saveProject: (input: SaveProjectInput) =>
     ipcRenderer.invoke(
       API_CHANNELS.projectSave,

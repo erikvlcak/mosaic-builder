@@ -16,6 +16,7 @@ describe("preload API contract", () => {
     expect(API_CHANNELS.showInFolder).toBe("mosaic:show-in-folder");
     expect(API_CHANNELS.syncRecentFolders).toBe("mosaic:sync-recent-folders");
     expect(API_CHANNELS.loadWorkingCopy).toBe("mosaic:load-working-copy");
+    expect(API_CHANNELS.loadPreview).toBe("mosaic:load-preview");
     expect(API_CHANNELS.projectSave).toBe("mosaic:project-save");
     expect(API_CHANNELS.projectLoad).toBe("mosaic:project-load");
   });
@@ -41,6 +42,8 @@ describe("preload API contract", () => {
       onOpenRecentFolder: () => () => {},
       loadWorkingCopy: () =>
         Promise.resolve({ ok: false, reason: "missing", message: "" }),
+      loadPreview: () =>
+        Promise.resolve({ ok: false, reason: "missing", message: "" }),
       saveProject: () =>
         Promise.resolve({ ok: true, filePath: "/tmp/x.mosaic" }),
       loadProject: () => Promise.resolve({ ok: false, reason: "canceled" }),
@@ -59,6 +62,7 @@ describe("preload API contract", () => {
     expect(typeof fake.onExportProgress).toBe("function");
     expect(typeof fake.openImages).toBe("function");
     expect(typeof fake.loadWorkingCopy).toBe("function");
+    expect(typeof fake.loadPreview).toBe("function");
     expect(typeof fake.saveProject).toBe("function");
     expect(typeof fake.loadProject).toBe("function");
   });

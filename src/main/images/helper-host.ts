@@ -1,5 +1,7 @@
 import type {
   ImageHeader,
+  PreviewDto,
+  PreviewResult,
   WorkingCopyDto,
   WorkingCopyResult,
 } from "../../preload/api";
@@ -7,6 +9,7 @@ import { messageOf } from "../message-of";
 import type { ImageMime } from "../mime";
 import {
   READER_STOPPED,
+  type HelperQuestion,
   type HelperRequest,
   type HelperResponse,
   type HelperResults,
@@ -26,10 +29,16 @@ export type ProbeImage = (
   mime: ImageMime,
 ) => Promise<ImageHeader>;
 
-/** Both reject with `ImageRefusedError`, also when the helper dies. */
+/** All reject with `ImageRefusedError`, also when the helper dies. */
 export interface ImageHelper {
   probe: ProbeImage;
   loadCopy(filePath: string, mime: ImageMime): Promise<WorkingCopyDto>;
+  /** The preview fits in `maxPx` × `maxPx`. */
+  preview(
+    filePath: string,
+    mime: ImageMime,
+    maxPx: number,
+  ): Promise<PreviewDto>;
 }
 
 interface CurrentRequest {
@@ -79,9 +88,7 @@ export function createImageHelper(fork: () => HelperProcess): ImageHelper {
   }
 
   function ask<K extends keyof HelperResults>(
-    kind: K,
-    filePath: string,
-    mime: ImageMime,
+    question: HelperQuestion & { kind: K },
   ): Promise<HelperResults[K]> {
     const answer = queue.then(
       () =>
@@ -95,7 +102,7 @@ export function createImageHelper(fork: () => HelperProcess): ImageHelper {
           };
           try {
             running ??= start();
-            running.postMessage({ id, kind, filePath, mime });
+            running.postMessage({ ...question, id });
           } catch (err) {
             console.error("The image reader can't be reached:", err);
             failCurrent();
@@ -109,8 +116,10 @@ export function createImageHelper(fork: () => HelperProcess): ImageHelper {
   }
 
   return {
-    probe: (filePath, mime) => ask("probe", filePath, mime),
-    loadCopy: (filePath, mime) => ask("copy", filePath, mime),
+    probe: (filePath, mime) => ask({ kind: "probe", filePath, mime }),
+    loadCopy: (filePath, mime) => ask({ kind: "copy", filePath, mime }),
+    preview: (filePath, mime, maxPx) =>
+      ask({ kind: "preview", filePath, mime, maxPx }),
   };
 }
 
@@ -123,11 +132,29 @@ export async function loadWorkingCopy(
   try {
     return { ok: true, copy: await helper.loadCopy(filePath, mime) };
   } catch (err) {
-    const missing = err instanceof ImageRefusedError && err.code === "missing";
-    return {
-      ok: false,
-      reason: missing ? "missing" : "unreadable",
-      message: messageOf(err),
-    };
+    return notRead(err);
   }
+}
+
+/** Never rejects, like `loadWorkingCopy`. */
+export async function loadPreview(
+  helper: ImageHelper,
+  filePath: string,
+  mime: ImageMime,
+  maxPx: number,
+): Promise<PreviewResult> {
+  try {
+    return { ok: true, preview: await helper.preview(filePath, mime, maxPx) };
+  } catch (err) {
+    return notRead(err);
+  }
+}
+
+function notRead(err: unknown): Extract<PreviewResult, { ok: false }> {
+  const missing = err instanceof ImageRefusedError && err.code === "missing";
+  return {
+    ok: false,
+    reason: missing ? "missing" : "unreadable",
+    message: messageOf(err),
+  };
 }

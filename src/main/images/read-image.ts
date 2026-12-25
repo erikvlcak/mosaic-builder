@@ -1,6 +1,10 @@
 import { access } from "node:fs/promises";
 import sharp, { type Metadata, type Sharp } from "sharp";
-import type { ImageHeader, WorkingCopyDto } from "../../preload/api";
+import type {
+  ImageHeader,
+  PreviewDto,
+  WorkingCopyDto,
+} from "../../preload/api";
 import {
   gigabytesRoundedUp,
   MAX_FILE_BYTES,
@@ -86,6 +90,24 @@ export function makeWorkingCopy(
       rgba: copy.data as Buffer,
       stamp,
     };
+  });
+}
+
+export function makePreview(
+  filePath: string,
+  mime: ImageMime,
+  maxPx: number,
+): Promise<PreviewDto> {
+  return refusing(filePath, async () => {
+    const { image, width, height } = await openImage(filePath, mime);
+    const webp = (await image
+      .resize(maxPx, maxPx, { fit: "inside", withoutEnlargement: true })
+      // WebP keeps colour at half the size, which without `smartSubsample`
+      // smears the thin coloured edges of a fluorescence image.
+      .webp({ quality: 90, smartSubsample: true })
+      // sharp's types name a generic Buffer that this @types/node lacks.
+      .toBuffer()) as Buffer;
+    return { width, height, webp };
   });
 }
 

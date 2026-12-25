@@ -37,6 +37,7 @@ import {
 } from "./folders/watch-folders";
 import {
   createImageHelper,
+  loadPreview,
   loadWorkingCopy,
   type HelperProcess,
 } from "./images/helper-host";
@@ -65,6 +66,10 @@ function forkImageHelper(): HelperProcess {
 }
 
 const imageHelper = createImageHelper(forkImageHelper);
+
+// In a process of its own, so that a huge or damaged file in an open folder
+// neither delays an import nor fails it (file tree, design D6).
+const previewHelper = createImageHelper(forkImageHelper);
 
 function forkExportHelper(): ExportProcess {
   const child = utilityProcess.fork(path.join(__dirname, "export-helper.js"));
@@ -282,6 +287,12 @@ function registerIpc(): void {
     API_CHANNELS.loadWorkingCopy,
     (_event, filePath: string, mime: ImageMime) =>
       loadWorkingCopy(imageHelper, filePath, mime),
+  );
+
+  ipcMain.handle(
+    API_CHANNELS.loadPreview,
+    (_event, filePath: string, mime: ImageMime, maxPx: number) =>
+      loadPreview(previewHelper, filePath, mime, maxPx),
   );
 
   ipcMain.handle(API_CHANNELS.projectSave, (event, input: SaveProjectInput) => {
