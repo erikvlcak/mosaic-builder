@@ -91,6 +91,13 @@ export function App(): JSX.Element {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // The user may have changed a file's permissions meanwhile, which leaves its
+  // stamp as it was.
+  useEffect(() => {
+    window.addEventListener("focus", previews.retryFailed);
+    return () => window.removeEventListener("focus", previews.retryFailed);
+  }, [previews]);
+
   useEffect(() => {
     document.title = tabs.activeTitle;
   }, [tabs.activeTitle]);

@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { MAX_PANEL_WIDTH, MIN_PANEL_WIDTH } from "../../hooks/usePanelWidth";
+import { isMenuPress } from "../../interaction/hit-test";
 import { clamp } from "../../render/coords";
 
 interface Props {
@@ -22,7 +23,7 @@ export function PanelEdge({ width, onDrag, onDone }: Props): JSX.Element {
   } | null>(null);
 
   function onPointerDown(e: PointerEvent<HTMLDivElement>): void {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || isMenuPress(e)) return;
     // Else the edge gets the focus, and with it the arrow keys that are meant
     // for the canvas.
     e.preventDefault();

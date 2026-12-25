@@ -1,8 +1,16 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { App } from "../../src/renderer/App";
 import { stubApi, stubBrowser } from "../helpers/app";
+
+const platform = vi.hoisted(() => ({ isMac: false }));
+vi.mock("../../src/renderer/platform/shortcuts", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  get IS_MAC() {
+    return platform.isMac;
+  },
+}));
 
 stubBrowser();
 beforeEach(() => localStorage.clear());
@@ -51,6 +59,20 @@ describe("the width of the left panel (B5)", () => {
     cleanup();
     startApp();
     expect(panelWidth()).toBe("300px");
+  });
+
+  it.each([
+    ["a right-click", { button: 2 }, false],
+    ["Ctrl+click on a Mac", { button: 0, ctrlKey: true }, true],
+  ])("doesn't follow a press that opens a menu: %s", (_name, press, isMac) => {
+    platform.isMac = isMac;
+    onTestFinished(() => {
+      platform.isMac = false;
+    });
+    startApp();
+    fireEvent.pointerDown(edge(), { ...press, clientX: 232 });
+    fireEvent.pointerMove(edge(), { clientX: 332 });
+    expect(panelWidth()).toBe("232px");
   });
 
   it("changes with the arrow keys, which go no further", () => {

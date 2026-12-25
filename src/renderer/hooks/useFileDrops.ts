@@ -72,7 +72,10 @@ export function useFileDrops(deps: FileDropsDeps): FileDropHandlers {
       if (kindOf(e) === null) return;
       const to = e.relatedTarget;
       const isInside = to instanceof Node && e.currentTarget.contains(to);
-      if (!isInside) setHoverPanel(null);
+      if (isInside) return;
+      // Within one frame a panel wins over null, and no event may follow.
+      setHoverPanel.flushNow();
+      setHoverPanel(null);
     },
     onDrop: (e) => {
       const kind = kindOf(e);

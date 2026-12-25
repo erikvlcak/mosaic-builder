@@ -383,6 +383,25 @@ describe("the rows", () => {
     expect(fileRow("a.png").querySelector("img")!.draggable).toBe(false);
   });
 
+  it("a file that can be read again is no longer grey when the user returns (D7)", async () => {
+    const loadPreview = vi
+      .fn<MosaicApi["loadPreview"]>()
+      .mockResolvedValueOnce({ ok: false, reason: "unreadable", message: "no" })
+      .mockResolvedValue({
+        ok: true,
+        preview: { width: 9, height: 9, webp: new Uint8Array(1) },
+      });
+    const disk = fakeDisk({ "/pics": ["a.png"] });
+    stubApi({ ...disk.api, loadPreview });
+    render(<App />);
+    await disk.open("/pics");
+    const isGray = () => fileRow("a.png").getAttribute("aria-disabled");
+    expect(isGray()).toBe("true");
+    fireEvent.focus(window);
+    await settled();
+    expect(isGray()).not.toBe("true");
+  });
+
   it("asks for the previews in view only, and keeps them when they scroll away", async () => {
     let report: (entries: object[]) => void = () => {};
     vi.stubGlobal(

@@ -39,6 +39,8 @@ export interface PreviewStore {
    * called, once. Only a wanted preview is sure to stay.
    */
   want: (source: PreviewSource, size: PreviewSize) => () => void;
+  /** Tries what failed once more: a file can become readable without changing. */
+  retryFailed: (this: void) => void;
   subscribe: (listener: () => void) => () => void;
 }
 
@@ -159,6 +161,18 @@ export function createPreviewStore(
         const empty = entry.preview === null && entry !== running;
         if (entry.wishes === 0 && empty) known.delete(path);
       };
+    },
+
+    retryFailed: () => {
+      for (const size of SIZES) {
+        for (const entry of entries[size].values()) {
+          // One that is being read has its new try already. Due again, it would
+          // lose the answer.
+          if (entry === running) continue;
+          if (entry.preview?.status === "failed") entry.due = true;
+        }
+      }
+      startNext();
     },
 
     subscribe: (listener) => {

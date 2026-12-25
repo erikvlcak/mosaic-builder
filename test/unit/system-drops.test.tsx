@@ -236,6 +236,15 @@ describe("the panel under a file from another app", () => {
     await dropFiles(panel("0-1"), ["/new/notes.docx"], CENTRE);
     expect(isTarget("0-1")).toBe(false);
   });
+
+  it("is not highlighted after a drag that enters a panel and leaves the window within one frame (B16)", async () => {
+    await start();
+    sendDrag("dragOver", panel("0-1"), CENTRE, files);
+    sendDrag("dragLeave", panel("0-1"), [0, 0], files);
+    await frame();
+    await frame();
+    expect(isTarget("0-1")).toBe(false);
+  });
 });
 
 describe("a drop has no effect", () => {

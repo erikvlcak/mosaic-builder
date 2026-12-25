@@ -196,6 +196,50 @@ describe("createPreviewStore", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it("tries what failed again when it is told to, once each time", async () => {
+    const { store, asked, answer } = setup();
+    const status = (name: string) => store.get(file(name), "small").status;
+    store.want(file("a"), "small");
+    await answer(REFUSED);
+    store.want(file("b"), "small");
+    await answer();
+    const releaseC = store.want(file("c"), "small");
+    await answer(REFUSED);
+    releaseC();
+    expect(asked.splice(0)).toEqual(["a 112", "b 112", "c 112"]);
+
+    store.retryFailed();
+    expect(asked).toEqual(["a 112"]);
+    expect(status("a")).toBe("failed");
+    await answer(REFUSED);
+    expect(status("a")).toBe("failed");
+    expect(asked).toEqual(["a 112"]);
+
+    store.retryFailed();
+    await answer();
+    expect(status("a")).toBe("ready");
+    expect(asked).toEqual(["a 112", "a 112"]);
+
+    expect(status("c")).toBe("failed");
+    store.want(file("c"), "small");
+    expect(asked).toEqual(["a 112", "a 112", "c 112"]);
+  });
+
+  it("takes the answer that is on its way when it is told to try again meanwhile", async () => {
+    const { store, asked, answer } = setup();
+    store.want(file("a"), "large");
+    store.retryFailed();
+    await answer(REFUSED);
+    expect(store.get(file("a"), "large").status).toBe("failed");
+    expect(asked).toHaveLength(1);
+
+    store.retryFailed();
+    store.retryFailed();
+    await answer();
+    expect(store.get(file("a"), "large").status).toBe("ready");
+    expect(asked).toHaveLength(2);
+  });
+
   it("goes on after a request that broke", async () => {
     const { store, asked, answer } = setup();
     store.want(file("a"), "small");
