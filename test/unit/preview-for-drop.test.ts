@@ -25,7 +25,7 @@ const IMG_A: ImagePoolItem = {
 const IMG_B: ImagePoolItem = {
   id: "b",
   filename: "b.png",
-  filePath: "/x",
+  filePath: "/y",
   mime: "image/png",
   width: 1,
   height: 1,

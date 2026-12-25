@@ -26,7 +26,7 @@ import {
   type CellCoord,
 } from "./merge";
 import type { Annotation, AnnotationKind } from "./annotations";
-import { isInFolders } from "./paths";
+import { isInFolders, pathKey } from "./paths";
 import type { Corner as AnnoCorner, GlobalAnnoStyle } from "./global-style";
 import { followImages, followPanels } from "./relocate-anno";
 import { sameValue } from "./same-value";
@@ -58,7 +58,7 @@ export interface RelinkPatch {
 
 export type FigureAction =
   | { type: "ADD_TO_POOL"; item: ImagePoolItem }
-  | { type: "IMPORT_IMAGES"; items: ImagePoolItem[]; startPanelId?: string }
+  | { type: "IMPORT_IMAGES"; items: ImagePoolItem[] }
   | {
       type: "PLACE_IMAGES";
       items: readonly ImagePoolItem[];
@@ -136,13 +136,9 @@ export const addToPool = (item: ImagePoolItem): FigureAction => ({
   type: "ADD_TO_POOL",
   item,
 });
-export const importImages = (
-  items: ImagePoolItem[],
-  startPanelId?: string,
-): FigureAction => ({
+export const importImages = (items: ImagePoolItem[]): FigureAction => ({
   type: "IMPORT_IMAGES",
   items,
-  ...(startPanelId !== undefined ? { startPanelId } : {}),
 });
 /**
  * One step for images new to the pool or unplaced in it: the first replaces
@@ -466,20 +462,41 @@ function withAnnotation(s: FigureState, ann: Annotation): FigureState {
 }
 
 /**
- * `s` without the images that no panel shows and whose file is in an open
- * folder: the file tree offers them again (file tree, design D13). The others
- * stay, because nothing else would list them (D16). Returns `s` itself when
- * there is none.
+ * `s` without the images that no panel shows and nobody would miss. One whose
+ * file is in an open folder goes: the file tree offers it again (file tree,
+ * design D13). The others stay, because only "Other images" lists them. But it
+ * lists files (D16), so a spare copy would be in the project unseen: one per
+ * file stays, the one with the scale typed last, and none while a panel shows
+ * the file. Returns `s` itself when none goes.
  */
 export function withoutUnplaced(
   s: FigureState,
   openFolders: readonly string[],
 ): FigureState {
   const placed = new Set(s.panels.map((p) => p.imageId));
-  const pool = s.pool.filter(
-    (item) => placed.has(item.id) || !isInFolders(openFolders, item.filePath),
+  const unplaced = s.pool.filter((item) => !placed.has(item.id));
+  // Paths are slow to compare, and this runs on every move of a drag.
+  if (unplaced.length === 0) return s;
+  const shown = new Set(
+    s.pool
+      .filter((item) => placed.has(item.id))
+      .map((item) => pathKey(item.filePath)),
   );
-  return pool.length === s.pool.length ? s : { ...s, pool };
+  const waiting = new Map<string, string>();
+  for (const { id, filePath, calibration } of unplaced) {
+    if (isInFolders(openFolders, filePath)) continue;
+    const key = pathKey(filePath);
+    if (shown.has(key)) continue;
+    if (!waiting.has(key) || calibration?.source === "manual") {
+      waiting.set(key, id);
+    }
+  }
+  if (waiting.size === unplaced.length) return s;
+  const kept = new Set(waiting.values());
+  return {
+    ...s,
+    pool: s.pool.filter((item) => placed.has(item.id) || kept.has(item.id)),
+  };
 }
 
 export function figureReducer(
@@ -502,23 +519,9 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
     }
 
     case "IMPORT_IMAGES": {
-      if (a.items.length === 0) return s;
-      const pooled = new Set(s.pool.map((p) => p.id));
-      // Only fresh ids get placed: an id already in the pool may already be
-      // on a panel, and an image may occupy at most one panel.
-      const fresh = a.items.filter((it) => !pooled.has(it.id));
+      const fresh = a.items.filter((it) => !isImageInPool(s, it.id));
       if (fresh.length === 0) return s;
-      const pool = [...s.pool, ...fresh];
-
-      if (a.startPanelId === undefined) return { ...s, pool };
-      const start = findPanelById(s.panels, a.startPanelId);
-      if (start === undefined) return { ...s, pool };
-      if (start.imageId !== undefined || start.hidden === true) {
-        return { ...s, pool };
-      }
-
-      const targets = panelsToFill(s.panels, start.id);
-      return { ...s, pool, panels: fillPanels(s.panels, targets, fresh) };
+      return { ...s, pool: [...s.pool, ...fresh] };
     }
 
     case "PLACE_IMAGES": {

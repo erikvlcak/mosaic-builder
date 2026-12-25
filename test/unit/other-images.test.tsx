@@ -15,6 +15,7 @@ import {
   fileRow,
   openInApp,
   otherLines,
+  sendDrag,
   settled,
   stubBrowser,
   treeLines,
@@ -226,24 +227,101 @@ describe("Other images", () => {
     ]);
   });
 
+  /** Picks these files for an empty panel. */
+  async function pickFor(at: string, ...paths: string[]): Promise<void> {
+    picked = paths;
+    fireEvent.click(screen.getByTestId(`browse-zone-${at}`));
+    await settled();
+  }
+
   it("get the files that were picked for an empty panel and didn't fit (B-keep2)", async () => {
     const disk = await start(figureOf([from("1", "/old/y.png")], 0));
     await disk.open("/pics");
-    async function pickFor(at: string, ...paths: string[]): Promise<void> {
-      picked = paths;
-      fireEvent.click(screen.getByTestId(`browse-zone-${at}`));
-      await settled();
-    }
     await pickFor("1-1", "/old/x.png", "/old/z.png");
     expect(otherLines()).toEqual(["y.png×", "x.png✓", "z.png×"]);
+    expect(
+      screen.getByText("Not enough empty panels: 1 image is in Other images."),
+    ).toBeTruthy();
     await pickFor("1-0", "/pics/a.png", "/pics/b.png");
     expect(treeLines()).toEqual(["pics", "a.png✓", "b.png"]);
+    expect(
+      screen.getByText("Not enough empty panels: 1 image was not placed."),
+    ).toBeTruthy();
     expect((await savedPaths()).sort()).toEqual([
       "/old/x.png",
       "/old/y.png",
       "/old/z.png",
       "/pics/a.png",
     ]);
+  });
+
+  it("an image that waits is placed when it is picked again for a panel", async () => {
+    await start(figureOf([from("1", "/old/x.png")], 0));
+    await pickFor("0-0", "/old/x.png");
+    expect(otherLines()).toEqual(["x.png✓"]);
+    expect(await savedPaths()).toEqual(["/old/x.png"]);
+  });
+
+  it("files picked for a panel wait for those before them, and leave it to them", async () => {
+    let answer = () => {};
+    const disk = await start(figureOf([], 0), {
+      readPaths: (paths) =>
+        new Promise((resolve) => {
+          answer = () => void readPaths(paths).then(resolve);
+        }),
+    });
+    await disk.open("/pics");
+    fireEvent.keyDown(fileRow("a.png"), { key: "Enter" });
+    await pickFor("0-0", "/old/x.png");
+    expect(otherLines()).toEqual([]);
+    answer();
+    await settled();
+    fireEvent.click(screen.getByTestId("panel-0-0"));
+    expect([isHighlighted("a.png"), isHighlighted("x.png")]).toEqual([
+      true,
+      false,
+    ]);
+    fireEvent.click(screen.getByTestId("panel-0-1"));
+    expect([isHighlighted("a.png"), isHighlighted("x.png")]).toEqual([
+      false,
+      true,
+    ]);
+  });
+
+  it("an image that is placed again has the scale typed for its other copy (D14)", async () => {
+    const calibration = {
+      unit: "um",
+      pixelsPerUnit: 4,
+      source: "manual",
+    } as const;
+    const pool = [
+      { ...from("1", "/old/a.png"), calibration },
+      from("2", "/old/a.png"),
+    ];
+    await start(figureOf(pool, 2));
+    const second = screen.getByTestId("panel-0-1");
+    fireEvent.click(second);
+    fireEvent.keyDown(window, { key: "Delete" });
+    expect(otherLines()).toEqual(["a.png✓"]);
+
+    const data = new Map<string, string>();
+    const dataTransfer = {
+      get types() {
+        return [...data.keys()];
+      },
+      setData: (type: string, value: string) => data.set(type, value),
+      getData: (type: string) => data.get(type) ?? "",
+      effectAllowed: "uninitialized",
+      dropEffect: "none",
+    };
+    fireEvent.dragStart(fileRow("a.png"), { dataTransfer });
+    sendDrag("dragOver", second, [597, 153], dataTransfer);
+    sendDrag("drop", second, [597, 153], dataTransfer);
+    await settled();
+    expect(otherLines()).toEqual(["a.png✓ 2"]);
+    await savedPaths();
+    const saved = saveProject.mock.lastCall![0].file.state.pool;
+    expect(saved.map((i) => i.calibration)).toEqual([calibration, calibration]);
   });
 
   it("can be removed when they can't be read, but not placed (B3)", async () => {

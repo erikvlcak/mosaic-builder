@@ -71,7 +71,6 @@ import {
   initialDefaultScalebarStyle,
 } from "./model/default-scalebar-style";
 import {
-  importImages,
   resizeGrid,
   setGutterPx,
   setGutterColor,
@@ -108,7 +107,7 @@ import {
   type ExportSettings,
 } from "./export/export-options";
 import { changedOnDisk, CHECK_NEW_SIZE } from "./image/changed-on-disk";
-import { importNotices, oneMessage, poolItemsFrom } from "./image/picked-files";
+import { importNotices, oneMessage } from "./image/picked-files";
 import type { PreviewStore } from "./image/preview-store";
 import { dispatchDrop } from "./dnd/dispatch-drop";
 import { canMergeSelection } from "./model/merge";
@@ -285,7 +284,7 @@ export const DocumentView = memo(function DocumentView({
   >(null);
   const [croppingPanelId, setCroppingPanelId] = useState<string | null>(null);
   const [annotationEditing, setAnnotationEditing] = useState<boolean>(false);
-  const { place, drop, addOpened } = useFilePlacement({
+  const { place, placePicked, drop, addOpened } = useFilePlacement({
     api: window.api,
     commit: history.commit,
     dispatch,
@@ -634,12 +633,11 @@ export const DocumentView = memo(function DocumentView({
       }
       void pickImages().then((files) => {
         if (files.length === 0) return;
-        const items = poolItemsFrom(files, stateRef.current.pool);
-        dispatch(importImages(items, panelId));
+        void placePicked(files, panelId);
         setPanelInteraction({ mode: "selected", panelId });
       });
     },
-    [dispatch, pickImages, placeSelectedFiles],
+    [pickImages, placePicked, placeSelectedFiles],
   );
 
   // Stretch fit has no framing degrees of freedom (the image always fills the

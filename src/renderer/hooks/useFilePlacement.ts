@@ -43,6 +43,12 @@ export interface FilePlacement {
     paths: readonly string[],
     panelId: string | null,
   ) => Promise<void>;
+  /** For files picked for an empty panel. Waits for the placements before it. */
+  placePicked: (
+    this: void,
+    files: readonly OpenedImageDto[],
+    panelId: string,
+  ) => Promise<void>;
   /**
    * For what is dropped from another app (file tree, design D17). Folders open
    * in the tree; without a panel, images only join the project. Call it during
@@ -88,6 +94,17 @@ export function useFilePlacement({
   );
 
   const lastPlaced = useRef<Promise<void>>(Promise.resolve());
+  const inTurn = useCallback((takeIn: () => Promise<void> | void) => {
+    const before = lastPlaced.current;
+    async function takeInTurn(): Promise<void> {
+      // A file that is quicker to read must not overtake an earlier one.
+      await before;
+      await takeIn();
+    }
+    lastPlaced.current = takeInTurn();
+    return lastPlaced.current;
+  }, []);
+
   /** `takeIn` gets what lies at the paths, and gives what there is to say. */
   const readInTurn = useCallback(
     (
@@ -100,26 +117,39 @@ export function useFilePlacement({
         pushToast({ kind: "error", message });
         return null;
       });
-      const before = lastPlaced.current;
-      async function takeInTurn(): Promise<void> {
-        // A file that is quicker to read must not overtake an earlier one.
-        await before;
+      return inTurn(async () => {
         const read = await reading;
         if (read === null) return;
         const all = { ...read, refused: [...refused, ...read.refused] };
         const notices = importNotices(all, takeIn(read));
         for (const notice of notices) pushToast(notice);
-      }
-      lastPlaced.current = takeInTurn();
-      return lastPlaced.current;
+      });
     },
-    [api, pushToast],
+    [api, inTurn, pushToast],
   );
 
   const place = useCallback(
     (paths: readonly string[], panelId: string | null): Promise<void> =>
       readInTurn(paths, (read) => placeOpened(read.files, panelId)),
     [readInTurn, placeOpened],
+  );
+
+  const placePicked = useCallback(
+    async (
+      files: readonly OpenedImageDto[],
+      panelId: string,
+    ): Promise<void> => {
+      if (files.length === 0) return;
+      await inTurn(() => {
+        // The panel can be filled, hidden or gone since it was clicked. It was
+        // picked for being empty, so nothing in it may be replaced.
+        const panel = commit().panels.find((p) => p.id === panelId);
+        const isEmpty = panel?.imageId === undefined && panel?.hidden !== true;
+        const messages = placeOpened(files, isEmpty ? panelId : null);
+        for (const message of messages) pushToast({ kind: "info", message });
+      });
+    },
+    [inTurn, commit, placeOpened, pushToast],
   );
 
   const addOpened = useCallback(
@@ -164,7 +194,10 @@ export function useFilePlacement({
     [api, commit, readInTurn, openFolder, placeOpened, addOpened],
   );
 
-  return useMemo(() => ({ place, drop, addOpened }), [place, drop, addOpened]);
+  return useMemo(
+    () => ({ place, placePicked, drop, addOpened }),
+    [place, placePicked, drop, addOpened],
+  );
 }
 
 /**

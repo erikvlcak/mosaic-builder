@@ -229,7 +229,7 @@ describe("the menus of the left panel (B17)", () => {
     fireEvent.click(screen.getByTestId("save-project"));
     await settled();
     const { pool } = saveProject.mock.lastCall![0].file.state;
-    expect(pool.map((i) => i.filePath)).toEqual([old, old]);
+    expect(pool.map((i) => i.filePath)).toEqual([old]);
 
     await undo();
     expect(otherLines()).toEqual(["x.png✓ 2"]);

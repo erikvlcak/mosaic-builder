@@ -514,6 +514,19 @@ describe("open folders", () => {
     expect(h.state()).toBe(before);
   });
 
+  it("a spare copy leaves with its panel, and one Undo brings it back (D16)", () => {
+    const h = setup();
+    const copy = (id: string) => ({ ...image(id), filePath: "/figs/a.png" });
+    h.dispatch(placeImages([copy("1"), copy("2")], "panel-1"));
+    const before = h.state();
+    h.dispatch(unplacePanel("panel-2"));
+    expect(ids(h.state())).toEqual(["1"]);
+    h.undo();
+    expect(h.state()).toBe(before);
+    h.redo();
+    expect(ids(h.state())).toEqual(["1"]);
+  });
+
   it("opening a folder takes its unplaced images out of every state", () => {
     const h = setup();
     h.dispatch(
