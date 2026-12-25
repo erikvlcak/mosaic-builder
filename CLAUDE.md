@@ -64,9 +64,10 @@ src/renderer/  React 18 UI. No Node access; all OS work goes through `window.api
 
 **`src/preload/api.ts` is the single source of truth for the IPC contract.**
 The renderer imports it as types only. Every channel string is a constant
-there: `API_CHANNELS`, `MENU_EVENTS` and `APP_EVENTS`, plus those whose
-messages carry data: `SELECT_TAB_CHANNEL`, `OPEN_RECENT_FOLDER_CHANNEL`,
-`FOLDER_CHANGED_CHANNEL` and `EXPORT_PROGRESS_CHANNEL`.
+there: `API_CHANNELS`, `APP_EVENTS`, and `MENU_EVENT_CHANNEL`, which carries the
+`MENU_EVENTS`, plus those whose messages carry data: `SELECT_TAB_CHANNEL`,
+`OPEN_RECENT_FOLDER_CHANNEL`, `FOLDER_CHANGED_CHANNEL` and
+`EXPORT_PROGRESS_CHANNEL`.
 Add a feature touching IPC? Update `api.ts` first, then both sides.
 
 ### Renderer architecture
@@ -108,8 +109,10 @@ Key modules (all under `src/renderer/`):
   is pure and rejects invalid transitions by returning the same state
   reference (so `===` short-circuits propagate). It also decides what stays in
   the project: an image that no panel shows leaves the pool, in the same undo
-  step, when its file lies in an open folder. **No caller removes it, or checks
-  the folders itself.**
+  step, when its file lies in an open folder and in no hidden one
+  (`isTreeFile`). Any other file keeps at most one image without a panel, and
+  none while a panel shows it. **No caller removes one, or checks the folders
+  itself.**
 
 - **`model/figure-derivations.ts`** — `deriveFigure(state, opts)` produces
   the immutable `Figure` shape consumed by render code: turns panels into
@@ -182,15 +185,16 @@ Key modules (all under `src/renderer/`):
 ### The left panel (`components/FileTree/`)
 
 The file tree offers what is on the disk; "Other images" below it lists the
-project's images outside the open folders, which the tree can't show.
+project's images that the tree can't show (`canShow`): their files are outside
+the open folders, in a hidden folder, or gone.
 
 - `hooks/useDocumentFolders.ts` has the open and expanded folders of a document,
   outside `FigureState`: Undo never changes them. **Only the active tab lists
   and watches**, because `watchFolders` replaces the window's whole set.
 - `usePlaceableFiles` is the selection and the drag, `useFilePlacement` the way
-  into the figure, for clicks, keys and drops alike. It reads the headers first,
-  one batch after the other, so go by the state that `commit()` gives there,
-  never by the state last drawn.
+  into the figure, for clicks, keys, drops and files picked for a panel alike.
+  It reads the headers first, one batch after the other, so go by the state that
+  `commit()` gives there, never by the state last drawn.
 - **Compare paths only through `model/paths.ts`**, never with `===`: macOS and
   Windows spell one folder in several ways. The original spelling is what is
   shown, saved and sent to main.
@@ -204,8 +208,9 @@ project's images outside the open folders, which the tree can't show.
   and starts a new one after a crash. The helper runs twice, the second one for
   previews, so that a bad file in an open folder can't hold up an import. A
   request can't be taken back: the preview store asks for one at a time.
-- `read-image.ts` reads headers and makes the working copies. A file it can't
-  use is refused with an `ImageRefusedError`, whose reason the user reads.
+- `read-image.ts` reads headers and makes the working copies and the previews.
+  A file it can't use is refused with an `ImageRefusedError`, whose reason the
+  user reads.
 - `tiff-tags.ts` reads a TIFF's tags itself, before `sharp` sees the file:
   `sharp` rounds the resolution, which calibration comes from, and decodes
   some formats wrongly without an error.
@@ -253,6 +258,7 @@ element (`data-handle-of`). One DOM owner per global gesture:
 - **`hooks/useDocumentMenu.ts`** — the canvas pane's `contextmenu` and
   Shift+F10: selects the object and opens its menu. On a Mac, Ctrl+click is
   a right-click but arrives as button 0, so ask `isMenuPress`, not `button`.
+  In the left panel, `components/FileTree/FilePanel.tsx` owns both.
 - **`interaction/InteractionContext.tsx`** — `useSpaceHeld()`.
   Object-local `pointerdown` handlers early-return when Space is held so
   the hand tool always wins.
@@ -288,8 +294,9 @@ A hidden document must not react to input meant for the visible one. **Every
 `window` or `document` listener below a document has to go quiet while its tab
 is in the background.** Components read `useDocumentActive()`
 (`tabs/DocumentActiveContext.tsx`); hooks that `DocumentView` calls itself take
-an `enabled` flag. Anything portalled out of a document needs the same check,
-because `display: none` doesn't hide it.
+a flag: `isActive`, or `enabled` in the older ones. In `useFileDrops`, `enabled`
+means "not behind an open window" instead. Anything portalled out of a document
+needs the same check, because `display: none` doesn't hide it.
 
 ### UI vs domain state
 
