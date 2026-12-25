@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   copyFile,
+  cp,
   mkdir,
   mkdtemp,
   readFile,
@@ -367,6 +368,62 @@ describe("loadProjectFromPath", () => {
     await rename(images, renamed);
     const withNewName = await open(path.join(renamed, "fig.mosaic"));
     expect(withNewName.folders.open).toEqual([renamed]);
+  });
+
+  async function saveWithImage(folder: string, item: string, target: string) {
+    const file = toMosaicFile({
+      state: {
+        ...initialFigureState(),
+        pool: [{ ...poolItem("a.png"), filePath: item }],
+      },
+      canvas: CANVAS,
+      appVersion: "0.1.0",
+      folders: { open: [folder], expanded: [folder] },
+    });
+    await saveProject(
+      { file, defaultName: "fig.mosaic", filePath: target },
+      vi.fn(),
+    );
+  }
+
+  const writePng = (filePath: string) =>
+    sharp({
+      create: { width: 3, height: 2, channels: 3, background: "#369" },
+    }).toFile(filePath);
+
+  it.each([
+    ["", "fig1", "fig1"],
+    [", its image spelled unlike the folder", "\u00e9", "e\u0301"],
+  ])(
+    "opens the copied folder when a project was duplicated together with its images%s (D12)",
+    async (_how, name, inItem) => {
+      const fig = path.join(dir, name);
+      const copy = path.join(dir, `${name} copy`);
+      await mkdir(fig);
+      await writePng(path.join(fig, "a.png"));
+      await saveWithImage(
+        fig,
+        path.join(dir, inItem, "a.png"),
+        path.join(fig, "fig.mosaic"),
+      );
+      await cp(fig, copy, { recursive: true });
+
+      const { folders } = await open(path.join(copy, "fig.mosaic"));
+      expect(folders).toEqual({ open: [copy], expanded: [copy] });
+    },
+  );
+
+  it("keeps the image folder of a project that moved up beside it (D12)", async () => {
+    const lab = path.join(dir, "lab");
+    const images = path.join(lab, "images");
+    await mkdir(images, { recursive: true });
+    await writePng(path.join(images, "a.png"));
+    const project = path.join(images, "fig.mosaic");
+    await saveWithImage(images, path.join(images, "a.png"), project);
+    await copyFile(project, path.join(lab, "fig.mosaic"));
+
+    const { folders } = await open(path.join(lab, "fig.mosaic"));
+    expect(folders.open).toEqual([images]);
   });
 
   it.each([1, 2, 3, 5])(
