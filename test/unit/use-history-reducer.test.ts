@@ -8,6 +8,7 @@ import {
   type Combined,
 } from "../../src/renderer/state/use-history-reducer";
 import {
+  __resetPanelIdsForTests,
   initialFigureState,
   type FigureState,
 } from "../../src/renderer/model/figure-state";
@@ -21,6 +22,14 @@ import {
   updateAnnotation,
   setTrackWeightAction,
   resizePanelFreeformAction,
+  importImages,
+  mergeCells,
+  placeImages,
+  placeIntoPanel,
+  replaceIntoPanel,
+  resizeGrid,
+  setImageCalibration,
+  unplacePanel,
   type FigureAction,
 } from "../../src/renderer/model/figure-actions";
 import { TRANSIENT_ACTIONS } from "../../src/renderer/state/use-history-reducer";
@@ -28,10 +37,16 @@ import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 import type { TextAnnotation } from "../../src/renderer/model/annotations";
+import { image } from "../helpers/figures";
 
 function startCombined(): Combined {
   const s = initialFigureState();
-  return { state: s, history: { past: [], future: [] }, lastCommitted: s };
+  return {
+    state: s,
+    history: { past: [], future: [] },
+    lastCommitted: s,
+    openFolders: [],
+  };
 }
 
 describe("useHistoryReducer — commit", () => {
@@ -68,7 +83,7 @@ describe("combinedReducer — a label without words", () => {
       ...initialFigureState(),
       annotations: [label("t1", "hello"), label("old", "")],
     };
-    const c = { state: s, history: { past: [], future: [] }, lastCommitted: s };
+    const c = { ...startCombined(), state: s, lastCommitted: s };
     const action = updateAnnotation("t1", { text: "" });
     return combinedReducer(c, { kind: "dispatch", action });
   }
@@ -95,6 +110,7 @@ describe("combinedReducer — an edit that ends where it began", () => {
         state: { ...s, gutterPx: 0.1 + 0.2 },
         history: { past: [], future: [] },
         lastCommitted: s,
+        openFolders: [],
       },
       { kind: "commit" },
     );
@@ -109,6 +125,7 @@ describe("combinedReducer — an edit that ends where it began", () => {
       state: s,
       history: { past: [], future: [undone] },
       lastCommitted: s,
+      openFolders: [],
     };
     // Straight into the state, as an open edit is.
     const open = { ...start, state: { ...s, outerGutter: !s.outerGutter } };
@@ -217,6 +234,7 @@ describe("combinedReducer — undo/redo", () => {
       state: stateWithImage,
       history: { past: [], future: [] },
       lastCommitted: stateWithImage,
+      openFolders: [],
     };
 
     c = combinedReducer(c, {
@@ -415,6 +433,182 @@ describe("transient actions coalesce until commit", () => {
   });
 });
 
+describe("open folders", () => {
+  const inFolder = (id: string) => ({ ...image(id), filePath: `/open/${id}` });
+  const ids = (s: FigureState) => s.pool.map((item) => item.id);
+
+  function setup() {
+    __resetPanelIdsForTests();
+    const { result } = renderHook(() =>
+      useHistoryReducer(initialFigureState()),
+    );
+    return {
+      state: () => result.current[0],
+      history: () => result.current[2],
+      dispatch: (...actions: FigureAction[]) =>
+        act(() => actions.forEach((a) => result.current[1](a))),
+      open: (...folders: string[]) =>
+        act(() => result.current[2].setOpenFolders(folders)),
+      undo: () => act(() => result.current[2].undo()),
+      redo: () => act(() => result.current[2].redo()),
+    };
+  }
+
+  it.each<[string, FigureAction]>([
+    ["removed", unplacePanel("panel-2")],
+    ["replaced", replaceIntoPanel("other", "panel-2")],
+    [
+      "merged away",
+      mergeCells([
+        { row: 0, col: 0 },
+        { row: 0, col: 1 },
+      ]),
+    ],
+    ["lost with its column", resizeGrid(2, 1)],
+  ])(
+    "an image leaves when %s, and one Undo brings all back",
+    (_how, action) => {
+      const h = setup();
+      h.open("/open");
+      h.dispatch(
+        importImages([image("other")]),
+        placeImages([inFolder("a")], "panel-2"),
+        setImageCalibration("a", {
+          unit: "um",
+          pixelsPerUnit: 4,
+          source: "manual",
+        }),
+        addAnnotation({
+          id: "bar",
+          kind: "scalebar",
+          z: 1,
+          panelId: "panel-2",
+          imageId: "a",
+          lengthValue: 10,
+          lengthUnit: "um",
+        }),
+      );
+      const before = h.state();
+      expect(ids(before)).toEqual(["other", "a"]);
+      h.dispatch(action);
+      expect(ids(h.state())).toEqual(["other"]);
+      expect(h.state().annotations).toEqual([]);
+      h.undo();
+      expect(h.state()).toBe(before);
+    },
+  );
+
+  it("several placed images are one step", () => {
+    const h = setup();
+    h.open("/open");
+    h.dispatch(placeImages([inFolder("old")], "panel-2"));
+    const before = h.state();
+    h.dispatch(placeImages(["1", "2", "3", "4"].map(inFolder), "panel-2"));
+    expect(h.state().panels.map((p) => p.imageId)).toEqual([
+      undefined,
+      "1",
+      "2",
+      "3",
+    ]);
+    expect(ids(h.state())).toEqual(["1", "2", "3"]);
+    h.undo();
+    expect(h.state()).toBe(before);
+  });
+
+  it("opening a folder takes its unplaced images out of every state", () => {
+    const h = setup();
+    h.dispatch(
+      importImages([inFolder("a"), image("other")]),
+      placeIntoPanel("a", "panel-1"),
+      unplacePanel("panel-1"),
+    );
+    h.undo();
+    h.open("/open");
+    expect(ids(h.state())).toEqual(["a", "other"]);
+    h.redo();
+    expect(ids(h.state())).toEqual(["other"]);
+    h.undo();
+    h.undo();
+    expect(ids(h.state())).toEqual(["other"]);
+  });
+
+  it("opening a folder is no step, and leaves an open edit open", () => {
+    const h = setup();
+    h.dispatch(importImages([inFolder("a"), image("other")]));
+    h.open("/open");
+    h.undo();
+    expect(h.history().canUndo).toBe(false);
+    h.redo();
+    h.dispatch(setGutterPx(30));
+    h.open("/open", "/figs");
+    expect(h.state().gutterPx).toBe(30);
+    expect(ids(h.state())).toEqual([]);
+    h.undo();
+    expect(h.state().gutterPx).toBe(12);
+  });
+
+  it("opening a folder leaves no step that does nothing", () => {
+    const h = setup();
+    h.dispatch(importImages([inFolder("a")]));
+    h.open("/open");
+    expect(h.history().canUndo).toBe(false);
+
+    h.open();
+    h.dispatch(setOuterGutter(false), importImages([inFolder("a")]));
+    h.undo();
+    h.open("/open");
+    expect(h.history().canRedo).toBe(false);
+    h.undo();
+    expect(h.state().outerGutter).toBe(true);
+  });
+
+  it("a state with nothing to drop stays the very same", () => {
+    const h = setup();
+    const empty = h.state();
+    h.dispatch(placeImages([inFolder("a"), image("other")], "panel-1"));
+    const placed = h.state();
+    h.open("/open");
+    expect(h.state()).toBe(placed);
+    h.undo();
+    expect(h.state()).toBe(empty);
+    h.redo();
+    expect(h.state()).toBe(placed);
+  });
+
+  it("opening a folder in a loaded project leaves nothing to undo", () => {
+    const h = setup();
+    const pool = [inFolder("a"), image("other")];
+    const state = { ...initialFigureState(), pool };
+    h.dispatch({ type: "RESET_TO_STATE", state });
+    h.open("/open");
+    expect(ids(h.state())).toEqual(["other"]);
+    expect(h.history().canUndo).toBe(false);
+  });
+
+  it.each<[string, (h: ReturnType<typeof setup>) => void]>([
+    ["Undo", (h) => h.undo()],
+    [
+      "Redo",
+      (h) => {
+        h.undo();
+        h.redo();
+      },
+    ],
+    [
+      "loading a project",
+      (h) =>
+        h.dispatch({ type: "RESET_TO_STATE", state: initialFigureState() }),
+    ],
+  ])("the folders stay open after %s", (_what, doIt) => {
+    const h = setup();
+    h.open("/open");
+    h.dispatch(setOuterGutter(false));
+    doIt(h);
+    h.dispatch(importImages([inFolder("a"), image("other")]));
+    expect(ids(h.state())).toEqual(["other"]);
+  });
+});
+
 describe("TRANSIENT_ACTIONS categorization is exhaustive", () => {
   // Table-driven guard: every FigureAction["type"] must be explicitly
   // categorized here. TypeScript enforces exhaustiveness on this Record —
@@ -429,7 +623,8 @@ describe("TRANSIENT_ACTIONS categorization is exhaustive", () => {
       PLACE_INTO_PANEL: "history",
       SWAP_PANELS: "history",
       REPLACE_INTO_PANEL: "history",
-      UNPLACE_PANEL: "history",
+      PLACE_IMAGES: "history",
+      UNPLACE_PANELS: "history",
       REMOVE_FROM_POOL: "history",
       RELINK_POOL_IMAGE: "history",
       RESIZE_GRID: "history",

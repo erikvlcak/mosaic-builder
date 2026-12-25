@@ -121,6 +121,26 @@ export function firstEmptyPanel(panels: readonly Panel[]): Panel | undefined {
 }
 
 /**
+ * The panels that several images dropped on `startPanelId` go to, in order:
+ * that one, whatever is in it, then the empty ones after it. Never back to
+ * earlier ones. Sorted here, so that it is always the order of the letters.
+ */
+export function panelsToFill(
+  panels: readonly Panel[],
+  startPanelId: string,
+): string[] {
+  const start = panels.find((p) => p.id === startPanelId);
+  if (start === undefined) return [];
+  const after = panels
+    .filter((p) => p.imageId === undefined && p.hidden !== true)
+    .filter(
+      (p) => p.row > start.row || (p.row === start.row && p.col > start.col),
+    )
+    .sort((x, y) => x.row - y.row || x.col - y.col);
+  return [start, ...after].map((p) => p.id);
+}
+
+/**
  * Throws if `panels` does not partition [0,rows) × [0,cols) — i.e. any
  * cell is uncovered or covered by more than one panel.
  */

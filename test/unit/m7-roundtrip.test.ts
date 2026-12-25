@@ -25,6 +25,7 @@ describe("M7 round-trip — reducer × history × serialize × validate", () => 
       state: initial,
       history: { past: [], future: [] },
       lastCommitted: initial,
+      openFolders: [],
     };
 
     combined = combinedReducer(combined, {

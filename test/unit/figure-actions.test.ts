@@ -19,11 +19,13 @@ import {
 import {
   addToPool,
   importImages,
+  placeImages,
   placeIntoPanel,
   swapPanels,
   replaceIntoPanel,
   removeFromPool,
   unplacePanel,
+  unplacePanels,
   resetToState,
   setPanelTransform,
   setPanelFit,
@@ -55,6 +57,7 @@ import {
   mergeCells,
   unmergePanelAction,
   relinkPoolImage,
+  type FigureAction,
 } from "../../src/renderer/model/figure-actions";
 import {
   findPanelAt,
@@ -84,6 +87,10 @@ function withPool(...items: ImagePoolItem[]): FigureState {
   let s = initialFigureState();
   for (const it of items) s = figureReducer(s, addToPool(it));
   return s;
+}
+
+function run(s: FigureState, ...actions: FigureAction[]): FigureState {
+  return actions.reduce((prev, a) => figureReducer(prev, a), s);
 }
 
 function panelIdAt(s: FigureState, row: number, col: number): string {
@@ -203,9 +210,17 @@ describe("figureReducer (panel-id actions)", () => {
     let s = withPool(IMG_A, IMG_B);
     const p1 = panelIdAt(s, 0, 0);
     s = figureReducer(s, placeIntoPanel("a", p1));
-    s = figureReducer(s, removeFromPool("a"));
+    s = figureReducer(s, removeFromPool(["a"]));
     expect(s.pool.map((i) => i.id)).toEqual(["b"]);
     expect(s.panels.find((p) => p.id === p1)?.imageId).toBeUndefined();
+  });
+
+  it("REMOVE_FROM_POOL drops several items; unknown ids are a no-op (===)", () => {
+    const s = withPool(IMG_A, IMG_B);
+    expect(figureReducer(s, removeFromPool(["b", "ghost", "a"])).pool).toEqual(
+      [],
+    );
+    expect(figureReducer(s, removeFromPool(["ghost"]))).toBe(s);
   });
 
   it("RELINK_POOL_IMAGE patches path/dims/mime by imageId, preserving order", () => {
@@ -305,6 +320,22 @@ describe("figureReducer (panel-id actions)", () => {
     const s0 = initialFigureState();
     const s1 = figureReducer(s0, unplacePanel("does-not-exist"));
     expect(s1).toBe(s0);
+  });
+
+  it("UNPLACE_PANELS empties several panels and drops their scale bars", () => {
+    let s = figureReducer(
+      initialFigureState(),
+      importImages([IMG_CAL, IMG_A, IMG_B], "panel-1"),
+    );
+    s = figureReducer(s, addAnnotation(scalebarAnno("sb", "panel-1")));
+    s = figureReducer(s, unplacePanels(["panel-1", "panel-2", "panel-4"]));
+    expect(s.panels.map((p) => p.imageId)).toEqual([
+      undefined,
+      undefined,
+      "b",
+      undefined,
+    ]);
+    expect(s.annotations).toEqual([]);
   });
 
   it("RESIZE_GRID grows the grid and adds 1x1 panels", () => {
@@ -497,7 +528,7 @@ describe("figureReducer (transform actions)", () => {
     let s = withPool(IMG_A);
     const p1 = panelIdAt(s, 0, 0);
     s = figureReducer(s, placeIntoPanel("a", p1));
-    s = figureReducer(s, removeFromPool("a"));
+    s = figureReducer(s, removeFromPool(["a"]));
     const target = s.panels.find((p) => p.id === p1);
     expect(target?.imageId).toBeUndefined();
     expect(target?.transform).toBeUndefined();
@@ -1001,7 +1032,7 @@ describe("figureReducer (M6 annotations)", () => {
       updateAnnotation("t1", {
         bgColor: undefined,
       } as unknown as Partial<Annotation>),
-    ].reduce(figureReducer, initialFigureState());
+    ].reduce((prev, a) => figureReducer(prev, a), initialFigureState());
     expect(s.annotations[0]).not.toHaveProperty("bgColor");
   });
 
@@ -1425,7 +1456,7 @@ describe("figureReducer (M6 annotations)", () => {
     s = figureReducer(s, addAnnotation(scalebarAnno("sb1", pid)));
     s = figureReducer(s, addAnnotation(textAnno("t1", pid)));
     s = figureReducer(s, addAnnotation(symbolAnno("a1", pid)));
-    s = figureReducer(s, removeFromPool("cal"));
+    s = figureReducer(s, removeFromPool(["cal"]));
     const ids = s.annotations.map((a) => a.id).sort();
     expect(ids).toEqual(["a1", "t1"]);
   });
@@ -2063,5 +2094,98 @@ describe("IMPORT_IMAGES — batch import as one undoable transition", () => {
     const s = withPool(IMG_A);
     const next = figureReducer(s, importImages([IMG_A, IMG_B]));
     expect(next.pool.map((p) => p.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("PLACE_IMAGES: the first replaces, the rest fill forward", () => {
+  const item = (id: string): ImagePoolItem => ({ ...IMG_A, id });
+  const shown = (s: FigureState) => s.panels.map((p) => p.imageId ?? null);
+  const pooled = (s: FigureState) => s.pool.map((i) => i.id);
+
+  beforeEach(() => {
+    __resetPanelIdsForTests();
+  });
+
+  /** 2 × 3: "old", turned, in the second panel, and "far" in the fourth. */
+  function start(): FigureState {
+    const s = figureReducer(
+      withPool(item("old"), item("far")),
+      resizeGrid(2, 3),
+    );
+    const second = panelIdAt(s, 0, 1);
+    return run(
+      s,
+      placeIntoPanel("old", second),
+      rotatePanel90(second),
+      placeIntoPanel("far", panelIdAt(s, 1, 0)),
+    );
+  }
+
+  it("goes past full panels, never wraps, and keeps what didn't fit", () => {
+    const s = start();
+    const items = ["1", "2", "3", "4", "5"].map(item);
+    const next = figureReducer(s, placeImages(items, panelIdAt(s, 0, 1)));
+    expect(shown(next)).toEqual([null, "1", "2", "far", "3", "4"]);
+    expect(next.panels[1]?.transform).toEqual(DEFAULT_TRANSFORM);
+    expect(pooled(next)).toEqual(["old", "far", "1", "2", "3", "4", "5"]);
+  });
+
+  it("shows a hidden start panel, and passes the other hidden ones", () => {
+    const s = run(
+      initialFigureState(),
+      setPanelHidden("panel-1", true),
+      setPanelHidden("panel-2", true),
+    );
+    const next = figureReducer(s, placeImages(["1", "2"].map(item), "panel-1"));
+    expect(shown(next)).toEqual(["1", null, "2", null]);
+    expect(next.panels[0]?.hidden).toBeUndefined();
+  });
+
+  it("places an image that is in the pool already without adding it", () => {
+    const s = withPool(IMG_A);
+    const next = figureReducer(s, placeImages([IMG_A, IMG_B], "panel-3"));
+    expect(shown(next)).toEqual([null, null, "a", "b"]);
+    expect(pooled(next)).toEqual(["a", "b"]);
+  });
+
+  it("is a no-op (===) without a panel or images, or for a placed image", () => {
+    const s = start();
+    const [placed] = s.pool;
+    expect(figureReducer(s, placeImages([item("1")], "ghost"))).toBe(s);
+    expect(figureReducer(s, placeImages([], "panel-1"))).toBe(s);
+    const again = placeImages([item("1"), placed!], "panel-1");
+    expect(figureReducer(s, again)).toBe(s);
+  });
+});
+
+describe("figureReducer with open folders", () => {
+  const elsewhere: ImagePoolItem = { ...IMG_B, id: "o", filePath: "/y/o.jpg" };
+
+  beforeEach(() => {
+    __resetPanelIdsForTests();
+  });
+
+  it("keeps an unplaced image only when its folder isn't open", () => {
+    let s = initialFigureState();
+    s = figureReducer(s, placeImages([IMG_A, elsewhere], "panel-1"), ["/x"]);
+    expect(s.pool).toEqual([IMG_A, elsewhere]);
+    s = figureReducer(s, unplacePanels(["panel-1", "panel-2"]), ["/x"]);
+    expect(s.pool).toEqual([elsewhere]);
+  });
+
+  it("drops the images that didn't fit, and keeps moved ones", () => {
+    let s = initialFigureState();
+    s = figureReducer(s, placeImages([IMG_A, IMG_B], "panel-4"), ["/x"]);
+    expect(s.pool).toEqual([IMG_A]);
+    s = figureReducer(s, swapPanels("panel-4", "panel-1"), ["/x"]);
+    expect(s.pool).toEqual([IMG_A]);
+  });
+
+  it("opens a project as it was saved", () => {
+    const saved = withPool(IMG_A);
+    const next = figureReducer(initialFigureState(), resetToState(saved), [
+      "/x",
+    ]);
+    expect(next).toBe(saved);
   });
 });

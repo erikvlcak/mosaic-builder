@@ -1,9 +1,12 @@
 import { describe, it, expect } from "vitest";
 import type { OpenedImageDto } from "../../src/preload/api";
+import type { Calibration } from "../../src/renderer/model/pool";
 import {
   importNotices,
+  itemsToPlace,
   poolItemsFrom,
 } from "../../src/renderer/image/picked-files";
+import { image, panel } from "../helpers/figures";
 
 function file(
   filePath: string,
@@ -27,10 +30,13 @@ describe("poolItemsFrom", () => {
       pixelsPerUnit: 4,
       source: "tiff-meta",
     } as const;
-    const items = poolItemsFrom([
-      file("/x/a.tif", { bitDepth: 16, pages: 20, calibration }),
-      file("C:\\imgs\\scan.png", { mime: "image/png", width: 3, height: 2 }),
-    ]);
+    const items = poolItemsFrom(
+      [
+        file("/x/a.tif", { bitDepth: 16, pages: 20, calibration }),
+        file("C:\\imgs\\scan.png", { mime: "image/png", width: 3, height: 2 }),
+      ],
+      [],
+    );
 
     expect(items).toStrictEqual([
       {
@@ -55,6 +61,48 @@ describe("poolItemsFrom", () => {
     ]);
     expect(items[0]?.id).toBeTruthy();
     expect(items[0]?.id).not.toBe(items[1]?.id);
+  });
+});
+
+describe("a file that is in the project already", () => {
+  const scale = (
+    pixelsPerUnit: number,
+    source: Calibration["source"],
+  ): Calibration => ({ unit: "um", pixelsPerUnit, source });
+  const copy = (id: string, calibration?: Calibration) => ({
+    ...image(id),
+    filePath: "/x/Zl\u00e1.tif",
+    ...(calibration !== undefined ? { calibration } : {}),
+  });
+  const again = file("/x/Zla\u0301.tif", {
+    calibration: scale(4, "tiff-meta"),
+  });
+
+  it("starts with the scale typed last, not one read from a file", () => {
+    const pool = [
+      copy("1", scale(5, "manual")),
+      copy("2", scale(6, "manual")),
+      copy("3", scale(7, "tiff-meta")),
+      { ...image("4"), calibration: scale(8, "manual") },
+    ];
+    expect(poolItemsFrom([again], pool)[0]?.calibration).toEqual(
+      scale(6, "manual"),
+    );
+    expect(poolItemsFrom([again], [])[0]?.calibration).toEqual(
+      scale(4, "tiff-meta"),
+    );
+  });
+
+  it("is placed from the pool while a copy there has no panel", () => {
+    const placed = copy("placed", scale(5, "manual"));
+    const state = {
+      pool: [placed, copy("free")],
+      panels: [panel("p1", 0, 0, { imageId: "placed" })],
+    };
+    const [first, second] = itemsToPlace([again, again], state);
+    expect(first).toBe(state.pool[1]);
+    expect(["placed", "free"]).not.toContain(second?.id);
+    expect(second?.calibration).toEqual(scale(5, "manual"));
   });
 });
 

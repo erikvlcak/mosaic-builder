@@ -132,7 +132,7 @@ describe("movePatch", () => {
   function moved(a: TextAnnotation, dx: number, state = STATE): Annotation {
     const patch = movePatch(a, dx, 0, hitFigure(state))!;
     const s = [addAnnotations([a]), updateAnnotation(a.id, patch)].reduce(
-      figureReducer,
+      (prev, action) => figureReducer(prev, action),
       state,
     );
     return s.annotations[0]!;
@@ -227,7 +227,7 @@ describe("duplicateAnnotations", () => {
     const state = [
       addAnnotations([...originals, ...copies]),
       rotatePanel90("left"),
-    ].reduce(figureReducer, STATE);
+    ].reduce((s, a) => figureReducer(s, a), STATE);
 
     const [a, , copyOfA, copyOfB] = points(state.annotations);
     expect(copyOfA).not.toEqual(a);

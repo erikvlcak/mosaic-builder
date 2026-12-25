@@ -389,7 +389,7 @@ export const DocumentView = memo(function DocumentView({
       }
       if (result.canceled) return false;
 
-      const items = poolItemsFrom(result.files);
+      const items = poolItemsFrom(result.files, stateRef.current.pool);
       if (items.length > 0) {
         dispatch(importImages(items, startPanelId));
       }
@@ -405,7 +405,7 @@ export const DocumentView = memo(function DocumentView({
 
   const onRemoveImage = useCallback(
     (imageId: string): void => {
-      dispatch(removeFromPool(imageId));
+      dispatch(removeFromPool([imageId]));
     },
     [dispatch],
   );

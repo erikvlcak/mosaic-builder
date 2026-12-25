@@ -136,7 +136,7 @@ describe("PanelPropertiesForm", () => {
     expect(onCalibrate).toHaveBeenCalled();
   });
 
-  it("dispatches UNPLACE_PANEL when 'Remove from panel' is clicked", async () => {
+  it("dispatches UNPLACE_PANELS when 'Remove from panel' is clicked", async () => {
     const dispatch = vi.fn();
     const flush = vi.fn();
     render(
@@ -154,8 +154,8 @@ describe("PanelPropertiesForm", () => {
       screen.getByRole("button", { name: /remove from panel/i }),
     );
     expect(dispatch).toHaveBeenCalledWith({
-      type: "UNPLACE_PANEL",
-      panelId: "p1",
+      type: "UNPLACE_PANELS",
+      panelIds: ["p1"],
     });
     expect(flush).toHaveBeenCalled();
   });

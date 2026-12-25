@@ -65,9 +65,8 @@ export function canMergeSelection(
 /**
  * Replace every panel inside `rect` with one merged panel. The new panel's
  * imageId is the imageId of the panel currently at `rect.row,rect.col`
- * (top-left); other cells' images are dropped (the reducer's caller must
- * track this and release them back to the unplaced tray section by NOT
- * removing them from the pool).
+ * (top-left); other cells' images are dropped. Which of them stay in the pool
+ * is for `figureReducer` to decide.
  *
  * Pure: returns a new array; does not mutate input.
  */

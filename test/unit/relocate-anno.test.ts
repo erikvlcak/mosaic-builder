@@ -370,7 +370,7 @@ describe("figureReducer image-bound annotation behavior", () => {
     s = figureReducer(s, addAnnotation(text));
     s = figureReducer(s, addAnnotation(text2));
 
-    s = figureReducer(s, removeFromPool("a"));
+    s = figureReducer(s, removeFromPool(["a"]));
 
     expect(s.annotations.find((a) => a.id === "t1")).toBeUndefined();
     expect(s.annotations.find((a) => a.id === "t2")).toBeDefined();
@@ -554,7 +554,7 @@ function drawnAt(state: FigureState, u: number, v: number): Point {
 }
 
 function run(state: FigureState, ...actions: FigureAction[]): FigureState {
-  return actions.reduce(figureReducer, state);
+  return actions.reduce((s, a) => figureReducer(s, a), state);
 }
 
 const SPOTS: Point[] = [
