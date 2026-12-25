@@ -1,4 +1,11 @@
-import { app, BrowserWindow, dialog, ipcMain, utilityProcess } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  shell,
+  utilityProcess,
+} from "electron";
 import path from "node:path";
 import { resolveWindowConfig } from "./window";
 import { installEditMenu } from "./edit-menu";
@@ -7,6 +14,7 @@ import {
   API_CHANNELS,
   APP_EVENTS,
   EXPORT_PROGRESS_CHANNEL,
+  FOLDER_CHANGED_CHANNEL,
   type DiscardChoice,
   type ExportOverlay,
   type ExportProgress,
@@ -15,11 +23,18 @@ import {
 } from "../preload/api";
 import {
   pickExportPath,
+  pickFolder,
   pickMosaicOpenPath,
   pickMosaicSavePath,
 } from "./dialogs";
 import type { ExportProcess } from "./export/export-host";
 import { createExports } from "./export/exports";
+import { listFolder } from "./folders/list-folder";
+import { recentFolders } from "./folders/recent-folders";
+import {
+  createFolderWatches,
+  type FolderWatches,
+} from "./folders/watch-folders";
 import {
   createImageHelper,
   loadWorkingCopy,
@@ -27,7 +42,7 @@ import {
 } from "./images/helper-host";
 import { messageOf } from "./message-of";
 import type { ImageMime } from "./mime";
-import { pickAndProbeImages } from "./open-images";
+import { pickAndProbeImages, readPaths } from "./open-images";
 import { saveProject, loadProjectFromPath } from "./project-io";
 import type { SaveProjectInput } from "../preload/api";
 
@@ -71,6 +86,8 @@ const figureExports = createExports({
 // The open tabs each window last pushed (api.syncTabs), keyed by window id.
 // The window `close` handler holds the close while any of them is dirty.
 const tabsByWindow = new Map<number, TabSummary[]>();
+const watchesByWindow = new Map<number, FolderWatches>();
+let lastFolderSync = 0;
 // Set true once the renderer has resolved every unsaved tab (requestClose),
 // so the next `close` proceeds without asking again.
 let allowClose = false;
@@ -121,6 +138,8 @@ function createWindow(): void {
   installMenu(mainWindow);
   installEditMenu(mainWindow);
   const windowId = mainWindow.id;
+  // A file dropped on a text field asks for a window (file tree, design D19).
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
   mainWindow.once("ready-to-show", () => {
     mainWindow?.show();
@@ -157,8 +176,20 @@ function createWindow(): void {
   mainWindow.webContents.on("render-process-gone", cancelExport);
   mainWindow.webContents.on("did-navigate", cancelExport);
 
+  // The next page sends its own folders.
+  const page = mainWindow.webContents;
+  const watches = createFolderWatches((folder) => {
+    if (!page.isDestroyed()) page.send(FOLDER_CHANGED_CHANNEL, folder);
+  });
+  watchesByWindow.set(windowId, watches);
+  const stopWatching = (): void => watches.close();
+  page.on("render-process-gone", stopWatching);
+  page.on("did-navigate", stopWatching);
+
   mainWindow.on("closed", () => {
     cancelExport();
+    stopWatching();
+    watchesByWindow.delete(windowId);
     mainWindow = null;
     tabsByWindow.delete(windowId);
     allowClose = false;
@@ -210,6 +241,43 @@ function registerIpc(): void {
     });
   });
 
+  ipcMain.handle(API_CHANNELS.pickFolder, (event) =>
+    pickFolder({ parentWindow: BrowserWindow.fromWebContents(event.sender) }),
+  );
+
+  ipcMain.handle(API_CHANNELS.listFolder, (_event, folder: string) =>
+    listFolder(folder),
+  );
+
+  ipcMain.on(API_CHANNELS.watchFolders, (event, folders: string[]) => {
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    if (senderWindow === null) return;
+    watchesByWindow.get(senderWindow.id)?.set(folders);
+  });
+
+  ipcMain.handle(API_CHANNELS.readPaths, (_event, paths: string[]) =>
+    readPaths(paths, imageHelper.probe),
+  );
+
+  ipcMain.on(API_CHANNELS.showInFolder, (_event, filePath: string) => {
+    shell.showItemInFolder(filePath);
+  });
+
+  ipcMain.handle(
+    API_CHANNELS.syncRecentFolders,
+    async (event, folders: string[]) => {
+      const senderWindow = BrowserWindow.fromWebContents(event.sender);
+      const sync = ++lastFolderSync;
+      const recent = await recentFolders(folders);
+      // A slow drive can hold an older list up until after a newer one, or
+      // until the window is gone.
+      if (sync === lastFolderSync && senderWindow?.isDestroyed() === false) {
+        installMenu(senderWindow, { recentFolders: recent });
+      }
+      return recent;
+    },
+  );
+
   ipcMain.handle(
     API_CHANNELS.loadWorkingCopy,
     (_event, filePath: string, mime: ImageMime) =>
@@ -238,7 +306,7 @@ function registerIpc(): void {
       const senderWindow = BrowserWindow.fromWebContents(event.sender);
       if (senderWindow === null) return;
       tabsByWindow.set(senderWindow.id, tabs);
-      installMenu(senderWindow, tabs, activeId);
+      installMenu(senderWindow, { tabs, activeTabId: activeId });
     },
   );
 

@@ -1,17 +1,22 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import {
   API_CHANNELS,
   APP_EVENTS,
   EXPORT_PROGRESS_CHANNEL,
+  FOLDER_CHANGED_CHANNEL,
+  OPEN_RECENT_FOLDER_CHANNEL,
   SELECT_TAB_CHANNEL,
   type DiscardChoice,
   type ExportProgress,
   type ExportResult,
+  type FolderListing,
   type LoadProjectResult,
   type MenuEvent,
   type MosaicApi,
   type OpenImagesMime,
   type OpenImagesResult,
+  type ReadPathsResult,
+  type RecentFolder,
   type SaveProjectInput,
   type SaveProjectResult,
   type StartExportResult,
@@ -56,6 +61,33 @@ const api: MosaicApi = {
     subscribe<ExportProgress>(EXPORT_PROGRESS_CHANNEL, handler),
   openImages: () =>
     ipcRenderer.invoke(API_CHANNELS.openImages) as Promise<OpenImagesResult>,
+  pickFolder: () =>
+    ipcRenderer.invoke(API_CHANNELS.pickFolder) as Promise<string | null>,
+  listFolder: (folder) =>
+    ipcRenderer.invoke(
+      API_CHANNELS.listFolder,
+      folder,
+    ) as Promise<FolderListing>,
+  watchFolders: (folders) => {
+    ipcRenderer.send(API_CHANNELS.watchFolders, folders);
+  },
+  onFolderChanged: (handler) =>
+    subscribe<string>(FOLDER_CHANGED_CHANNEL, handler),
+  readPaths: (paths) =>
+    ipcRenderer.invoke(
+      API_CHANNELS.readPaths,
+      paths,
+    ) as Promise<ReadPathsResult>,
+  pathOfFile: (file) => webUtils.getPathForFile(file),
+  showInFolder: (path) => {
+    ipcRenderer.send(API_CHANNELS.showInFolder, path);
+  },
+  syncRecentFolders: (folders) =>
+    ipcRenderer.invoke(API_CHANNELS.syncRecentFolders, folders) as Promise<
+      RecentFolder[]
+    >,
+  onOpenRecentFolder: (handler) =>
+    subscribe<string>(OPEN_RECENT_FOLDER_CHANNEL, handler),
   loadWorkingCopy: (filePath: string, mime: OpenImagesMime) =>
     ipcRenderer.invoke(
       API_CHANNELS.loadWorkingCopy,

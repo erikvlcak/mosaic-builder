@@ -5,8 +5,10 @@ import {
 } from "electron";
 import {
   MENU_EVENTS,
+  OPEN_RECENT_FOLDER_CHANNEL,
   SELECT_TAB_CHANNEL,
   type MenuEvent,
+  type RecentFolder,
   type TabSummary,
 } from "../preload/api";
 
@@ -19,6 +21,10 @@ export interface BuildMenuArgs {
   activeTabId?: string | null;
   /** Window ▸ <tab name>. Injected for testability. */
   selectTab?: (tabId: string) => void;
+  /** Newest first. */
+  recentFolders?: readonly RecentFolder[];
+  /** File ▸ Open Recent Folder ▸ <folder>. Injected for testability. */
+  openRecentFolder?: (folder: string) => void;
 }
 
 export function buildMenuTemplate({
@@ -27,6 +33,8 @@ export function buildMenuTemplate({
   tabs = [],
   activeTabId = null,
   selectTab = () => {},
+  recentFolders = [],
+  openRecentFolder = () => {},
 }: BuildMenuArgs): MenuItemConstructorOptions[] {
   const file: MenuItemConstructorOptions = {
     label: "File",
@@ -40,6 +48,30 @@ export function buildMenuTemplate({
         label: "Open…",
         accelerator: "CommandOrControl+O",
         click: () => send(MENU_EVENTS.open),
+      },
+      {
+        label: "Open Folder…",
+        accelerator: "CommandOrControl+Shift+O",
+        click: () => send(MENU_EVENTS.openFolder),
+      },
+      {
+        label: "Open Recent Folder",
+        enabled: recentFolders.length > 0,
+        submenu: [
+          ...recentFolders.map(
+            (folder): MenuItemConstructorOptions => ({
+              // A single "&" marks the next letter as a shortcut and isn't
+              // shown, on macOS either.
+              label: folder.label.replaceAll("&", "&&"),
+              click: () => openRecentFolder(folder.path),
+            }),
+          ),
+          { type: "separator" },
+          {
+            label: "Clear list",
+            click: () => send(MENU_EVENTS.clearRecentFolders),
+          },
+        ],
       },
       { type: "separator" },
       {
@@ -173,12 +205,24 @@ export function buildMenuTemplate({
   return [file, edit, view, windowMenu, help];
 }
 
-/** Rebuilt on every tab-list change so the Window menu stays current. */
+/** The parts of a window's menu that come from its page. */
+type MenuContent = Pick<
+  BuildMenuArgs,
+  "tabs" | "activeTabId" | "recentFolders"
+>;
+
+const contentOf = new WeakMap<BrowserWindow, MenuContent>();
+
+/**
+ * Rebuilt whenever the tabs or the recent folders change. They arrive apart,
+ * so what `change` leaves out stays as it was.
+ */
 export function installMenu(
   window: BrowserWindow,
-  tabs: readonly TabSummary[] = [],
-  activeTabId: string | null = null,
+  change: MenuContent = {},
 ): void {
+  const content = { ...contentOf.get(window), ...change };
+  contentOf.set(window, content);
   const isMac = process.platform === "darwin";
   // On macOS the menu outlives its window (⌘⇧W), and ⌘W or a stale
   // Window ▸ <tab> item would reach a destroyed webContents.
@@ -190,6 +234,17 @@ export function installMenu(
       window.webContents.send(SELECT_TAB_CHANNEL, tabId);
     }
   };
-  const tpl = buildMenuTemplate({ isMac, send, tabs, activeTabId, selectTab });
+  const openRecentFolder = (folder: string): void => {
+    if (!window.isDestroyed()) {
+      window.webContents.send(OPEN_RECENT_FOLDER_CHANNEL, folder);
+    }
+  };
+  const tpl = buildMenuTemplate({
+    isMac,
+    send,
+    selectTab,
+    openRecentFolder,
+    ...content,
+  });
   Menu.setApplicationMenu(Menu.buildFromTemplate(tpl));
 }

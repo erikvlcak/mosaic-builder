@@ -80,3 +80,15 @@ export async function pickMosaicOpenPath(
   }
   return { canceled: false, filePath: r.filePaths[0]! };
 }
+
+export async function pickFolder(input: PickOpenInput): Promise<string | null> {
+  const opts: Electron.OpenDialogOptions = {
+    title: "Open folder",
+    properties: ["openDirectory"],
+  };
+  const r =
+    input.parentWindow !== null
+      ? await dialog.showOpenDialog(input.parentWindow, opts)
+      : await dialog.showOpenDialog(opts);
+  return r.canceled ? null : (r.filePaths[0] ?? null);
+}

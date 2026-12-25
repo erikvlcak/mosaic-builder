@@ -9,6 +9,12 @@ describe("preload API contract", () => {
     expect(API_CHANNELS.finishExport).toBe("mosaic:finish-export");
     expect(API_CHANNELS.cancelExport).toBe("mosaic:cancel-export");
     expect(API_CHANNELS.openImages).toBe("mosaic:open-images");
+    expect(API_CHANNELS.pickFolder).toBe("mosaic:pick-folder");
+    expect(API_CHANNELS.listFolder).toBe("mosaic:list-folder");
+    expect(API_CHANNELS.watchFolders).toBe("mosaic:watch-folders");
+    expect(API_CHANNELS.readPaths).toBe("mosaic:read-paths");
+    expect(API_CHANNELS.showInFolder).toBe("mosaic:show-in-folder");
+    expect(API_CHANNELS.syncRecentFolders).toBe("mosaic:sync-recent-folders");
     expect(API_CHANNELS.loadWorkingCopy).toBe("mosaic:load-working-copy");
     expect(API_CHANNELS.projectSave).toBe("mosaic:project-save");
     expect(API_CHANNELS.projectLoad).toBe("mosaic:project-load");
@@ -24,6 +30,15 @@ describe("preload API contract", () => {
       cancelExport: () => {},
       onExportProgress: () => () => {},
       openImages: () => Promise.resolve({ canceled: true }),
+      pickFolder: () => Promise.resolve(null),
+      listFolder: () => Promise.resolve({ ok: true, entries: [] }),
+      watchFolders: () => {},
+      onFolderChanged: () => () => {},
+      readPaths: () => Promise.resolve({ folders: [], files: [], refused: [] }),
+      pathOfFile: () => "",
+      showInFolder: () => {},
+      syncRecentFolders: () => Promise.resolve([]),
+      onOpenRecentFolder: () => () => {},
       loadWorkingCopy: () =>
         Promise.resolve({ ok: false, reason: "missing", message: "" }),
       saveProject: () =>
