@@ -41,7 +41,6 @@ export interface DocumentHandle {
   /** Resolves false when the save was cancelled or failed. */
   save: () => Promise<boolean>;
   applyLoaded: (r: LoadedProject) => void;
-  folders: () => FolderSet;
   openFolder: (folder: string) => void;
 }
 
@@ -51,7 +50,10 @@ export interface UseTabsDeps {
     "confirmDiscard" | "loadProject" | "syncTabs" | "requestClose"
   >;
   pushToast: (t: Omit<Toast, "id">) => void;
-  /** The folders the user had open last, in whichever tab. */
+  /**
+   * What a new figure starts with (file tree, D11): the folders of the active
+   * tab, or of the last one that had some.
+   */
   lastOpenFolders: () => FolderSet;
   newId?: () => string;
 }
@@ -179,17 +181,6 @@ export function useTabs({
 
   const handleOf = useCallback((id: string) => handles.current.get(id), []);
 
-  /** What a new figure starts with, made in this tab (file tree, D11). */
-  const foldersFor = useCallback(
-    (id: string): FolderSet => {
-      const folders = handles.current.get(id)?.folders();
-      return folders === undefined || folders.open.length === 0
-        ? lastOpenFolders()
-        : folders;
-    },
-    [lastOpenFolders],
-  );
-
   const addTab = useCallback(
     (initialLoad: LoadedProject | null, initialFolders: FolderSet): void => {
       const id = newId();
@@ -210,8 +201,8 @@ export function useTabs({
   );
 
   const newTab = useCallback(
-    () => addTab(null, foldersFor(live.current.activeId)),
-    [addTab, foldersFor],
+    () => addTab(null, lastOpenFolders()),
+    [addTab, lastOpenFolders],
   );
 
   const select = useCallback((id: string): void => {
@@ -253,7 +244,7 @@ export function useTabs({
       } finally {
         prompting.current = false;
       }
-      const initialFolders = foldersFor(id);
+      const initialFolders = lastOpenFolders();
       setState((s) => {
         const ids = s.entries.map((e) => e.id);
         const nextActive = activeAfterClose(ids, id, s.activeId);
@@ -280,7 +271,7 @@ export function useTabs({
       });
       return true;
     },
-    [resolveUnsaved, newId, foldersFor],
+    [resolveUnsaved, newId, lastOpenFolders],
   );
 
   const closeOthers = useCallback(

@@ -7,8 +7,8 @@ export const DRAG_MIME = "application/x-mosaic-drag";
  */
 export const FILES_MIME = "application/x-mosaic-files";
 
+/** The panel whose image is dragged. */
 export interface DragPayload {
-  kind: "panel";
   panelId: string;
 }
 
@@ -19,9 +19,8 @@ export function serializeDrag(p: DragPayload): string {
 export function parseDrag(raw: string): DragPayload | null {
   const v = parseJson(raw);
   if (typeof v !== "object" || v === null) return null;
-  const o = v as Record<string, unknown>;
-  if (o.kind !== "panel" || typeof o.panelId !== "string") return null;
-  return { kind: "panel", panelId: o.panelId };
+  const { panelId } = v as Record<string, unknown>;
+  return typeof panelId === "string" ? { panelId } : null;
 }
 
 export function serializeFiles(paths: readonly string[]): string {
@@ -35,11 +34,14 @@ export function parseFiles(raw: string): string[] | null {
     : null;
 }
 
-/** What is dragged, as far as the types say. `system`: from another app. */
+/**
+ * Where dragged files come from, as far as the types say: the left panel, or
+ * another app (`system`). Null for an image of the figure, which is no file.
+ */
 export function dragKindOf(
   types: readonly string[],
-): "image" | "files" | "system" | null {
-  if (types.includes(DRAG_MIME)) return "image";
+): "files" | "system" | null {
+  if (types.includes(DRAG_MIME)) return null;
   if (types.includes(FILES_MIME)) return "files";
   return types.includes("Files") ? "system" : null;
 }

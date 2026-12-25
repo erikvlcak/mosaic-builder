@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
+  foldersTo,
   isHiddenName,
-  isInFolders,
   isInside,
+  isSameOrInside,
   isTreeFile,
   pathKey,
 } from "../../src/renderer/model/paths";
@@ -47,11 +48,22 @@ describe("isInside", () => {
   });
 });
 
-describe("isInFolders", () => {
-  it("is true for a file in any of the folders", () => {
-    expect(isInFolders(["/a", "/b"], "/b/x.tif")).toBe(true);
-    expect(isInFolders(["/a", "/b"], "/c/x.tif")).toBe(false);
-    expect(isInFolders([], "/a/x.tif")).toBe(false);
+describe("isSameOrInside", () => {
+  it("is true for the folder itself, and for what lies in it", () => {
+    expect(isSameOrInside("C:\\Figs", "c:/figs/")).toBe(true);
+    expect(isSameOrInside("/a", "/a/b/x.tif")).toBe(true);
+    expect(isSameOrInside("/a", "/ab")).toBe(false);
+  });
+});
+
+describe("foldersTo", () => {
+  it("leads from the open folder to the file, and nowhere without one", () => {
+    expect(foldersTo(["/b", "/a"], "/a/c/d/x.tif")).toEqual([
+      "/a",
+      "/a/c",
+      "/a/c/d",
+    ]);
+    expect(foldersTo(["/b"], "/a/x.tif")).toEqual([]);
   });
 });
 

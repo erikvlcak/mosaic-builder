@@ -136,15 +136,18 @@ export interface WorkingCopyDto {
   stamp: FileStamp;
 }
 
+/** Why there is no picture of a file. */
+export interface ReadFailure {
+  ok: false;
+  /** `missing`: the file is gone. `unreadable`: everything else. */
+  reason: "missing" | "unreadable";
+  /** The refusal's phrase, for a log or a tooltip. */
+  message: string;
+}
+
 export type WorkingCopyResult =
   | { ok: true; copy: WorkingCopyDto }
-  | {
-      ok: false;
-      /** `missing`: the file is gone. `unreadable`: everything else. */
-      reason: "missing" | "unreadable";
-      /** The refusal's phrase, for a log or a tooltip. */
-      message: string;
-    };
+  | ReadFailure;
 
 /** A small picture of a file, for the file tree (file tree, design D6). */
 export interface PreviewDto {
@@ -155,9 +158,7 @@ export interface PreviewDto {
 }
 
 /** Refuses the same files as a working copy, with the same reasons. */
-export type PreviewResult =
-  | { ok: true; preview: PreviewDto }
-  | { ok: false; reason: "missing" | "unreadable"; message: string };
+export type PreviewResult = { ok: true; preview: PreviewDto } | ReadFailure;
 
 /** A picked file. Its pixels come later, through `loadWorkingCopy`. */
 export type OpenedImageDto = ImageHeader & {

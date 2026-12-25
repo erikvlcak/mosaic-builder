@@ -11,7 +11,7 @@ import {
 
 describe("drag-payload", () => {
   it("round-trips a panel drag", () => {
-    const p = { kind: "panel" as const, panelId: "panel-7" };
+    const p = { panelId: "panel-7" };
     expect(parseDrag(serializeDrag(p))).toEqual(p);
   });
 
@@ -19,12 +19,8 @@ describe("drag-payload", () => {
     expect(parseDrag("not-json")).toBe(null);
   });
 
-  it("rejects unknown kind", () => {
-    expect(parseDrag(JSON.stringify({ kind: "ghost" }))).toBe(null);
-  });
-
-  it("rejects missing panelId on panel kind", () => {
-    expect(parseDrag(JSON.stringify({ kind: "panel" }))).toBe(null);
+  it("rejects a missing panelId", () => {
+    expect(parseDrag(JSON.stringify({}))).toBe(null);
   });
 
   it("round-trips files, and gives none for anything else", () => {
@@ -35,8 +31,8 @@ describe("drag-payload", () => {
     }
   });
 
-  it("tells an image of the figure, files and a drag from another app apart", () => {
-    expect(dragKindOf([DRAG_MIME])).toBe("image");
+  it("tells files, a drag from another app and an image of the figure apart", () => {
+    expect(dragKindOf([DRAG_MIME, "Files"])).toBe(null);
     expect(dragKindOf([FILES_MIME])).toBe("files");
     expect(dragKindOf(["Files"])).toBe("system");
     expect(dragKindOf(["text/plain"])).toBe(null);

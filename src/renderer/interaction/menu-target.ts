@@ -5,7 +5,7 @@
 
 import { cellKey, type FigureState } from "../model/figure-state";
 import { cellsWithoutPanel } from "../model/panels";
-import { pathKey } from "../model/paths";
+import { imagesOf } from "../model/used-files";
 import { computePanelRectMap, type PanelRect } from "../render/coords";
 import { emptySelection, replaceSelection } from "../state/anno-selection";
 import {
@@ -150,9 +150,7 @@ export function targetExists(target: MenuTarget, state: FigureState): boolean {
         state.panels.some((p) => p.id === target.panelId && p.hidden !== true)
       );
     case "other-image":
-      return state.pool.some(
-        (image) => pathKey(image.filePath) === pathKey(target.path),
-      );
+      return imagesOf(state, target.path).length > 0;
     // The disk isn't in the state. An item for a file that has gone does
     // nothing.
     case "file":

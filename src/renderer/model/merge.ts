@@ -1,5 +1,5 @@
 import type { Panel } from "./panels";
-import { findPanelAt, newPanelId } from "./panels";
+import { byPlace, findPanelAt, newPanelId } from "./panels";
 
 export interface CellCoord {
   row: number;
@@ -92,7 +92,7 @@ export function mergePanels(panels: readonly Panel[], rect: Rect): Panel[] {
 
   const out = panels.filter((p) => !inside(p));
   out.push(merged);
-  out.sort((a, b) => a.row - b.row || a.col - b.col);
+  out.sort(byPlace);
   return out;
 }
 
@@ -129,6 +129,6 @@ export function unmergePanel(
       out.push(p);
     }
   }
-  out.sort((a, b) => a.row - b.row || a.col - b.col);
+  out.sort(byPlace);
   return out;
 }

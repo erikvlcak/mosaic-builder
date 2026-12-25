@@ -8,7 +8,11 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import type { FolderListing, MosaicApi } from "../../src/preload/api";
+import type {
+  FolderEntry,
+  FolderListing,
+  MosaicApi,
+} from "../../src/preload/api";
 import { App } from "../../src/renderer/App";
 import { useDocumentFolders } from "../../src/renderer/hooks/useDocumentFolders";
 import { NO_FOLDERS } from "../../src/renderer/model/folders";
@@ -280,6 +284,7 @@ describe("keeping up with the disk (B4)", () => {
           isActive,
           pushToast: noop,
           onOpened: noop,
+          onOpenChange: noop,
         }),
       { initialProps: { isActive: false } },
     );
@@ -305,6 +310,7 @@ describe("keeping up with the disk (B4)", () => {
         isActive: true,
         pushToast: noop,
         onOpened: noop,
+        onOpenChange: noop,
       }),
     );
     await settled();
@@ -377,6 +383,7 @@ describe("keeping up with the disk (B4)", () => {
         isActive: true,
         pushToast,
         onOpened: () => {},
+        onOpenChange: () => {},
       }),
     );
     const names = () =>
@@ -401,6 +408,50 @@ describe("keeping up with the disk (B4)", () => {
     expect(names()).toEqual(["pics"]);
   });
 
+  it("keeps the rows of the files that didn't change when another one does", async () => {
+    let bytes = 1;
+    let report: (folder: string) => void = noop;
+    const file = (name: string, size: number): FolderEntry => ({
+      kind: "image",
+      name,
+      path: `/pics/${name}`,
+      mime: "image/png",
+      stamp: { bytes: size, mtimeMs: 1 },
+    });
+    const { result } = renderHook(() =>
+      useDocumentFolders({
+        api: {
+          ...fakeDisk({}).api,
+          listFolder: () =>
+            Promise.resolve({
+              ok: true,
+              entries: [file("a.png", bytes), file("b.png", 1)],
+            }),
+          onFolderChanged: (handler) => {
+            report = handler;
+            return noop;
+          },
+        },
+        initial: { open: ["/pics"], expanded: ["/pics"] },
+        isActive: true,
+        pushToast: noop,
+        onOpened: noop,
+        onOpenChange: noop,
+      }),
+    );
+    await settled();
+    const stamps = () =>
+      result.current.rows.flatMap((row) =>
+        row.kind === "file" ? [row.stamp] : [],
+      );
+    const [, before] = stamps();
+    bytes = 2;
+    report("/pics");
+    await settled();
+    expect(stamps()[0]).toEqual({ bytes: 2, mtimeMs: 1 });
+    expect(stamps()[1]).toBe(before);
+  });
+
   it("tells a folder opened after a loaded project from those shown before", () => {
     const { result } = renderHook(() =>
       useDocumentFolders({
@@ -409,14 +460,16 @@ describe("keeping up with the disk (B4)", () => {
         isActive: false,
         pushToast: vi.fn(),
         onOpened: () => {},
+        onOpenChange: () => {},
       }),
     );
     act(() => result.current.open("/pics"));
-    const before = result.current.shown!.times;
+    const before = result.current.shown;
     act(() => result.current.replaceAll(NO_FOLDERS));
     expect(result.current.shown).toBeNull();
-    act(() => result.current.open("/figs"));
-    expect(result.current.shown!.times).toBeGreaterThan(before);
+    act(() => result.current.open("/pics"));
+    expect(result.current.shown).toEqual({ path: "/pics" });
+    expect(result.current.shown).not.toBe(before);
   });
 });
 

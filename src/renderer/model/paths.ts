@@ -20,13 +20,17 @@ export function pathKey(path: string): string {
   return key.replace(/\/+$/, "");
 }
 
+export function samePath(a: string, b: string): boolean {
+  return pathKey(a) === pathKey(b);
+}
+
 /** Whether `path` lies in `folder`, however deep. A folder isn't in itself. */
 export function isInside(folder: string, path: string): boolean {
   return pathKey(path).startsWith(`${pathKey(folder)}/`);
 }
 
-export function isInFolders(folders: readonly string[], path: string): boolean {
-  return folders.some((folder) => isInside(folder, path));
+export function isSameOrInside(folder: string, path: string): boolean {
+  return samePath(folder, path) || isInside(folder, path);
 }
 
 /** Windows keeps these in every drive, and Explorer hides them. */
@@ -62,6 +66,15 @@ export function foldersBetween(folder: string, path: string): string[] {
     parent = parentOf(parent);
   }
   return out;
+}
+
+/**
+ * The way to `path` from the open folder that it lies in: that one, then those
+ * between. Empty when it lies in none of them.
+ */
+export function foldersTo(open: readonly string[], path: string): string[] {
+  const top = open.find((folder) => isInside(folder, path));
+  return top === undefined ? [] : [top, ...foldersBetween(top, path)];
 }
 
 function parentOf(path: string): string {

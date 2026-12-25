@@ -1,4 +1,8 @@
 import type { HitFigure } from "../../src/renderer/interaction/figure-hit";
+import {
+  placeImages,
+  type FigureAction,
+} from "../../src/renderer/model/figure-actions";
 import type { TextAnnotation } from "../../src/renderer/model/annotations";
 import { deriveFigure } from "../../src/renderer/model/figure-derivations";
 import type { FigureState } from "../../src/renderer/model/figure-state";
@@ -26,6 +30,12 @@ export const image = (id: string): ImagePoolItem => ({
   height: 100,
   bitDepth: 8,
 });
+
+/** For an image that is in the pool already. */
+export const placeIntoPanel = (
+  imageId: string,
+  panelId: string,
+): FigureAction => placeImages([image(imageId)], panelId);
 
 /** "hello" in black, with its top left corner at (x, y). */
 export const label = (id: string, x: number, y: number): TextAnnotation => ({

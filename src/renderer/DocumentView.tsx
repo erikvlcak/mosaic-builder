@@ -52,6 +52,8 @@ import {
 } from "./model/panel-interaction";
 import { sameFolders, type FolderSet } from "./model/folders";
 import { otherImages } from "./model/other-images";
+import { messageOf } from "./model/message-of";
+import { isEmptyPanel } from "./model/panels";
 import { usedFiles } from "./model/used-files";
 import {
   initialFigureState,
@@ -129,6 +131,7 @@ import { APP_VERSION } from "./app-version";
 import type { Toast } from "./hooks/useToasts";
 import { useCanvasZoom } from "./hooks/useCanvasZoom";
 import { useRafHover } from "./hooks/useRafHover";
+import { useSameValue } from "./hooks/useSameValue";
 import {
   InteractionProvider,
   useSpaceHeldState,
@@ -204,7 +207,10 @@ export const DocumentView = memo(function DocumentView({
   onRegister,
   onMetaChange,
 }: DocumentViewProps): JSX.Element {
-  const [state, dispatch, history] = useHistoryReducer(initialFigureState());
+  const [state, dispatch, history] = useHistoryReducer(
+    initialFigureState(),
+    initialFolders.open,
+  );
   const {
     bitmaps,
     status: imageStatus,
@@ -218,22 +224,21 @@ export const DocumentView = memo(function DocumentView({
     isActive,
     pushToast,
     onOpened: folderMemory.noteOpened,
+    onOpenChange: history.setOpenFolders,
   });
-  // Also in a background tab. A layout effect, so that the reducer knows them
-  // before the user can place anything.
-  const { setOpenFolders } = history;
   const openFolders = folders.folders.open;
-  useLayoutEffect(
-    () => setOpenFolders(openFolders),
-    [setOpenFolders, openFolders],
-  );
   const { noteOpenSet } = folderMemory;
   useEffect(() => {
     if (isActive) noteOpenSet(folders.folders);
   }, [isActive, noteOpenSet, folders.folders]);
+  // Each move of a pan or zoom makes new panels, and the left panel can have
+  // thousands of rows to draw again.
+  const panelImages = useSameValue(
+    state.panels.map(({ imageId }) => ({ imageId })),
+  );
   const used = useMemo(
-    () => usedFiles({ pool: state.pool, panels: state.panels }),
-    [state.pool, state.panels],
+    () => usedFiles({ pool: state.pool, panels: panelImages }),
+    [state.pool, panelImages],
   );
   // Drag-and-drop preview state (UI-only — not in FigureState, not undoable).
   // Held here so the GridCells outline and the DropGhostLayer share truth.
@@ -295,8 +300,8 @@ export const DocumentView = memo(function DocumentView({
   });
   const { rows: treeRows, canShow } = folders;
   const others = useMemo(
-    () => otherImages({ pool: state.pool, panels: state.panels }, canShow),
-    [state.pool, state.panels, canShow],
+    () => otherImages(state.pool, canShow),
+    [state.pool, canShow],
   );
   const {
     placeable,
@@ -311,7 +316,7 @@ export const DocumentView = memo(function DocumentView({
     ),
     previews,
     place,
-    onDragEnd: () => setHoverPanelRaf(null),
+    onDragEnd: setHoverPanelRaf.clear,
     isActive,
   });
   // Session-only; shared by the toolbar menu and the native menu's exports,
@@ -451,7 +456,7 @@ export const DocumentView = memo(function DocumentView({
     } catch (err) {
       pushToast({
         kind: "error",
-        message: err instanceof Error ? err.message : String(err),
+        message: messageOf(err),
       });
       return [];
     }
@@ -464,15 +469,17 @@ export const DocumentView = memo(function DocumentView({
     addOpened(await pickImages());
   }, [addOpened, pickImages]);
 
+  const removeImages = useCallback(
+    (imageIds: readonly string[]): void => dispatch(removeFromPool(imageIds)),
+    [dispatch],
+  );
+
   const onDrop = useCallback(
     (ev: DropEvent): void => {
       // Drops can arrive via GridCells per-panel handlers OR via the
       // annotation layer's passthrough (zIndex: 3 sits above the grid).
-      // Either way, clear preview state so the ghost layer disappears. Drain
-      // the coalescing frame first so a queued hover update can't fire after
-      // this clear and resurrect the stale preview.
-      setHoverPanelRaf.flushNow();
-      setHoverPanelId(null);
+      // Either way, clear preview state so the ghost layer disappears.
+      setHoverPanelRaf.clear();
       setDragSource(null);
       const action = dispatchDrop(stateRef.current, ev);
       if (action !== null) dispatch(action);
@@ -594,10 +601,7 @@ export const DocumentView = memo(function DocumentView({
   const onPanelSingleClick = useCallback(
     (panelId: string) => {
       const panel = stateRef.current.panels.find((p) => p.id === panelId);
-      const isEmpty =
-        panel !== undefined &&
-        panel.imageId === undefined &&
-        panel.hidden !== true;
+      const isEmpty = panel !== undefined && isEmptyPanel(panel);
       // Files that are selected go into it, as in a drop.
       if (isEmpty && placeSelectedFiles(panelId)) {
         setPanelInteraction({ mode: "selected", panelId });
@@ -625,8 +629,7 @@ export const DocumentView = memo(function DocumentView({
   const onPanelBrowseClick = useCallback(
     (panelId: string): void => {
       const panel = stateRef.current.panels.find((p) => p.id === panelId);
-      if (panel === undefined || panel.imageId !== undefined) return;
-      if (panel.hidden === true) return;
+      if (panel === undefined || !isEmptyPanel(panel)) return;
 
       if (placeSelectedFiles(panelId)) {
         setPanelInteraction({ mode: "selected", panelId });
@@ -1174,9 +1177,6 @@ export const DocumentView = memo(function DocumentView({
       const saved = foldersFrom(r.folders);
       closeMenu();
       dispatch(resetToState(project.state));
-      // Not only by the effect, one render later: what this takes out of the
-      // project would then be an unsaved change.
-      setOpenFolders(saved.open);
       replaceFolders(saved);
       setSavedFolders(saved.open);
       setPanelInteraction(null);
@@ -1201,7 +1201,7 @@ export const DocumentView = memo(function DocumentView({
         message: `Loaded ${basename(r.filePath)}`,
       });
     },
-    [dispatch, setOpenFolders, replaceFolders, pushToast, zoom, closeMenu],
+    [dispatch, replaceFolders, pushToast, zoom, closeMenu],
   );
 
   const onSaveAs = useCallback(async () => {
@@ -1236,7 +1236,6 @@ export const DocumentView = memo(function DocumentView({
       handleMenuEvent: (ev) => latest.current.onMenuEvent(ev),
       save: () => latest.current.onSaveProject(),
       applyLoaded: (r) => latest.current.applyLoaded(r),
-      folders: () => latest.current.folders.folders,
       openFolder: (folder) => latest.current.folders.open(folder),
     });
     return () => onRegister(tabId, null);
@@ -1446,7 +1445,7 @@ export const DocumentView = memo(function DocumentView({
               width={panelWidth}
               onWidthChange={onPanelWidthChange}
               onAddImages={() => void onAddImagesClick()}
-              onRemoveImages={(ids) => dispatch(removeFromPool(ids))}
+              onRemoveImages={removeImages}
               onOpenMenu={documentMenu.openAt}
             />
             <div

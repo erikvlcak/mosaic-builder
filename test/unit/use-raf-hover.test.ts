@@ -143,21 +143,30 @@ describe("useRafHover", () => {
     expect(onCommit).toHaveBeenLastCalledWith(null);
   });
 
-  it("flushNow() commits the pending value immediately and cancels the frame", () => {
+  it("clear() commits null at once, also right after a target", () => {
     const onCommit = vi.fn<(v: string | null) => void>();
     const { result } = renderHook(() => useRafHover(onCommit));
 
     act(() => {
       result.current("a");
-      // Drop fires synchronously; the pending hover must be flushed so the
-      // drop's own state (cleared hover) isn't clobbered by a late frame.
-      result.current.flushNow();
+      result.current.clear();
     });
-    expect(onCommit).toHaveBeenCalledTimes(1);
-    expect(onCommit).toHaveBeenLastCalledWith("a");
-
-    // The already-scheduled frame must be a no-op now (value drained).
     act(() => flushRaf());
-    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).not.toHaveBeenCalled();
+
+    act(() => result.current("a"));
+    act(() => flushRaf());
+    act(() => {
+      result.current("b");
+      result.current.clear();
+    });
+    expect(onCommit.mock.calls).toEqual([["a"], [null]]);
+    act(() => flushRaf());
+    expect(onCommit).toHaveBeenCalledTimes(2);
+
+    // The same target again: it was cleared, so it is a new one.
+    act(() => result.current("a"));
+    act(() => flushRaf());
+    expect(onCommit).toHaveBeenLastCalledWith("a");
   });
 });

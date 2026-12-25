@@ -2,7 +2,7 @@ import { statfsSync } from "node:fs";
 import path from "node:path";
 import type { ExportLayout } from "../../preload/api";
 import { ImageRefusedError } from "../images/refused";
-import { messageOf } from "../message-of";
+import { messageOf } from "../../renderer/model/message-of";
 import { encodeJpeg, encodePdf, encodePng } from "./encode";
 import type { ExportCommand, ExportJob, ExportReport } from "./export-protocol";
 import { FigureFile } from "./figure-file";

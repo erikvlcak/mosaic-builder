@@ -1,4 +1,4 @@
-import { newPanelId, type Panel } from "./panels";
+import { byPlace, newPanelId, type Panel } from "./panels";
 
 export interface ResizeResult {
   panels: Panel[];
@@ -97,7 +97,7 @@ export function resizePanels(
   }
 
   // Stable order: row-major by top-left.
-  out.sort((a, b) => a.row - b.row || a.col - b.col);
+  out.sort(byPlace);
 
   return { panels: out, releasedImageIds: released };
 }

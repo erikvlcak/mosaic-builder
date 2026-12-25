@@ -108,7 +108,7 @@ function imageDataTransfer(panelId: string): {
   dropEffect: string;
   effectAllowed: string;
 } {
-  const payload = serializeDrag({ kind: "panel", panelId });
+  const payload = serializeDrag({ panelId });
   return {
     types: [DRAG_MIME],
     getData: (mime: string) => (mime === DRAG_MIME ? payload : ""),
@@ -153,7 +153,7 @@ describe("AnnotationInteractionLayer: image drag passthrough", () => {
 
     expect(onImageDrop).toHaveBeenCalledTimes(1);
     expect(onImageDrop).toHaveBeenCalledWith({
-      from: { kind: "panel", panelId: "from-1" },
+      from: { panelId: "from-1" },
       targetPanelId: PANEL_ID,
     });
   });
@@ -168,7 +168,7 @@ describe("AnnotationInteractionLayer: image drag passthrough", () => {
 
     expect(onImageDrop).toHaveBeenCalledTimes(1);
     expect(onImageDrop).toHaveBeenCalledWith({
-      from: { kind: "panel", panelId: "from-2" },
+      from: { panelId: "from-2" },
       targetPanelId: PANEL_ID,
     });
   });

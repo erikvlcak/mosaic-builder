@@ -5,7 +5,7 @@ import {
   type MosaicFile,
   type MosaicFolder,
 } from "../renderer/model/schema";
-import { isInside, pathKey } from "../renderer/model/paths";
+import { isInside, pathKey, samePath } from "../renderer/model/paths";
 import { withRelPathsFor } from "../renderer/model/serialize";
 import type {
   MissingImageDto,
@@ -13,8 +13,9 @@ import type {
   SaveProjectInput,
   SaveProjectResult,
 } from "../preload/api";
+import { isFolder } from "./folders/list-folder";
 import type { ProbeImage } from "./images/helper-host";
-import { messageOf } from "./message-of";
+import { messageOf } from "../renderer/model/message-of";
 import { mimeFromExt } from "./mime";
 
 export type LoadProjectResult =
@@ -144,8 +145,7 @@ async function findFolder(
   // "." and ".." always lead to some folder. For a project that was moved out
   // of its image folder it is a strange one, and the right one is still there.
   // A duplicate of the folder has another name too, but brought its images.
-  const hasItsName =
-    pathKey(path.basename(place)) === pathKey(path.basename(saved));
+  const hasItsName = samePath(path.basename(place), path.basename(saved));
   if (
     !hasItsName &&
     !movedAlong(saved, place, pool, images) &&
@@ -210,14 +210,6 @@ async function findImage(
 async function isFile(filePath: string): Promise<boolean> {
   try {
     return (await stat(filePath)).isFile();
-  } catch {
-    return false;
-  }
-}
-
-async function isFolder(folder: string): Promise<boolean> {
-  try {
-    return (await stat(folder)).isDirectory();
   } catch {
     return false;
   }

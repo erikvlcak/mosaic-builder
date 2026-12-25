@@ -34,6 +34,7 @@ export async function missingFolders(
   return folders.filter((_, i) => missing[i]);
 }
 
+/** One that can't be read isn't missing: opening it tells the user so. */
 async function isMissing(folder: string): Promise<boolean> {
   try {
     return !(await stat(folder)).isDirectory();
@@ -42,8 +43,17 @@ async function isMissing(folder: string): Promise<boolean> {
   }
 }
 
+/** Whether the disk says that a folder is there. False for one it can't tell. */
+export async function isFolder(folder: string): Promise<boolean> {
+  try {
+    return (await stat(folder)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /** Whether a failed read means that there is no such folder. */
-export function isGone(err: unknown): boolean {
+function isGone(err: unknown): boolean {
   const { code } = err as NodeJS.ErrnoException;
   return code === "ENOENT" || code === "ENOTDIR";
 }

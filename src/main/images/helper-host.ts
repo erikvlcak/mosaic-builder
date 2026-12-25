@@ -2,10 +2,11 @@ import type {
   ImageHeader,
   PreviewDto,
   PreviewResult,
+  ReadFailure,
   WorkingCopyDto,
   WorkingCopyResult,
 } from "../../preload/api";
-import { messageOf } from "../message-of";
+import { messageOf } from "../../renderer/model/message-of";
 import type { ImageMime } from "../mime";
 import {
   READER_STOPPED,
@@ -150,7 +151,7 @@ export async function loadPreview(
   }
 }
 
-function notRead(err: unknown): Extract<PreviewResult, { ok: false }> {
+function notRead(err: unknown): ReadFailure {
   const missing = err instanceof ImageRefusedError && err.code === "missing";
   return {
     ok: false,

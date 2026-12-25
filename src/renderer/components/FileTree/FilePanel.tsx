@@ -7,7 +7,7 @@ import type { PreviewSource, PreviewStore } from "../../image/preview-store";
 import type { LoadProgress } from "../../image/working-copy-store";
 import type { MenuTarget } from "../../interaction/intents";
 import type { OtherImage } from "../../model/other-images";
-import { pathKey } from "../../model/paths";
+import { pathKey, samePath } from "../../model/paths";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 import { isMenuKey } from "../ContextMenu/menu-keys";
 import { FileTree } from "./FileTree";
@@ -68,10 +68,7 @@ export function FilePanel({
   }
 
   const { shown } = folders;
-  /** The `times` of the last `shown` that a press has ended. */
-  const [endedTimes, setEndedTimes] = useState(0);
-  const shownKey =
-    shown === null || shown.times === endedTimes ? null : pathKey(shown.path);
+  const shownKey = shown === null ? null : pathKey(shown.path);
   const currentKey = currentFile === null ? null : pathKey(currentFile);
 
   /** The menu of the row that `el` is on, if any. */
@@ -81,14 +78,14 @@ export function FilePanel({
     const item = el instanceof Element ? el.closest("li") : null;
     const row = item?.querySelector<HTMLElement>("[data-file], [data-folder]");
     const { file, folder } = row?.dataset ?? {};
-    const isSame = (path: string) => (other: string) =>
-      pathKey(other) === pathKey(path);
     if (file !== undefined) {
-      const isOther = others.map((image) => image.path).some(isSame(file));
+      const isOther = others.some((image) => samePath(image.path, file));
       return { kind: isOther ? "other-image" : "file", path: file };
     }
     if (folder === undefined) return null;
-    const isOpenFolder = folders.folders.open.some(isSame(folder));
+    const isOpenFolder = folders.folders.open.some((open) =>
+      samePath(open, folder),
+    );
     return { kind: "folder", path: folder, isOpenFolder };
   }
   function openMenu(e: MouseEvent | KeyboardEvent, x: number, y: number): void {
@@ -108,9 +105,7 @@ export function FilePanel({
         className="surface-sidebar file-panel"
         aria-label="Images"
         style={{ width: shownWidth }}
-        onPointerDownCapture={() => {
-          if (shown !== null) setEndedTimes(shown.times);
-        }}
+        onPointerDownCapture={folders.endShown}
         onContextMenu={(e) => openMenu(e, e.clientX, e.clientY)}
         onKeyDown={(e) => {
           if (!isMenuKey(e) || !(e.target instanceof Element)) return;
@@ -154,8 +149,9 @@ export function FilePanel({
         />
         <OtherImages
           images={others}
+          used={used}
+          shown={shown}
           shownKey={shownKey}
-          shownTimes={shown?.times ?? 0}
           currentKey={currentKey}
           files={files}
           previews={previews}

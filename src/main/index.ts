@@ -41,7 +41,7 @@ import {
   loadWorkingCopy,
   type HelperProcess,
 } from "./images/helper-host";
-import { messageOf } from "./message-of";
+import { messageOf } from "../renderer/model/message-of";
 import type { ImageMime } from "./mime";
 import { pickAndProbeImages, readPaths } from "./open-images";
 import { saveProject, loadProjectFromPath } from "./project-io";

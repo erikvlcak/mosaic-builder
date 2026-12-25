@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef } from "react";
+import type { DocumentFolders } from "../../hooks/useDocumentFolders";
 import type { PlaceableFiles } from "../../hooks/usePlaceableFiles";
 import type { PreviewStore } from "../../image/preview-store";
 import type { OtherImage } from "../../model/other-images";
@@ -7,10 +8,12 @@ import { FileRow } from "./FileRow";
 
 interface Props {
   images: readonly OtherImage[];
-  /** By `pathKey`: the row to scroll to and highlight. */
+  /** `usedFiles` of the figure. */
+  used: ReadonlyMap<string, number>;
+  /** New each time a file is shown, also when it is the same one. */
+  shown: DocumentFolders["shown"];
+  /** The `pathKey` of `shown`: the row to scroll to and highlight. */
   shownKey: string | null;
-  /** Grows each time a file is shown, also when it is the same one. */
-  shownTimes: number;
   /** The selected panel's file. */
   currentKey: string | null;
   files: PlaceableFiles;
@@ -22,8 +25,9 @@ interface Props {
 /** The project's images that the tree can't show (file tree, design D16). */
 export const OtherImages = memo(function OtherImages({
   images,
+  used,
+  shown,
   shownKey,
-  shownTimes,
   currentKey,
   files: { selected, actions },
   previews,
@@ -33,15 +37,16 @@ export const OtherImages = memo(function OtherImages({
   const shownAt = images.findIndex(({ path }) => pathKey(path) === shownKey);
   useEffect(() => {
     listRef.current?.children[shownAt]?.scrollIntoView({ block: "nearest" });
-  }, [shownAt, shownTimes]);
+  }, [shownAt, shown]);
 
   if (images.length === 0) return null;
   return (
     <section className="other-images" aria-label="Other images">
       <h2 className="section-heading">Other images</h2>
       <ul ref={listRef}>
-        {images.map(({ path, name, mime, imageIds, placed }) => {
+        {images.map(({ path, name, mime, imageIds }) => {
           const key = pathKey(path);
+          const placed = used.get(key) ?? 0;
           return (
             <li key={key}>
               <FileRow

@@ -15,7 +15,8 @@ import {
   toggleFolder,
   type FolderSet,
 } from "../model/folders";
-import { isInFolders, isInside, isTreeFile, pathKey } from "../model/paths";
+import { messageOf } from "../model/message-of";
+import { isInside, isSameOrInside, isTreeFile, pathKey } from "../model/paths";
 import { sameValue } from "../model/same-value";
 import type { Toast } from "./useToasts";
 
@@ -39,8 +40,9 @@ export interface DocumentFolders {
    * older than they are, and says nothing about them any more.
    */
   noteFound: (this: void, paths: readonly string[]) => void;
-  /** The row to scroll to and highlight; `times` grows with each one. */
-  shown: { path: string; times: number } | null;
+  /** The row to scroll to and highlight: a new object each time. */
+  shown: { readonly path: string } | null;
+  endShown: (this: void) => void;
   /** Shows the folder where it is when it is in the tree already. */
   open: (this: void, folder: string) => void;
   /** Asks for a folder. It takes the place of the open folder `replacing`. */
@@ -74,6 +76,7 @@ export function useDocumentFolders({
   isActive,
   pushToast,
   onOpened,
+  onOpenChange,
 }: {
   api: FolderApi;
   initial: FolderSet;
@@ -81,11 +84,22 @@ export function useDocumentFolders({
   pushToast: (t: Omit<Toast, "id">) => void;
   /** Whichever way the user opened it, also when it was in the tree already. */
   onOpened: (folder: string) => void;
+  /**
+   * Gets the open folders whenever they change, before `open` and the others
+   * return: what is dispatched next has to go by them.
+   */
+  onOpenChange: (open: readonly string[]) => void;
 }): DocumentFolders {
-  const [{ folders, listings }, setTree] = useState<Tree>({
+  const [tree, setTree] = useState<Tree>({
     folders: initial,
     listings: new Map(),
   });
+  const { folders, listings } = tree;
+  const latest = useRef(tree);
+  const update = useCallback((next: (tree: Tree) => Tree): void => {
+    latest.current = next(latest.current);
+    setTree(latest.current);
+  }, []);
   const [shown, setShown] = useState<DocumentFolders["shown"]>(null);
 
   const reads = useRef(0);
@@ -103,9 +117,9 @@ export function useDocumentFolders({
       const listing = await api.listFolder(folder);
       const key = pathKey(folder);
       if (!isNewest(key, number)) return;
-      setTree((tree) => withListing(tree, key, listing));
+      update((now) => withListing(now, key, listing));
     },
-    [api, isNewest],
+    [api, isNewest, update],
   );
   /** Reads none of them: a collapsed folder waits until it is expanded. */
   const check = useCallback(
@@ -119,9 +133,9 @@ export function useDocumentFolders({
       const keys = collapsed
         .map(pathKey)
         .filter((key) => isNewest(key, number));
-      setTree((tree) => withChecked(tree, keys, missing));
+      update((now) => withChecked(now, keys, missing));
     },
-    [api, isNewest],
+    [api, isNewest, update],
   );
 
   const onScreen = useMemo(() => foldersOnScreen(folders), [folders]);
@@ -158,25 +172,32 @@ export function useDocumentFolders({
   }, [api, isActive, onScreen, collapsed, read, check]);
 
   const change = useCallback(
-    (next: (folders: FolderSet) => FolderSet): void =>
-      setTree((tree) => withFolders(tree, next(tree.folders))),
-    [],
+    (next: (folders: FolderSet) => FolderSet): void => {
+      const before = latest.current.folders.open;
+      update((now) => withFolders(now, next(now.folders)));
+      const { open } = latest.current.folders;
+      if (open !== before) onOpenChange(open);
+    },
+    [update, onOpenChange],
   );
-  // Not counted from `shown`, which `replaceAll` empties: the tree would take
-  // the next one for one that it has scrolled to already.
-  const timesShown = useRef(0);
-  const show = useCallback((path: string): void => {
-    timesShown.current += 1;
-    setShown({ path, times: timesShown.current });
-  }, []);
+  const show = useCallback((path: string): void => setShown({ path }), []);
+  const endShown = useCallback((): void => setShown(null), []);
 
-  const open = useCallback(
-    (folder: string): void => {
-      change((set) => openFolder(set, folder));
+  const openAt = useCallback(
+    (folder: string, replacing: string | undefined): void => {
+      change((set) =>
+        replacing === undefined
+          ? openFolder(set, folder)
+          : replaceFolder(set, replacing, folder),
+      );
       show(folder);
       onOpened(folder);
     },
     [change, onOpened, show],
+  );
+  const open = useCallback(
+    (folder: string): void => openAt(folder, undefined),
+    [openAt],
   );
   const pickAndOpen = useCallback(
     async (replacing?: string): Promise<void> => {
@@ -184,21 +205,12 @@ export function useDocumentFolders({
       try {
         picked = await api.pickFolder();
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        pushToast({ kind: "error", message });
+        pushToast({ kind: "error", message: messageOf(err) });
         return;
       }
-      if (picked === null) return;
-      const folder = picked;
-      if (replacing === undefined) {
-        open(folder);
-        return;
-      }
-      change((set) => replaceFolder(set, replacing, folder));
-      show(folder);
-      onOpened(folder);
+      if (picked !== null) openAt(picked, replacing);
     },
-    [api, change, onOpened, open, pushToast, show],
+    [api, openAt, pushToast],
   );
   const close = useCallback(
     (folder: string): void => change((set) => closeFolder(set, folder)),
@@ -218,30 +230,26 @@ export function useDocumentFolders({
     [change, show],
   );
   const noteFound = useCallback(
-    (paths: readonly string[]): void =>
-      setTree((tree) => withFound(tree, paths)),
-    [],
+    (paths: readonly string[]): void => update((now) => withFound(now, paths)),
+    [update],
   );
   const replaceAll = useCallback(
     (set: FolderSet): void => {
-      change(() => set);
-      setShown(null);
+      update((now) => withFolders(now, set));
+      // Also the same ones as before: the project's images have yet to go by
+      // them.
+      onOpenChange(set.open);
+      endShown();
     },
-    [change],
+    [update, onOpenChange, endShown],
   );
 
   const rows = useMemo(() => treeRows(folders, listings), [folders, listings]);
   const { open: openFolders } = folders;
-  const canShow = useMemo(() => {
-    // Asked about every image on each move of a drag, and a folder can have
-    // thousands of files.
-    const known = new Map<string, boolean>();
-    return (path: string): boolean => {
-      const answer = known.get(path) ?? isShown(openFolders, listings, path);
-      known.set(path, answer);
-      return answer;
-    };
-  }, [openFolders, listings]);
+  const canShow = useCallback(
+    (path: string): boolean => isShown(openFolders, listings, path),
+    [openFolders, listings],
+  );
   return useMemo(
     () => ({
       folders,
@@ -249,6 +257,7 @@ export function useDocumentFolders({
       canShow,
       noteFound,
       shown,
+      endShown,
       open,
       pickAndOpen,
       close,
@@ -262,6 +271,7 @@ export function useDocumentFolders({
       canShow,
       noteFound,
       shown,
+      endShown,
       open,
       pickAndOpen,
       close,
@@ -281,14 +291,25 @@ function withFolders(tree: Tree, folders: FolderSet): Tree {
 
 /** `tree` itself when nothing is new, so that no row is drawn again. */
 function withListing(tree: Tree, key: string, listing: FolderListing): Tree {
-  if (
-    // Closed while it was read.
-    !isInTree(tree.folders, key) ||
-    sameValue(tree.listings.get(key), listing)
-  ) {
-    return tree;
-  }
-  return { ...tree, listings: new Map(tree.listings).set(key, listing) };
+  const before = tree.listings.get(key);
+  // The folder can have been closed while it was read.
+  if (!isInTree(tree.folders, key) || sameValue(before, listing)) return tree;
+  const next = withKnownEntries(before, listing);
+  return { ...tree, listings: new Map(tree.listings).set(key, next) };
+}
+
+/** With the entries that didn't change as they were: their rows are memoized. */
+function withKnownEntries(
+  before: FolderListing | undefined,
+  listing: FolderListing,
+): FolderListing {
+  if (before?.ok !== true || !listing.ok) return listing;
+  const known = new Map(before.entries.map((entry) => [entry.path, entry]));
+  const entries = listing.entries.map((entry) => {
+    const old = known.get(entry.path);
+    return old !== undefined && sameValue(old, entry) ? old : entry;
+  });
+  return { ok: true, entries };
 }
 
 /** `tree` itself when nothing is new. `keys` are the folders that were checked. */
@@ -339,8 +360,5 @@ function collapsedOpen({ open, expanded }: FolderSet): string[] {
 }
 
 function isInTree({ open }: FolderSet, folder: string): boolean {
-  return (
-    isInFolders(open, folder) ||
-    open.some((o) => pathKey(o) === pathKey(folder))
-  );
+  return open.some((o) => isSameOrInside(o, folder));
 }

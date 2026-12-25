@@ -5,13 +5,11 @@ import {
   __resetPanelIdsForTests,
   type FigureState,
 } from "../../src/renderer/model/figure-state";
-import {
-  addToPool,
-  placeIntoPanel,
-} from "../../src/renderer/model/figure-actions";
+import { addToPool } from "../../src/renderer/model/figure-actions";
 import { findPanelAt } from "../../src/renderer/model/panels";
 import { dispatchDrop } from "../../src/renderer/dnd/dispatch-drop";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
+import { placeIntoPanel } from "../helpers/figures";
 
 const IMG_A: ImagePoolItem = {
   id: "a",
@@ -25,7 +23,7 @@ const IMG_A: ImagePoolItem = {
 const IMG_B: ImagePoolItem = {
   id: "b",
   filename: "b.png",
-  filePath: "/x",
+  filePath: "/y",
   mime: "image/png",
   width: 1,
   height: 1,
@@ -53,7 +51,7 @@ describe("dispatchDrop", () => {
     s = figureReducer(s, placeIntoPanel("a", p1));
     s = figureReducer(s, placeIntoPanel("b", p2));
     const drop = (panelId: string, targetPanelId: string) =>
-      dispatchDrop(s, { from: { kind: "panel", panelId }, targetPanelId });
+      dispatchDrop(s, { from: { panelId }, targetPanelId });
     const swap = { type: "SWAP_PANELS", aPanelId: p1 };
     expect(drop(p1, p2)).toEqual({ ...swap, bPanelId: p2 });
     expect(drop(p1, empty)).toEqual({ ...swap, bPanelId: empty });

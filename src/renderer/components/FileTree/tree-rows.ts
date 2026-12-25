@@ -1,5 +1,6 @@
 import type {
   FileStamp,
+  FolderEntry,
   FolderListing,
   OpenImagesMime,
 } from "../../../preload/api";
@@ -7,9 +8,11 @@ import { basename } from "../../basename";
 import type { FolderSet } from "../../model/folders";
 import {
   foldersBetween,
+  foldersTo,
   isInside,
   isTreeFile,
   pathKey,
+  samePath,
 } from "../../model/paths";
 
 /** One line of the file tree, a depth of 0 being an open folder's. */
@@ -92,19 +95,31 @@ export function canShow(
   path: string,
 ): boolean {
   if (!isTreeFile(open, path)) return false;
-  const top = open.find((folder) => isInside(folder, path))!;
-  const folders = [top, ...foldersBetween(top, path)].map(pathKey);
+  const folders = foldersTo(open, path).map(pathKey);
   return folders.every((folder, i) => {
     const listing = listings.get(folder);
     if (listing === undefined) return true;
     const next = folders[i + 1];
     const kind = next === undefined ? "image" : "folder";
-    const key = next ?? pathKey(path);
     return (
-      listing.ok &&
-      listing.entries.some((e) => e.kind === kind && pathKey(e.path) === key)
+      listing.ok && keysIn(listing.entries)[kind].has(next ?? pathKey(path))
     );
   });
+}
+
+type EntryKeys = Record<FolderEntry["kind"], ReadonlySet<string>>;
+
+const keysOfEntries = new WeakMap<readonly FolderEntry[], EntryKeys>();
+
+/** Kept for each listing: a folder can hold thousands of files. */
+function keysIn(entries: readonly FolderEntry[]): EntryKeys {
+  const known = keysOfEntries.get(entries);
+  if (known !== undefined) return known;
+  const keysOf = (kind: FolderEntry["kind"]): ReadonlySet<string> =>
+    new Set(entries.filter((e) => e.kind === kind).map((e) => pathKey(e.path)));
+  const keys = { image: keysOf("image"), folder: keysOf("folder") };
+  keysOfEntries.set(entries, keys);
+  return keys;
 }
 
 /** A drive, and "/", have no name but their path. */
@@ -119,7 +134,7 @@ export function foldersOnScreen({ open, expanded }: FolderSet): string[] {
   return expanded.filter((folder) =>
     open.some(
       (top) =>
-        pathKey(top) === pathKey(folder) ||
+        samePath(top, folder) ||
         (isInside(top, folder) &&
           [top, ...foldersBetween(top, folder)].every((f) =>
             keys.has(pathKey(f)),

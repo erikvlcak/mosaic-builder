@@ -14,8 +14,9 @@ import {
   gigabytesRoundedUp,
   MAX_FILE_BYTES,
 } from "../renderer/model/file-size";
+import { isFolder } from "./folders/list-folder";
 import type { ProbeImage } from "./images/helper-host";
-import { messageOf } from "./message-of";
+import { messageOf } from "../renderer/model/message-of";
 import { mimeFromExt } from "./mime";
 
 /**
@@ -101,14 +102,6 @@ async function openOrRefuse(
     return { ...header, filePath: path.resolve(filePath), mime };
   } catch (err) {
     return `${name} could not be opened: ${messageOf(err)}.`;
-  }
-}
-
-async function isFolder(filePath: string): Promise<boolean> {
-  try {
-    return (await stat(filePath)).isDirectory();
-  } catch {
-    return false;
   }
 }
 

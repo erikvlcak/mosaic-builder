@@ -5,15 +5,13 @@ import {
   figureReducer,
   __resetPanelIdsForTests,
 } from "../../src/renderer/model/figure-state";
-import {
-  addToPool,
-  placeIntoPanel,
-} from "../../src/renderer/model/figure-actions";
+import { addToPool } from "../../src/renderer/model/figure-actions";
 import {
   findPanelAt,
   DEFAULT_TRANSFORM,
 } from "../../src/renderer/model/panels";
 import { deriveFigure } from "../../src/renderer/model/figure-derivations";
+import { placeIntoPanel } from "../helpers/figures";
 
 const CANVAS = { widthPx: 800, heightPx: 600, background: "#FFFFFF" } as const;
 
@@ -138,7 +136,7 @@ describe("deriveFigure", () => {
     expect(at01?.kind).toBe("image");
     if (at01?.kind === "image") {
       expect(at01.imageId).toBe("img-1");
-      // PLACE_INTO_PANEL stamps DEFAULT_TRANSFORM, which the derivation passes through.
+      // PLACE_IMAGES stamps DEFAULT_TRANSFORM, which the derivation passes through.
       expect(at01.transform).toEqual(DEFAULT_TRANSFORM);
     }
   });

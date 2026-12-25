@@ -4,6 +4,7 @@ import type {
   OpenImagesMime,
   PreviewResult,
 } from "../../preload/api";
+import { sameValue } from "../model/same-value";
 
 export interface PreviewSource {
   path: string;
@@ -146,7 +147,7 @@ export function createPreviewStore(
         missing: false,
         preview: null,
       };
-      if (stamp !== undefined && !sameStamp(stamp, entry.stamp)) {
+      if (stamp !== undefined && !sameValue(stamp, entry.stamp)) {
         entry.stamp = stamp;
         entry.due = true;
       }
@@ -194,8 +195,4 @@ function toPreview(result: PreviewResult): NonNullable<Entry["preview"]> {
 
 function revoke(entry: Entry): void {
   if (entry.preview?.status === "ready") URL.revokeObjectURL(entry.preview.url);
-}
-
-function sameStamp(a: FileStamp, b: FileStamp | undefined): boolean {
-  return a.bytes === b?.bytes && a.mtimeMs === b.mtimeMs;
 }

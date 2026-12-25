@@ -17,6 +17,7 @@ import { changedOnDisk, CHECK_NEW_SIZE } from "../image/changed-on-disk";
 import { oneMessage } from "../image/picked-files";
 import type { ImageLoadStatus } from "../image/working-copy-store";
 import { placedPoolImages } from "../model/canvas-dims";
+import { messageOf } from "../model/message-of";
 import type { ImagePoolItem } from "../model/pool";
 import type { Figure } from "../model/types";
 import { exportLayout } from "../render/export-layout";
@@ -271,7 +272,7 @@ export function useFigureExport({
       await exportFigure(current, format, originals);
     } catch (err) {
       window.api.cancelExport(current.exportId);
-      fail(format, err instanceof Error ? err.message : String(err));
+      fail(format, messageOf(err));
     } finally {
       unsubscribe();
       runRef.current = null;

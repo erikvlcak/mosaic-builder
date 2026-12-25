@@ -25,7 +25,6 @@ import {
   importImages,
   mergeCells,
   placeImages,
-  placeIntoPanel,
   resizeGrid,
   setImageCalibration,
   unplacePanel,
@@ -36,7 +35,7 @@ import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 import type { TextAnnotation } from "../../src/renderer/model/annotations";
-import { image } from "../helpers/figures";
+import { image, placeIntoPanel } from "../helpers/figures";
 
 function startCombined(): Combined {
   const s = initialFigureState();
@@ -632,7 +631,6 @@ describe("TRANSIENT_ACTIONS categorization is exhaustive", () => {
     {
       ADD_TO_POOL: "history",
       IMPORT_IMAGES: "history",
-      PLACE_INTO_PANEL: "history",
       SWAP_PANELS: "history",
       PLACE_IMAGES: "history",
       UNPLACE_PANELS: "history",

@@ -20,7 +20,6 @@ import {
   addToPool,
   importImages,
   placeImages,
-  placeIntoPanel,
   swapPanels,
   removeFromPool,
   unplacePanel,
@@ -62,6 +61,7 @@ import {
   findPanelAt,
   DEFAULT_TRANSFORM,
 } from "../../src/renderer/model/panels";
+import { placeIntoPanel } from "../helpers/figures";
 
 const IMG_A: ImagePoolItem = {
   id: "a",
@@ -125,40 +125,6 @@ describe("figureReducer (panel-id actions)", () => {
     let s = figureReducer(initialFigureState(), addToPool(IMG_A));
     s = figureReducer(s, addToPool(IMG_A));
     expect(s.pool).toHaveLength(1);
-  });
-
-  it("PLACE_INTO_PANEL into empty panel sets imageId", () => {
-    const s0 = withPool(IMG_A);
-    const pid = panelIdAt(s0, 0, 1);
-    const s1 = figureReducer(s0, placeIntoPanel("a", pid));
-    const target = s1.panels.find((p) => p.id === pid);
-    expect(target?.imageId).toBe("a");
-  });
-
-  it("PLACE_INTO_PANEL no-op when image not in pool", () => {
-    const s0 = initialFigureState();
-    const pid = panelIdAt(s0, 0, 0);
-    const s1 = figureReducer(s0, placeIntoPanel("ghost", pid));
-    expect(s1).toBe(s0);
-  });
-
-  it("PLACE_INTO_PANEL no-op when image already placed elsewhere", () => {
-    let s = withPool(IMG_A);
-    const p1 = panelIdAt(s, 0, 0);
-    const p2 = panelIdAt(s, 1, 1);
-    s = figureReducer(s, placeIntoPanel("a", p1));
-    const before = s;
-    s = figureReducer(s, placeIntoPanel("a", p2));
-    expect(s).toBe(before);
-  });
-
-  it("PLACE_INTO_PANEL no-op when target panel already occupied", () => {
-    let s = withPool(IMG_A, IMG_B);
-    const p1 = panelIdAt(s, 0, 0);
-    s = figureReducer(s, placeIntoPanel("a", p1));
-    const before = s;
-    s = figureReducer(s, placeIntoPanel("b", p1));
-    expect(s).toBe(before);
   });
 
   it("SWAP_PANELS swaps two occupied panels", () => {
@@ -471,7 +437,7 @@ describe("figureReducer (transform actions)", () => {
     __resetPanelIdsForTests();
   });
 
-  it("PLACE_INTO_PANEL stamps DEFAULT_TRANSFORM on the target", () => {
+  it("PLACE_IMAGES stamps DEFAULT_TRANSFORM on the target", () => {
     const s0 = withPool(IMG_A);
     const pid = panelIdAt(s0, 0, 0);
     const s1 = figureReducer(s0, placeIntoPanel("a", pid));

@@ -192,12 +192,13 @@ export { combinedReducer };
 
 export function useHistoryReducer(
   initial: FigureState,
+  openFolders: readonly string[] = [],
 ): [FigureState, (a: FigureAction) => void, HistoryControls] {
   const [combined, setCombined] = useState<Combined>({
     state: initial,
     history: emptyHistory(),
     lastCommitted: initial,
-    openFolders: [],
+    openFolders,
   });
   // Not `useReducer`, which may reduce only in the next render: `commit` has to
   // give the very object that will be shown, because "unsaved changes" compares

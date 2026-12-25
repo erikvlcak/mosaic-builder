@@ -7,6 +7,7 @@ import type {
   Rotation,
 } from "./panels";
 import {
+  byPlace,
   DEFAULT_TRANSFORM,
   findPanelAt,
   isValidCrop,
@@ -30,6 +31,7 @@ import { isTreeFile, pathKey } from "./paths";
 import type { Corner as AnnoCorner, GlobalAnnoStyle } from "./global-style";
 import { followImages, followPanels } from "./relocate-anno";
 import { sameValue } from "./same-value";
+import { usedFiles, waitingImages } from "./used-files";
 import {
   hasEqualTracks,
   setTrackWeight,
@@ -64,7 +66,6 @@ export type FigureAction =
       items: readonly ImagePoolItem[];
       startPanelId: string;
     }
-  | { type: "PLACE_INTO_PANEL"; imageId: string; panelId: string }
   | { type: "SWAP_PANELS"; aPanelId: string; bPanelId: string }
   | { type: "UNPLACE_PANELS"; panelIds: readonly string[] }
   | { type: "REMOVE_FROM_POOL"; imageIds: readonly string[] }
@@ -148,10 +149,6 @@ export const placeImages = (
   items: readonly ImagePoolItem[],
   startPanelId: string,
 ): FigureAction => ({ type: "PLACE_IMAGES", items, startPanelId });
-export const placeIntoPanel = (
-  imageId: string,
-  panelId: string,
-): FigureAction => ({ type: "PLACE_INTO_PANEL", imageId, panelId });
 export const swapPanels = (
   aPanelId: string,
   bPanelId: string,
@@ -330,24 +327,6 @@ function isImagePlaced(panels: readonly Panel[], imageId: string): boolean {
   return panels.some((p) => p.imageId === imageId);
 }
 
-/**
- * Replace a panel's imageId AND transform together. They are paired:
- * `imageId === undefined` ⇔ `transform === undefined`.
- */
-function setPanelImage(
-  panels: Panel[],
-  panelId: string,
-  imageId: string | undefined,
-): Panel[] {
-  return panels.map((p) =>
-    p.id === panelId
-      ? imageId === undefined
-        ? omitImage(p)
-        : withFreshImage(p, imageId)
-      : p,
-  );
-}
-
 /** The first image into the first panel, and so on while there are both. */
 function fillPanels(
   panels: Panel[],
@@ -473,15 +452,10 @@ export function withoutUnplaced(
   s: FigureState,
   openFolders: readonly string[],
 ): FigureState {
-  const placed = new Set(s.panels.map((p) => p.imageId));
-  const unplaced = s.pool.filter((item) => !placed.has(item.id));
+  const unplaced = waitingImages(s);
   // Paths are slow to compare, and this runs on every move of a drag.
   if (unplaced.length === 0) return s;
-  const shown = new Set(
-    s.pool
-      .filter((item) => placed.has(item.id))
-      .map((item) => pathKey(item.filePath)),
-  );
+  const shown = usedFiles(s);
   const waiting = new Map<string, string>();
   for (const { id, filePath, calibration } of unplaced) {
     if (isTreeFile(openFolders, filePath)) continue;
@@ -493,10 +467,8 @@ export function withoutUnplaced(
   }
   if (waiting.size === unplaced.length) return s;
   const kept = new Set(waiting.values());
-  return {
-    ...s,
-    pool: s.pool.filter((item) => placed.has(item.id) || kept.has(item.id)),
-  };
+  const gone = new Set(unplaced.filter((item) => !kept.has(item.id)));
+  return { ...s, pool: s.pool.filter((item) => !gone.has(item)) };
 }
 
 export function figureReducer(
@@ -544,15 +516,6 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       if (fields.every((k) => next[k] === item[k])) return s;
       const pool = s.pool.map((p) => (p === item ? next : p));
       return { ...s, pool };
-    }
-
-    case "PLACE_INTO_PANEL": {
-      if (!isImageInPool(s, a.imageId)) return s;
-      if (isImagePlaced(s.panels, a.imageId)) return s;
-      const target = findPanelById(s.panels, a.panelId);
-      if (target === undefined) return s;
-      if (target.imageId !== undefined) return s;
-      return { ...s, panels: setPanelImage(s.panels, a.panelId, a.imageId) };
     }
 
     case "SWAP_PANELS": {
@@ -1049,9 +1012,7 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       };
       // Keep the array sorted in row-major order so iteration order is
       // stable for letter-label derivation and rendering.
-      const panels = [...s.panels, fresh].sort(
-        (p, q) => p.row - q.row || p.col - q.col,
-      );
+      const panels = [...s.panels, fresh].sort(byPlace);
       // A fresh panel has no entry in a free-form rects map; revert to
       // uniform so the renderer has something to draw.
       const layout: GridLayout =

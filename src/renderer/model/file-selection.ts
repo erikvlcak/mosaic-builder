@@ -1,4 +1,4 @@
-import { pathKey } from "./paths";
+import { pathKey, samePath } from "./paths";
 
 /** The files selected in the left panel. */
 export interface FileSelection {
@@ -32,7 +32,7 @@ export function selectFile(
   keys: { range: boolean; toggle: boolean },
 ): FileSelection {
   const indexOf = (file: string): number =>
-    order.findIndex((other) => pathKey(other) === pathKey(file));
+    order.findIndex((other) => samePath(other, file));
   const at = indexOf(path);
   if (at === -1) return selection;
 
@@ -44,7 +44,7 @@ export function selectFile(
   }
 
   const selected = selectedIn(order, selection);
-  const others = selected.filter((file) => pathKey(file) !== pathKey(path));
+  const others = selected.filter((file) => !samePath(file, path));
   const isSelected = others.length < selected.length;
   if (keys.toggle) {
     return { paths: isSelected ? others : [...others, path], anchor: path };

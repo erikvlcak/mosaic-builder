@@ -6,7 +6,7 @@ import {
   selectFile,
   type FileSelection,
 } from "../model/file-selection";
-import { pathKey } from "../model/paths";
+import { pathKey, samePath } from "../model/paths";
 import type { FilePlacement } from "./useFilePlacement";
 
 /** What a file's row calls. The same object for good: the rows are memoized. */
@@ -95,8 +95,7 @@ export function usePlaceableFiles(deps: PlaceableFilesDeps): {
   const actions = useMemo<FileActions>(() => {
     /** The selection when `path` is in it, else this file alone. */
     function withSelected(path: string): string[] {
-      const isPath = (other: string): boolean =>
-        pathKey(other) === pathKey(path);
+      const isPath = (other: string): boolean => samePath(other, path);
       const order = usable(latest.current);
       const selected = selectedIn(order, selectionRef.current);
       return selected.some(isPath) ? selected : order.filter(isPath);

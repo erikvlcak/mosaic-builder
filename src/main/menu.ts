@@ -231,25 +231,15 @@ export function installMenu(
   const isMac = process.platform === "darwin";
   // On macOS the menu outlives its window (⌘⇧W), and ⌘W or a stale
   // Window ▸ <tab> item would reach a destroyed webContents.
-  const send = (event: MenuEvent): void => {
-    if (!window.isDestroyed())
-      window.webContents.send(MENU_EVENT_CHANNEL, event);
-  };
-  const selectTab = (tabId: string): void => {
-    if (!window.isDestroyed()) {
-      window.webContents.send(SELECT_TAB_CHANNEL, tabId);
-    }
-  };
-  const openRecentFolder = (folder: string): void => {
-    if (!window.isDestroyed()) {
-      window.webContents.send(OPEN_RECENT_FOLDER_CHANNEL, folder);
-    }
+  const sendToPage = (channel: string, value: string): void => {
+    if (!window.isDestroyed()) window.webContents.send(channel, value);
   };
   const tpl = buildMenuTemplate({
     isMac,
-    send,
-    selectTab,
-    openRecentFolder,
+    send: (event) => sendToPage(MENU_EVENT_CHANNEL, event),
+    selectTab: (tabId) => sendToPage(SELECT_TAB_CHANNEL, tabId),
+    openRecentFolder: (folder) =>
+      sendToPage(OPEN_RECENT_FOLDER_CHANNEL, folder),
     ...content,
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate(tpl));

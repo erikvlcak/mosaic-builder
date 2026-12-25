@@ -18,7 +18,6 @@ import {
   flipPanelH,
   flipPanelV,
   mergeCells,
-  placeIntoPanel,
   relinkPoolImage,
   removeFromPool,
   placeImages,
@@ -57,7 +56,7 @@ import {
   drawFigure,
   type DrawCtx,
 } from "../../src/renderer/render/draw-figure";
-import { CANVAS, hitFigure } from "../helpers/figures";
+import { CANVAS, hitFigure, placeIntoPanel } from "../helpers/figures";
 
 const IMG_A: ImagePoolItem = {
   id: "a",

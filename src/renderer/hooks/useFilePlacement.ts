@@ -1,5 +1,4 @@
 import { useCallback, useMemo, useRef } from "react";
-import { flushSync } from "react-dom";
 import type {
   MosaicApi,
   OpenedImageDto,
@@ -9,7 +8,6 @@ import {
   importNotices,
   itemsToPlace,
   poolItemsFrom,
-  waitingImages,
 } from "../image/picked-files";
 import {
   importImages,
@@ -17,8 +15,10 @@ import {
   type FigureAction,
 } from "../model/figure-actions";
 import type { FigureState } from "../model/figure-state";
-import { firstEmptyPanel, panelsToFill } from "../model/panels";
+import { messageOf } from "../model/message-of";
+import { firstEmptyPanel, isEmptyPanel, panelsToFill } from "../model/panels";
 import { pathKey } from "../model/paths";
+import { waitingImages } from "../model/used-files";
 import type { Toast } from "./useToasts";
 
 export interface FilePlacementDeps {
@@ -26,6 +26,7 @@ export interface FilePlacementDeps {
   /** Ends what is being edited, and gives the state of that very moment. */
   commit: () => FigureState;
   dispatch: (action: FigureAction) => void;
+  /** From its return on, `dispatch` leaves the files in the folder to the tree. */
   openFolder: (folder: string) => void;
   /** Highlights the file where the left panel lists it. */
   reveal: (path: string) => void;
@@ -117,8 +118,7 @@ export function useFilePlacement({
       refused: readonly string[] = [],
     ): Promise<void> => {
       const reading = api.readPaths([...paths]).catch((err: unknown) => {
-        const message = err instanceof Error ? err.message : String(err);
-        pushToast({ kind: "error", message });
+        pushToast({ kind: "error", message: messageOf(err) });
         return null;
       });
       return inTurn(async () => {
@@ -139,20 +139,15 @@ export function useFilePlacement({
   );
 
   const placePicked = useCallback(
-    async (
-      files: readonly OpenedImageDto[],
-      panelId: string,
-    ): Promise<void> => {
-      if (files.length === 0) return;
-      await inTurn(() => {
+    (files: readonly OpenedImageDto[], panelId: string): Promise<void> =>
+      inTurn(() => {
         // The panel can be filled, hidden or gone since it was clicked. It was
         // picked for being empty, so nothing in it may be replaced.
         const panel = commit().panels.find((p) => p.id === panelId);
-        const isEmpty = panel?.imageId === undefined && panel?.hidden !== true;
+        const isEmpty = panel !== undefined && isEmptyPanel(panel);
         const messages = placeOpened(files, isEmpty ? panelId : null);
         for (const message of messages) pushToast({ kind: "info", message });
-      });
-    },
+      }),
     [inTurn, commit, placeOpened, pushToast],
   );
 
@@ -180,9 +175,7 @@ export function useFilePlacement({
             `${name} could not be opened: it has to be saved on this computer first.`,
         );
       function takeIn(read: ReadPathsResult): string[] {
-        // Rendered at once, because only then the reducer knows the folders,
-        // and leaves the files in them to the tree.
-        flushSync(() => read.folders.forEach((folder) => openFolder(folder)));
+        for (const folder of read.folders) openFolder(folder);
         // The panel can go away while the files are read.
         const isThere = commit().panels.some((p) => p.id === panelId);
         if (isThere) return placeOpened(read.files, panelId);

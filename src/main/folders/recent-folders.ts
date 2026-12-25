@@ -1,24 +1,14 @@
-import { stat } from "node:fs/promises";
 import path from "node:path";
 import type { RecentFolder } from "../../preload/api";
 import { pathKey } from "../../renderer/model/paths";
-import { isGone } from "./list-folder";
+import { missingFolders } from "./list-folder";
 
 /** Those that still exist, in the same order (file tree, design D10). */
 export async function recentFolders(
   folders: readonly string[],
 ): Promise<RecentFolder[]> {
-  const exist = await Promise.all(folders.map(isFolder));
-  return labelFolders(folders.filter((_, i) => exist[i]));
-}
-
-/** One that can't be read stays: opening it tells the user so. */
-async function isFolder(folder: string): Promise<boolean> {
-  try {
-    return (await stat(folder)).isDirectory();
-  } catch (err) {
-    return !isGone(err);
-  }
+  const missing = new Set(await missingFolders(folders));
+  return labelFolders(folders.filter((folder) => !missing.has(folder)));
 }
 
 /** The shortest labels that tell the folders apart. */

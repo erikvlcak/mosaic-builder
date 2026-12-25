@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { usedFiles } from "../../src/renderer/model/used-files";
+import { usedBelow, usedFiles } from "../../src/renderer/model/used-files";
 import { pathKey } from "../../src/renderer/model/paths";
 import { image, panel } from "../helpers/figures";
 
@@ -25,5 +25,21 @@ describe("usedFiles", () => {
         [pathKey("/figs/alone.png"), 1],
       ]),
     );
+  });
+});
+
+describe("usedBelow", () => {
+  it("counts each used file once, in every folder above it", () => {
+    const used = new Map(
+      ["/figs/a.png", "/figs/day 1/b.png", "/figs/day 10/c.png"].map((path) => [
+        pathKey(path),
+        2,
+      ]),
+    );
+    const below = usedBelow(used);
+    expect(below.get(pathKey("/figs"))).toBe(3);
+    expect(below.get(pathKey("/figs/day 1"))).toBe(1);
+    expect(below.get(pathKey("/"))).toBe(3);
+    expect(below.get(pathKey("/fig"))).toBeUndefined();
   });
 });

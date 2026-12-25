@@ -193,10 +193,9 @@ describe("GridCells — selected vs editing modes", () => {
     // The panel, not the image: dispatchDrop makes a move or a swap of it.
     expect(setData).toHaveBeenCalledWith(
       "application/x-mosaic-drag",
-      JSON.stringify({ kind: "panel", panelId: p.id }),
+      JSON.stringify({ panelId: p.id }),
     );
     expect(onDragSourceChange).toHaveBeenCalledWith({
-      kind: "panel",
       panelId: p.id,
     });
   });
@@ -855,7 +854,7 @@ describe("GridCells — empty-panel browse zone", () => {
       />,
     );
     const zone = screen.getByTestId(`browse-zone-${empty.row}-${empty.col}`);
-    const payload = serializeDrag({ kind: "panel", panelId: "from" });
+    const payload = serializeDrag({ panelId: "from" });
     const dataTransfer = {
       types: [DRAG_MIME],
       getData: (mime: string) => (mime === DRAG_MIME ? payload : ""),
@@ -877,7 +876,7 @@ describe("GridCells — empty-panel browse zone", () => {
     fireEvent(zone, dropEvent);
 
     expect(onDrop).toHaveBeenCalledWith({
-      from: { kind: "panel", panelId: "from" },
+      from: { panelId: "from" },
       targetPanelId: empty.id,
     });
   });

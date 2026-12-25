@@ -8,7 +8,7 @@ import {
 } from "../../src/renderer/model/figure-state";
 import { otherImages } from "../../src/renderer/model/other-images";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
-import { isInFolders } from "../../src/renderer/model/paths";
+import { isInside } from "../../src/renderer/model/paths";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import {
   fakeDisk,
@@ -62,24 +62,22 @@ describe("otherImages", () => {
     const isIn =
       (...folders: string[]) =>
       (path: string) =>
-        isInFolders(folders, path);
-    expect(otherImages(state, isIn("/pics"))).toEqual([
+        folders.some((folder) => isInside(folder, path));
+    expect(otherImages(state.pool, isIn("/pics"))).toEqual([
       {
         path: "/old/b.png",
         name: "b.png",
         mime: "image/png",
         imageIds: ["1", "4"],
-        placed: 1,
       },
       {
         path: "/old/a\u0301.png",
         name: "a\u0301.png",
         mime: "image/png",
         imageIds: ["3", "5"],
-        placed: 1,
       },
     ]);
-    expect(otherImages(state, isIn("/pics", "/old"))).toEqual([]);
+    expect(otherImages(state.pool, isIn("/pics", "/old"))).toEqual([]);
   });
 });
 

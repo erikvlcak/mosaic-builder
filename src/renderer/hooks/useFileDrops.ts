@@ -41,11 +41,6 @@ export function useFileDrops(deps: FileDropsDeps): FileDropHandlers {
   const { enabled, scrollRef, hit, setHoverPanel } = deps;
   const isSystemDragOver = useRef(false);
 
-  function kindOf(e: DragEvent): "files" | "system" | null {
-    const kind = dragKindOf(e.dataTransfer.types);
-    return kind === "image" ? null : kind;
-  }
-
   function panelUnder(e: DragEvent): string | null {
     if (!enabled) return null;
     // The rest of the canvas lies under the toolbar and the side panels.
@@ -58,7 +53,7 @@ export function useFileDrops(deps: FileDropsDeps): FileDropHandlers {
 
   return {
     onDragOver: (e) => {
-      const kind = kindOf(e);
+      const kind = dragKindOf(e.dataTransfer.types);
       if (kind === null) return;
       e.preventDefault();
       isSystemDragOver.current = kind === "system";
@@ -69,21 +64,16 @@ export function useFileDrops(deps: FileDropsDeps): FileDropHandlers {
       setHoverPanel(panelId);
     },
     onDragLeave: (e) => {
-      if (kindOf(e) === null) return;
+      if (dragKindOf(e.dataTransfer.types) === null) return;
       const to = e.relatedTarget;
       const isInside = to instanceof Node && e.currentTarget.contains(to);
-      if (isInside) return;
-      // Within one frame a panel wins over null, and no event may follow.
-      setHoverPanel.flushNow();
-      setHoverPanel(null);
+      if (!isInside) setHoverPanel.clear();
     },
     onDrop: (e) => {
-      const kind = kindOf(e);
+      const kind = dragKindOf(e.dataTransfer.types);
       if (kind === null) return;
       e.preventDefault();
-      // The queued frame first, or it would bring the highlight back.
-      setHoverPanel.flushNow();
-      setHoverPanel(null);
+      setHoverPanel.clear();
       const panelId = panelUnder(e);
       if (kind === "system") {
         // The list is empty again right after the event.
@@ -99,7 +89,7 @@ export function useFileDrops(deps: FileDropsDeps): FileDropHandlers {
     onPointerMoveCapture: () => {
       if (!isSystemDragOver.current) return;
       isSystemDragOver.current = false;
-      setHoverPanel(null);
+      setHoverPanel.clear();
     },
   };
 }

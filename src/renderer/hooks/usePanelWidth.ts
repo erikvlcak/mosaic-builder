@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { readStored, writeStored } from "../stored-json";
 
 const STORAGE_KEY = "mosaic-panel-width";
 const DEFAULT_WIDTH = 232;
@@ -17,21 +18,16 @@ export function usePanelWidth(): {
   const [width, setWidthState] = useState(readStoredWidth);
   const setWidth = useCallback((next: number): void => {
     setWidthState(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, String(next));
-    } catch {
-      // Best effort, as for the theme: the panel still gets its width.
-    }
+    writeStored(STORAGE_KEY, next);
   }, []);
   return { width, setWidth };
 }
 
 function readStoredWidth(): number {
-  try {
-    const stored = Number(localStorage.getItem(STORAGE_KEY));
-    const isValid = stored >= MIN_PANEL_WIDTH && stored <= MAX_PANEL_WIDTH;
-    return isValid ? stored : DEFAULT_WIDTH;
-  } catch {
-    return DEFAULT_WIDTH;
-  }
+  const stored = readStored(STORAGE_KEY);
+  const isValid =
+    typeof stored === "number" &&
+    stored >= MIN_PANEL_WIDTH &&
+    stored <= MAX_PANEL_WIDTH;
+  return isValid ? stored : DEFAULT_WIDTH;
 }

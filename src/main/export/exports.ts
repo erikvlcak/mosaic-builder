@@ -10,7 +10,7 @@ import type {
 } from "../../preload/api";
 import type { PickPathResult } from "../dialogs";
 import type { ProbeImage } from "../images/helper-host";
-import { messageOf } from "../message-of";
+import { messageOf } from "../../renderer/model/message-of";
 import { checkOriginals, type OriginalsCheck } from "./check-originals";
 import {
   runExportProcess,

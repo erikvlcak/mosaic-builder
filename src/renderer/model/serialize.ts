@@ -20,7 +20,7 @@ import type { MosaicFile, MosaicFileV5, MosaicFolder } from "./schema";
 import { NO_FOLDERS, openFolder, type FolderSet } from "./folders";
 import { migrateAnnotationsV1ToV2 } from "./migrate-v1-to-v2";
 import { uniformLayoutFor } from "./grid-layout";
-import { isInside, pathKey } from "./paths";
+import { isSameOrInside, pathKey } from "./paths";
 
 export interface ToMosaicInput {
   state: FigureState;
@@ -54,7 +54,7 @@ function savedFolders({ open, expanded }: FolderSet): MosaicFolder[] {
     return {
       path,
       expanded: expanded
-        .filter((e) => pathKey(e) === pathKey(path) || isInside(path, e))
+        .filter((e) => isSameOrInside(path, e))
         // By segments, because `e` can spell the folder in another length.
         .map((e) => segmentsOf(e).slice(depth).join("/") || "."),
     };

@@ -3,11 +3,11 @@ import { useCallback, useEffect, useRef } from "react";
 export interface RafHoverSetter {
   (value: string | null): void;
   /**
-   * Commit the pending value synchronously and cancel the queued frame.
-   * Call from a `drop` handler: the drop clears hover state itself, so a
-   * frame firing afterward must not resurrect the stale hovered id.
+   * For the end of a drag: commits null at once and cancels the queued frame.
+   * A plain null loses against a target of the same frame, and after the last
+   * event nothing would clear that one again.
    */
-  flushNow: (this: void) => void;
+  clear: (this: void) => void;
 }
 
 /**
@@ -92,11 +92,10 @@ export function useRafHover(
     [commitPending],
   );
 
-  const flushNow = useCallback((): void => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
+  const clear = useCallback((): void => {
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    hasPendingRef.current = true;
+    sawTargetRef.current = false;
     commitPending();
   }, [commitPending]);
 
@@ -107,6 +106,6 @@ export function useRafHover(
   }, []);
 
   const setter = setHover as RafHoverSetter;
-  setter.flushNow = flushNow;
+  setter.clear = clear;
   return setter;
 }

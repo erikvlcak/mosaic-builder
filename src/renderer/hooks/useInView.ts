@@ -48,16 +48,16 @@ export function createInView(): WatchInView {
   };
 }
 
-export const InViewContext = createContext<WatchInView | null>(null);
+export const InViewContext = createContext<WatchInView>(() => () => {});
 
-/** Always in view where there is no `InViewContext`. */
+/** Only below an `InViewContext`. */
 export function useInView<E extends Element>(): [RefObject<E>, boolean] {
   const watch = useContext(InViewContext);
   const ref = useRef<E>(null);
   const [inView, setInView] = useState(false);
   useEffect(() => {
-    if (watch === null || ref.current === null) return;
+    if (ref.current === null) return;
     return watch(ref.current, setInView);
   }, [watch]);
-  return [ref, inView || watch === null];
+  return [ref, inView];
 }

@@ -1,8 +1,9 @@
 import type { OpenedImageDto } from "../../preload/api";
 import { basename } from "../basename";
 import type { FigureState } from "../model/figure-state";
-import { pathKey } from "../model/paths";
+import { samePath } from "../model/paths";
 import { newImageId, type ImagePoolItem } from "../model/pool";
+import { waitingImages } from "../model/used-files";
 
 const MAX_SENTENCES = 3;
 
@@ -37,7 +38,7 @@ function typedScale(
   const typed = pool.filter(
     (item) =>
       item.calibration?.source === "manual" &&
-      pathKey(item.filePath) === pathKey(filePath),
+      samePath(item.filePath, filePath),
   );
   return typed.at(-1)?.calibration;
 }
@@ -52,21 +53,13 @@ export function itemsToPlace(
 ): ImagePoolItem[] {
   const waiting = waitingImages(state);
   return files.flatMap((file) => {
-    const at = waiting.findIndex(
-      (item) => pathKey(item.filePath) === pathKey(file.filePath),
+    const at = waiting.findIndex((item) =>
+      samePath(item.filePath, file.filePath),
     );
     return at === -1
       ? poolItemsFrom([file], state.pool)
       : waiting.splice(at, 1);
   });
-}
-
-/** The images of the project that no panel shows. "Other images" lists them. */
-export function waitingImages(
-  state: Pick<FigureState, "pool" | "panels">,
-): ImagePoolItem[] {
-  const placed = new Set(state.panels.map((p) => p.imageId));
-  return state.pool.filter((item) => !placed.has(item.id));
 }
 
 /**

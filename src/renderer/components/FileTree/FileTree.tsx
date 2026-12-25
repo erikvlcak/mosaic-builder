@@ -1,8 +1,9 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import type { DocumentFolders } from "../../hooks/useDocumentFolders";
 import type { PlaceableFiles } from "../../hooks/usePlaceableFiles";
 import type { PreviewStore } from "../../image/preview-store";
-import { isInside, pathKey } from "../../model/paths";
+import { pathKey } from "../../model/paths";
+import { usedBelow } from "../../model/used-files";
 import { FileRow } from "./FileRow";
 import { FolderRow } from "./FolderRow";
 import { rowIndent } from "./row-indent";
@@ -12,7 +13,7 @@ interface Props {
   folders: DocumentFolders;
   /** `usedFiles` of the figure. */
   used: ReadonlyMap<string, number>;
-  /** By `pathKey`: the row of `folders.shown`, until a press ends that. */
+  /** The `pathKey` of `folders.shown`. */
   shownKey: string | null;
   /** The selected panel's file. */
   currentKey: string | null;
@@ -40,10 +41,10 @@ export const FileTree = memo(function FileTree({
 }: Props): JSX.Element | null {
   const listRef = useRef<HTMLUListElement>(null);
 
-  const scrolledTimes = useRef(0);
+  const scrolledTo = useRef<DocumentFolders["shown"]>(null);
   useEffect(() => {
     if (shown === null || shownKey === null) return;
-    if (scrolledTimes.current === shown.times) return;
+    if (scrolledTo.current === shown) return;
     const at = rows.findIndex((row) => pathOf(row) === shownKey);
     const row = rows[at];
     // Its folder is still being read. A folder also waits for its content,
@@ -52,15 +53,15 @@ export const FileTree = memo(function FileTree({
     if (row.kind === "folder" && (rows[at + 1]?.depth ?? 0) <= row.depth) {
       return;
     }
-    scrolledTimes.current = shown.times;
+    scrolledTo.current = shown;
     listRef.current?.children[at]?.scrollIntoView({
       block: row.kind === "folder" ? "start" : "nearest",
     });
   }, [rows, shown, shownKey]);
 
-  if (rows.length === 0) return null;
+  const below = useMemo(() => usedBelow(used), [used]);
 
-  const usedKeys = [...used.keys()];
+  if (rows.length === 0) return null;
 
   function drawRow(row: TreeRow): JSX.Element {
     if (row.kind === "note") {
@@ -92,7 +93,7 @@ export const FileTree = memo(function FileTree({
           depth={depth}
           isOpenFolder={row.isOpenFolder}
           expanded={row.expanded}
-          used={usedKeys.filter((file) => isInside(path, file)).length}
+          used={below.get(key) ?? 0}
           isHighlighted={key === shownKey}
           onToggle={toggle}
         />
