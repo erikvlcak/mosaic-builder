@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
+import type { FolderMemory } from "../../folders/useFolderMemory";
 import type { DocumentFolders } from "../../hooks/useDocumentFolders";
 import type { PlaceableFiles } from "../../hooks/usePlaceableFiles";
 import { InViewContext, createInView } from "../../hooks/useInView";
@@ -8,9 +9,11 @@ import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 import { FileTree } from "./FileTree";
 import { HoverPreview } from "./HoverPreview";
 import { PanelEdge } from "./PanelEdge";
+import { RecentFolders } from "./RecentFolders";
 
 export interface FilePanelProps {
   folders: DocumentFolders;
+  folderMemory: FolderMemory;
   /** `usedFiles` of the figure. */
   used: ReadonlyMap<string, number>;
   /** The selected panel's file; its row is highlighted. */
@@ -26,6 +29,7 @@ export interface FilePanelProps {
 /** The left panel: the images on disk, and those of the project. */
 export function FilePanel({
   folders,
+  folderMemory,
   used,
   currentFile,
   files,
@@ -58,13 +62,20 @@ export function FilePanel({
         style={{ width: shownWidth }}
       >
         <div className="file-panel-header">
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => void folders.pickAndOpen()}
-          >
-            Open folder…
-          </button>
+          <div className="seg split-button">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void folders.pickAndOpen()}
+            >
+              Open folder…
+            </button>
+            <RecentFolders
+              recent={folderMemory.recent}
+              onOpen={folders.open}
+              onClear={folderMemory.clearRecent}
+            />
+          </div>
         </div>
         <FileTree
           folders={folders}

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import type { FolderEntry, MenuEvent, MosaicApi } from "../../src/preload/api";
+import { basename } from "../../src/renderer/basename";
 import { App } from "../../src/renderer/App";
 import type { FigureState } from "../../src/renderer/model/figure-state";
 import { toMosaicFile } from "../../src/renderer/model/serialize";
@@ -39,6 +40,7 @@ export function stubBrowser(): void {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    localStorage.clear();
     Reflect.deleteProperty(Element.prototype, "setPointerCapture");
     Reflect.deleteProperty(Element.prototype, "hasPointerCapture");
     Reflect.deleteProperty(Element.prototype, "scrollIntoView");
@@ -167,13 +169,15 @@ export const fileRow = (name: string): HTMLElement =>
 
 /**
  * Puts a `window.api` in place that can show images; `more` is what else the
- * test needs. Gives what chooses an item of the native menu and waits until
- * the app has done it. Needs `stubBrowser`, which removes the api again.
+ * test needs. Gives what chooses an item of the native menu, or a folder of
+ * its Open Recent Folder, and waits until the app has done it. Needs
+ * `stubBrowser`, which removes the api again.
  */
 export function stubApi(
   more: Partial<MosaicApi>,
-): (event: MenuEvent) => Promise<void> {
+): (choice: MenuEvent | { recentFolder: string }) => Promise<void> {
   let sendMenuEvent: ((event: MenuEvent) => void) | undefined;
+  let openRecentFolder: ((folder: string) => void) | undefined;
   const api: Partial<MosaicApi> = {
     ...fakeDisk({}).api,
     loadPreview: () =>
@@ -181,8 +185,12 @@ export function stubApi(
         ok: true,
         preview: { width: 1600, height: 1200, webp: new Uint8Array(1) },
       }),
-    syncRecentFolders: () => Promise.resolve([]),
-    onOpenRecentFolder: () => () => {},
+    syncRecentFolders: (folders) =>
+      Promise.resolve(folders.map((path) => ({ path, label: basename(path) }))),
+    onOpenRecentFolder: (cb) => {
+      openRecentFolder = cb;
+      return () => {};
+    },
     onMenuEvent: (cb) => {
       sendMenuEvent = cb;
       return () => {};
@@ -203,9 +211,10 @@ export function stubApi(
     ...more,
   };
   vi.stubGlobal("api", api);
-  return (event) =>
+  return (choice) =>
     act(async () => {
-      sendMenuEvent?.(event);
+      if (typeof choice === "string") sendMenuEvent?.(choice);
+      else openRecentFolder?.(choice.recentFolder);
       await new Promise((done) => setTimeout(done, 5));
     });
 }

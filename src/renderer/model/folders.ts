@@ -1,4 +1,5 @@
 import { foldersBetween, isInside, pathKey } from "./paths";
+import { sameValue } from "./same-value";
 
 /**
  * The folders of a document's file tree. Not part of `FigureState`: Undo never
@@ -13,6 +14,14 @@ export interface FolderSet {
 }
 
 export const NO_FOLDERS: FolderSet = { open: [], expanded: [] };
+
+/** The same folders in the same order, however they are spelled. */
+export function sameFolders(
+  a: readonly string[],
+  b: readonly string[],
+): boolean {
+  return sameValue(a.map(pathKey), b.map(pathKey));
+}
 
 export function openFolder(set: FolderSet, folder: string): FolderSet {
   const same = set.open.find((o) => pathKey(o) === pathKey(folder));

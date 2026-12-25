@@ -57,11 +57,14 @@ export function useDocumentFolders({
   initial,
   isActive,
   pushToast,
+  onOpened,
 }: {
   api: FolderApi;
   initial: FolderSet;
   isActive: boolean;
   pushToast: (t: Omit<Toast, "id">) => void;
+  /** Whichever way the user opened it, also when it was in the tree already. */
+  onOpened: (folder: string) => void;
 }): DocumentFolders {
   const [{ folders, listings }, setTree] = useState<Tree>({
     folders: initial,
@@ -132,8 +135,9 @@ export function useDocumentFolders({
     (folder: string): void => {
       change((set) => openFolder(set, folder));
       show(folder);
+      onOpened(folder);
     },
-    [change, show],
+    [change, onOpened, show],
   );
   const pickAndOpen = useCallback(
     async (replacing?: string): Promise<void> => {
@@ -153,8 +157,9 @@ export function useDocumentFolders({
       }
       change((set) => replaceFolder(set, replacing, folder));
       show(folder);
+      onOpened(folder);
     },
-    [api, change, open, pushToast, show],
+    [api, change, onOpened, open, pushToast, show],
   );
   const close = useCallback(
     (folder: string): void => change((set) => closeFolder(set, folder)),

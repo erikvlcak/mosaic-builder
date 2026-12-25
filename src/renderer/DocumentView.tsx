@@ -47,7 +47,7 @@ import {
   focusedIdOf,
   selectedIdOf,
 } from "./model/panel-interaction";
-import { NO_FOLDERS } from "./model/folders";
+import { sameFolders, type FolderSet } from "./model/folders";
 import { firstEmptyPanel } from "./model/panels";
 import { usedFiles } from "./model/used-files";
 import {
@@ -111,6 +111,7 @@ import type { PreviewStore } from "./image/preview-store";
 import { dispatchDrop } from "./dnd/dispatch-drop";
 import { canMergeSelection } from "./model/merge";
 import { useDocumentFolders } from "./hooks/useDocumentFolders";
+import type { FolderMemory } from "./folders/useFolderMemory";
 import { stopMenuPress, useDocumentMenu } from "./hooks/useDocumentMenu";
 import { useMergeSelection } from "./hooks/useMergeSelection";
 import { useDropPreview } from "./hooks/useDropPreview";
@@ -122,7 +123,7 @@ import { routeDocumentMenuEvent } from "./hooks/useMenuEvents";
 import { useFigureExport } from "./hooks/useFigureExport";
 import { usePlaceableFiles } from "./hooks/usePlaceableFiles";
 import { useWorkingCopies } from "./hooks/useWorkingCopies";
-import { toMosaicFile } from "./model/serialize";
+import { foldersFrom, toMosaicFile } from "./model/serialize";
 import { APP_VERSION } from "./app-version";
 import type { Toast } from "./hooks/useToasts";
 import { useCanvasZoom } from "./hooks/useCanvasZoom";
@@ -160,6 +161,10 @@ export interface DocumentViewProps {
   isActive: boolean;
   /** Loaded once on mount: Open into a new tab (design D13). */
   initialLoad: LoadedProject | null;
+  /** The open folders of a new figure (file tree, design D11). */
+  initialFolders: FolderSet;
+  /** Shared by all tabs. */
+  folderMemory: FolderMemory;
   theme: EffectiveTheme;
   pushToast: (t: Omit<Toast, "id">) => string;
   /** Shared by all tabs. */
@@ -186,6 +191,8 @@ export const DocumentView = memo(function DocumentView({
   untitledN,
   isActive,
   initialLoad,
+  initialFolders,
+  folderMemory,
   theme: effectiveTheme,
   pushToast,
   previews,
@@ -206,9 +213,10 @@ export const DocumentView = memo(function DocumentView({
   } = useWorkingCopies(state.pool);
   const folders = useDocumentFolders({
     api: window.api,
-    initial: NO_FOLDERS,
+    initial: initialFolders,
     isActive,
     pushToast,
+    onOpened: folderMemory.noteOpened,
   });
   // Also in a background tab. A layout effect, so that the reducer knows them
   // before the user can place anything.
@@ -218,6 +226,10 @@ export const DocumentView = memo(function DocumentView({
     () => setOpenFolders(openFolders),
     [setOpenFolders, openFolders],
   );
+  const { noteOpenSet } = folderMemory;
+  useEffect(() => {
+    if (isActive) noteOpenSet(folders.folders);
+  }, [isActive, noteOpenSet, folders.folders]);
   const used = useMemo(
     () => usedFiles({ pool: state.pool, panels: state.panels }),
     [state.pool, state.panels],
@@ -372,7 +384,11 @@ export const DocumentView = memo(function DocumentView({
   // render — `state` in this closure is still stale. This flag defers the
   // clean-marking to the effect below, which runs after that render settles.
   const markCleanNextRef = useRef(false);
-  const dirty = isDirty(state, cleanState);
+  // Those in the file. A figure without a file has nothing to save them in.
+  const [savedFolders, setSavedFolders] = useState<readonly string[]>([]);
+  const dirty =
+    isDirty(state, cleanState) ||
+    (projectPath !== null && !sameFolders(openFolders, savedFolders));
   // "Untouched" (no path, never edited) lets Open load into this tab.
   const createdStateRef = useRef(state);
   const untouched =
@@ -1185,6 +1201,7 @@ export const DocumentView = memo(function DocumentView({
           background: CANVAS_BG,
         },
         appVersion: APP_VERSION,
+        folders: folders.folders,
       });
       const r = await window.api.saveProject({
         file,
@@ -1204,20 +1221,28 @@ export const DocumentView = memo(function DocumentView({
       setProjectPath(r.filePath);
       // Not the state of now: the user can have gone on during the write.
       setCleanState(written);
+      setSavedFolders(folders.folders.open);
       pushToast({ kind: "success", message: "Project saved" });
       return true;
     },
-    [settleEdits, projectPath, docName, pushToast],
+    [settleEdits, projectPath, docName, folders.folders, pushToast],
   );
   const onSaveProject = useCallback(() => saveTo(false), [saveTo]);
 
   // New and Open never replace a document (design D13): the shell opens a
   // tab, or hands an untouched tab the project it picked.
+  const { replaceAll: replaceFolders } = folders;
   const applyLoaded = useCallback(
     (r: LoadedProject): void => {
       const project = projectStateFrom(r);
+      const saved = foldersFrom(r.folders);
       closeMenu();
       dispatch(resetToState(project.state));
+      // Not only by the effect, one render later: what this takes out of the
+      // project would then be an unsaved change.
+      setOpenFolders(saved.open);
+      replaceFolders(saved);
+      setSavedFolders(saved.open);
       setPanelInteraction(null);
       zoom.setView({ zoom: 1, mode: "fit" });
       setProjectPath(r.filePath);
@@ -1240,7 +1265,7 @@ export const DocumentView = memo(function DocumentView({
         message: `Loaded ${basename(r.filePath)}`,
       });
     },
-    [dispatch, pushToast, zoom, closeMenu],
+    [dispatch, setOpenFolders, replaceFolders, pushToast, zoom, closeMenu],
   );
 
   const onSaveAs = useCallback(async () => {
@@ -1250,6 +1275,7 @@ export const DocumentView = memo(function DocumentView({
   // The shell routes document-level menu events to the active tab's handle.
   const onMenuEvent = (ev: MenuEvent): void =>
     routeDocumentMenuEvent(ev, {
+      onOpenFolder: () => void folders.pickAndOpen(),
       onSave: onSaveProject,
       onSaveAs,
       onExportPng: () => void figureExport.run("png"),
@@ -1267,13 +1293,15 @@ export const DocumentView = memo(function DocumentView({
     });
   // The handle the shell holds is registered once; it reads the latest
   // closures through this ref.
-  const latest = useRef({ onMenuEvent, onSaveProject, applyLoaded });
-  latest.current = { onMenuEvent, onSaveProject, applyLoaded };
+  const latest = useRef({ onMenuEvent, onSaveProject, applyLoaded, folders });
+  latest.current = { onMenuEvent, onSaveProject, applyLoaded, folders };
   useEffect(() => {
     onRegister(tabId, {
       handleMenuEvent: (ev) => latest.current.onMenuEvent(ev),
       save: () => latest.current.onSaveProject(),
       applyLoaded: (r) => latest.current.applyLoaded(r),
+      folders: () => latest.current.folders.folders,
+      openFolder: (folder) => latest.current.folders.open(folder),
     });
     return () => onRegister(tabId, null);
   }, [onRegister, tabId]);
@@ -1472,6 +1500,7 @@ export const DocumentView = memo(function DocumentView({
           <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
             <FilePanel
               folders={folders}
+              folderMemory={folderMemory}
               used={used}
               currentFile={currentFile ?? null}
               files={placeable}

@@ -10,11 +10,13 @@ export interface ShellMenuHandlers {
   onCloseTab: () => void;
   onNextTab: () => void;
   onPrevTab: () => void;
+  onClearRecentFolders: () => void;
   /** Every other menu event, for the active document. */
   onDocumentEvent: (ev: MenuEvent) => void;
 }
 
 export interface DocumentMenuHandlers {
+  onOpenFolder: () => void;
   /**
    * May be async and resolve to a saved-success boolean — fire-and-forget
    * here; the return is used elsewhere (close-then-save flow). Errors should
@@ -61,6 +63,9 @@ export function useMenuEvents(handlers: ShellMenuHandlers): void {
         case "menu:prev-tab":
           h.onPrevTab();
           break;
+        case "menu:clear-recent-folders":
+          h.onClearRecentFolders();
+          break;
         default:
           h.onDocumentEvent(ev);
       }
@@ -74,6 +79,9 @@ export function routeDocumentMenuEvent(
   h: DocumentMenuHandlers,
 ): void {
   switch (ev) {
+    case "menu:open-folder":
+      h.onOpenFolder();
+      break;
     case "menu:save":
       void h.onSave();
       break;

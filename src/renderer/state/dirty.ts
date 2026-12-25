@@ -1,7 +1,8 @@
 import type { FigureState } from "../model/figure-state";
 
 /**
- * Whether the document has unsaved changes.
+ * Whether the figure has unsaved changes. The open folders aren't part of it:
+ * `DocumentView` compares them on its own.
  *
  * The signal is reference identity: `figureReducer` returns the same `===`
  * state on no-ops and a fresh reference on any real change (and undo/redo

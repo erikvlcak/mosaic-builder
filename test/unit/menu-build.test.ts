@@ -273,6 +273,14 @@ describe("installMenu", () => {
     });
   });
 
+  it("installs no new menu while its content is the same", () => {
+    const { window } = fakeWindow();
+    installMenu(window, { recentFolders });
+    installed.mockClear();
+    installMenu(window, { recentFolders: [{ ...recentFolders[0]! }] });
+    expect(installed).not.toHaveBeenCalled();
+  });
+
   it("sends the chosen folder's path to the window", () => {
     const { window, send } = fakeWindow();
     installMenu(window, { recentFolders });

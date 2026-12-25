@@ -81,6 +81,8 @@ beforeEach(() => {
     onSelectTab: () => () => {},
     watchFolders: () => {},
     onFolderChanged: () => () => {},
+    syncRecentFolders: () => Promise.resolve([]),
+    onOpenRecentFolder: () => () => {},
     syncTabs: vi.fn(),
     confirmDiscard: () => Promise.resolve("discard"),
     openImages: () => openImages(),

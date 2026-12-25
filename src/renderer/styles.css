@@ -674,9 +674,17 @@ body {
   gap: 6px;
   padding: 12px;
 }
-.file-panel-header .btn-primary {
+.split-button {
   flex: 1;
+}
+.split-button .btn-primary {
   padding: 7px 10px;
+}
+.split-button .btn-primary:first-child {
+  flex: 1;
+}
+.split-button .btn-primary:last-child {
+  border-left-color: var(--c-on-accent);
 }
 .file-tree {
   min-height: 0;

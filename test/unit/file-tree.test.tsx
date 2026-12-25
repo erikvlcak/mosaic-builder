@@ -22,6 +22,7 @@ import {
   filePanel,
   fileRow,
   openInApp,
+  projectOf,
   settled,
   stubApi,
   stubBrowser,
@@ -210,13 +211,16 @@ describe("keeping up with the disk (B4)", () => {
 
   it("does nothing in a background tab, and catches up when it is shown again (B-keep7)", async () => {
     const disk = fakeDisk({ "/pics": ["a.png"] });
-    stubApi(disk.api);
+    const chooseInMenu = stubApi({
+      ...disk.api,
+      loadProject: () => Promise.resolve(projectOf(initialFigureState())),
+    });
     render(<App />);
     await disk.open("/pics");
-    disk.listed.length = 0;
-
     fireEvent.click(screen.getByTestId("new-project"));
-    await settled();
+    // A project without folders, in the new tab.
+    await chooseInMenu("menu:open");
+    disk.listed.length = 0;
     expect(disk.watched).toEqual([]);
     fireEvent.focus(window);
     await disk.change("/pics", ["a.png", "b.png"]);
@@ -252,6 +256,7 @@ describe("keeping up with the disk (B4)", () => {
         initial: NO_FOLDERS,
         isActive: true,
         pushToast,
+        onOpened: () => {},
       }),
     );
     const names = () =>
@@ -283,6 +288,7 @@ describe("keeping up with the disk (B4)", () => {
         initial: NO_FOLDERS,
         isActive: false,
         pushToast: vi.fn(),
+        onOpened: () => {},
       }),
     );
     act(() => result.current.open("/pics"));

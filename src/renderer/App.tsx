@@ -4,6 +4,7 @@ import { TabMenu, type OpenTabMenu } from "./components/ContextMenu/TabMenu";
 import { TabStrip } from "./components/Tabs/TabStrip";
 import { ThemeToggle } from "./components/Toolbar/ThemeToggle";
 import { ToastTray } from "./components/Toasts/ToastTray";
+import { useFolderMemory } from "./folders/useFolderMemory";
 import { useMenuEvents } from "./hooks/useMenuEvents";
 import { usePanelWidth } from "./hooks/usePanelWidth";
 import { useToasts } from "./hooks/useToasts";
@@ -26,7 +27,12 @@ export function App(): JSX.Element {
   } = useTheme();
   const toasts = useToasts(5000);
   const panel = usePanelWidth();
-  const tabs = useTabs({ api: window.api, pushToast: toasts.push });
+  const folderMemory = useFolderMemory(window.api);
+  const tabs = useTabs({
+    api: window.api,
+    pushToast: toasts.push,
+    lastOpenFolders: folderMemory.lastOpen,
+  });
   // One for the window: the tabs often have the same folders open.
   const [previews] = useState(() =>
     createPreviewStore((...request) => window.api.loadPreview(...request)),
@@ -54,6 +60,7 @@ export function App(): JSX.Element {
     onCloseTab: () => void latest.current.closeTab(latest.current.activeId),
     onNextTab: () => tabs.cycle(1),
     onPrevTab: () => tabs.cycle(-1),
+    onClearRecentFolders: folderMemory.clearRecent,
     onDocumentEvent: (ev) => tabs.activeHandle()?.handleMenuEvent(ev),
   });
 
@@ -64,6 +71,14 @@ export function App(): JSX.Element {
   }, []);
 
   useEffect(() => window.api.onSelectTab(tabs.select), [tabs.select]);
+
+  useEffect(
+    () =>
+      window.api.onOpenRecentFolder((folder) =>
+        latest.current.activeHandle()?.openFolder(folder),
+      ),
+    [],
+  );
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent): void {
@@ -141,6 +156,8 @@ export function App(): JSX.Element {
           untitledN={entry.untitledN}
           isActive={entry.id === tabs.activeId}
           initialLoad={entry.initialLoad}
+          initialFolders={entry.initialFolders}
+          folderMemory={folderMemory}
           theme={effectiveTheme}
           pushToast={toasts.push}
           previews={previews}

@@ -11,6 +11,7 @@ import {
   type RecentFolder,
   type TabSummary,
 } from "../preload/api";
+import { sameValue } from "../renderer/model/same-value";
 
 export interface BuildMenuArgs {
   isMac: boolean;
@@ -221,7 +222,10 @@ export function installMenu(
   window: BrowserWindow,
   change: MenuContent = {},
 ): void {
-  const content = { ...contentOf.get(window), ...change };
+  const before = contentOf.get(window);
+  const content = { ...before, ...change };
+  // The recent folders arrive on each return to the app, mostly unchanged.
+  if (sameValue(content, before)) return;
   contentOf.set(window, content);
   const isMac = process.platform === "darwin";
   // On macOS the menu outlives its window (⌘⇧W), and ⌘W or a stale
