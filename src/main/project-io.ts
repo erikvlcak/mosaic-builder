@@ -1,6 +1,11 @@
 import { writeFile, readFile, stat, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { validateMosaicFile, type MosaicFile } from "../renderer/model/schema";
+import {
+  validateMosaicFile,
+  type MosaicFile,
+  type MosaicFolder,
+} from "../renderer/model/schema";
+import { pathKey } from "../renderer/model/paths";
 import { withRelPathsFor } from "../renderer/model/serialize";
 import type {
   MissingImageDto,
@@ -19,6 +24,7 @@ export type LoadProjectResult =
       file: MosaicFile;
       images: ResolvedImageDto[];
       missing: MissingImageDto[];
+      folders: MosaicFolder[];
     };
 
 const ALLOWED_EXT = [".mosaic"];
@@ -113,7 +119,30 @@ export async function loadProjectFromPath(
     if ("filePath" in image) images.push(image);
     else missing.push(image);
   }
-  return { ok: true, file, images, missing };
+  const saved = file.schemaVersion === 5 ? (file.folders ?? []) : [];
+  const folders = await Promise.all(saved.map((f) => findFolder(f, baseDir)));
+  return { ok: true, file, images, missing, folders };
+}
+
+/**
+ * With `path` where the folder is now. As for an image, the one that moved
+ * along with the project counts; without one, `path` stays as saved, whether
+ * or not something is there.
+ */
+async function findFolder(
+  { path: saved, relPath, expanded }: MosaicFolder,
+  baseDir: string,
+): Promise<MosaicFolder> {
+  const asSaved = { path: saved, expanded };
+  if (relPath === undefined) return asSaved;
+  const place = path.resolve(baseDir, relPath);
+  if (!(await isFolder(place))) return asSaved;
+  // "." and ".." always lead to some folder. For a project that was moved out
+  // of its image folder it is a strange one, and the right one is still there.
+  const hasItsName =
+    pathKey(path.basename(place)) === pathKey(path.basename(saved));
+  if (!hasItsName && (await isFolder(saved))) return asSaved;
+  return { path: place, expanded };
 }
 
 /** Never rejects: one bad image must not cost the project. */
@@ -149,6 +178,14 @@ async function findImage(
 async function isFile(filePath: string): Promise<boolean> {
   try {
     return (await stat(filePath)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+async function isFolder(folder: string): Promise<boolean> {
+  try {
+    return (await stat(folder)).isDirectory();
   } catch {
     return false;
   }

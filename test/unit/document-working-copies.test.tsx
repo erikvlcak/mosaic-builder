@@ -175,6 +175,7 @@ async function openProject(
     }),
     images,
     missing,
+    folders: [],
   };
   act(() => menuListener?.("menu:open"));
   await settled();

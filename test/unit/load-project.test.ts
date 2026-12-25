@@ -33,6 +33,7 @@ function open(images: ResolvedImageDto[]) {
     }),
     images,
     missing: [],
+    folders: [],
   });
   return { pool: state.pool, changedSize };
 }

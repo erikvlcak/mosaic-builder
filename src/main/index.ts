@@ -350,6 +350,7 @@ function registerIpc(): void {
       file: r.file,
       images: r.images,
       missing: r.missing,
+      folders: r.folders,
     } as const;
   });
 }

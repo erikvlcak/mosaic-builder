@@ -9,7 +9,8 @@
  * an optional `relPath` (relative to the .mosaic file), added by
  * `serialize.ts`, not the reducer. A `sha256` is accepted and ignored: to
  * compare it the app would have to read whole originals (large images,
- * design D9).
+ * design D9). The open folders are a field at the root, because Undo never
+ * changes them and all of `state` becomes `FigureState` (file tree, design D12).
  */
 
 import type { FigureState, LetterOverride } from "./figure-state";
@@ -118,6 +119,21 @@ export interface MosaicFileV5
   extends Omit<MosaicFileV4, "schemaVersion" | "state"> {
   schemaVersion: 5;
   state: MosaicFileV4["state"];
+  /** In the order they are listed. Absent when none is open. */
+  folders?: MosaicFolder[];
+}
+
+/** An open folder of the file tree. */
+export interface MosaicFolder {
+  /** Absolute, as the system spells it. */
+  path: string;
+  /** From the .mosaic file's folder, with `/`. Main adds it on save. */
+  relPath?: string;
+  /**
+   * What is expanded in it: paths from the folder, with `/` on every system,
+   * and `"."` for the folder itself. So they hold wherever the folder is found.
+   */
+  expanded: string[];
 }
 
 /** Type alias used by callers that don't care about version. */
@@ -574,9 +590,30 @@ export function validateMosaicFile(x: unknown): Result<MosaicFile> {
   if (sv === 5) {
     const layout = validateLayout(st.layout, "state.layout", st.rows, st.cols);
     if (!layout.ok) return layout;
+    if (x.folders !== undefined) {
+      const folders = validateFolders(x.folders, "folders");
+      if (!folders.ok) return folders;
+    }
   }
 
   return { ok: true, value: x as unknown as MosaicFile };
+}
+
+function validateFolders(x: unknown, path: string): Result<MosaicFolder[]> {
+  if (!Array.isArray(x)) return err(`${path}: expected array`);
+  for (let i = 0; i < x.length; i++) {
+    const f: unknown = x[i];
+    if (!isObj(f)) return err(`${path}[${i}]: expected object`);
+    if (!isStr(f.path)) return err(`${path}[${i}].path: expected string`);
+    if (f.relPath !== undefined && !isStr(f.relPath))
+      return err(`${path}[${i}].relPath: expected string`);
+    if (!Array.isArray(f.expanded))
+      return err(`${path}[${i}].expanded: expected array`);
+    const bad = f.expanded.findIndex((e) => !isStr(e));
+    if (bad !== -1)
+      return err(`${path}[${i}].expanded[${bad}]: expected string`);
+  }
+  return { ok: true, value: x as MosaicFolder[] };
 }
 
 function validateLayout(

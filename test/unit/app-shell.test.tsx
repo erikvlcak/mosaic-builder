@@ -16,6 +16,7 @@ const PROJECT: LoadProjectResult = {
   }),
   images: [],
   missing: [],
+  folders: [],
 };
 
 let menuListener: ((ev: string) => void) | undefined;

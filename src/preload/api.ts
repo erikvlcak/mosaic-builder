@@ -6,7 +6,7 @@
 import type { ExportDepth } from "../renderer/model/export-size";
 import type { PanelCrop, Rotation } from "../renderer/model/panels";
 import type { Calibration } from "../renderer/model/pool";
-import type { MosaicFile } from "../renderer/model/schema";
+import type { MosaicFile, MosaicFolder } from "../renderer/model/schema";
 
 export const API_CHANNELS = {
   ping: "mosaic:ping",
@@ -359,6 +359,8 @@ export type LoadProjectResult =
       file: MosaicFile;
       images: ResolvedImageDto[];
       missing: MissingImageDto[];
+      /** With `path` where each one is now, or as saved when it is gone. */
+      folders: MosaicFolder[];
     };
 
 export interface MosaicApi {

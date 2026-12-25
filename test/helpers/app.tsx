@@ -1,13 +1,10 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
-import type {
-  LoadProjectResult,
-  MenuEvent,
-  MosaicApi,
-} from "../../src/preload/api";
+import type { MenuEvent, MosaicApi } from "../../src/preload/api";
 import { App } from "../../src/renderer/App";
 import type { FigureState } from "../../src/renderer/model/figure-state";
 import { toMosaicFile } from "../../src/renderer/model/serialize";
+import type { LoadedProject } from "../../src/renderer/tabs/useTabs";
 import { CANVAS } from "./figures";
 
 /**
@@ -45,7 +42,7 @@ export function stubBrowser(): void {
 export function projectOf(
   state: FigureState,
   filePath = "/figs/a.mosaic",
-): LoadProjectResult {
+): LoadedProject {
   return {
     ok: true,
     filePath,
@@ -56,6 +53,7 @@ export function projectOf(
       mime,
     })),
     missing: [],
+    folders: [],
   };
 }
 

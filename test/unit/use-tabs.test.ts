@@ -16,6 +16,7 @@ function loaded(filePath: string): LoadedProject {
     file: {} as LoadedProject["file"],
     images: [],
     missing: [],
+    folders: [],
   };
 }
 

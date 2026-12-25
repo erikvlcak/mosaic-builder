@@ -1,12 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
-  mkdtemp,
-  writeFile,
-  rm,
-  readFile,
+  copyFile,
   mkdir,
+  mkdtemp,
+  readFile,
   rename,
+  rm,
   stat,
+  writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -22,9 +23,11 @@ import {
   initialFigureState,
   type FigureState,
 } from "../../src/renderer/model/figure-state";
+import type { FolderSet } from "../../src/renderer/model/folders";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import type { MosaicFile } from "../../src/renderer/model/schema";
 import {
+  foldersFrom,
   toMosaicFile,
   withRelPathsFor,
 } from "../../src/renderer/model/serialize";
@@ -122,7 +125,21 @@ describe("loadProjectFromPath", () => {
   async function open(filePath: string) {
     const r = await loadProjectFromPath(filePath, probeImage);
     if (!r.ok) throw new Error(r.error);
-    return projectStateFrom({ ...r, filePath });
+    return {
+      ...projectStateFrom({ ...r, filePath }),
+      folders: foldersFrom(r.folders),
+    };
+  }
+
+  /** Through main, as Save does. */
+  async function saveWith(folders: FolderSet, filePath: string) {
+    const file = toMosaicFile({
+      state: initialFigureState(),
+      canvas: CANVAS,
+      appVersion: "0.1.0",
+      folders,
+    });
+    await saveProject({ file, defaultName: "fig.mosaic", filePath }, vi.fn());
   }
 
   it("reads + validates the file and resolves images by relPath then filePath", async () => {
@@ -290,6 +307,68 @@ describe("loadProjectFromPath", () => {
     ]);
   });
 
+  it.each([
+    ["beside", "fig.mosaic"],
+    ["in", "images/fig.mosaic"],
+    ["deep in", "images/day 1/fig.mosaic"],
+  ])(
+    "finds the open folder again after a move with a project %s it (B9)",
+    async (_where, project) => {
+      const before = path.join(dir, "before");
+      const after = path.join(dir, "after");
+      const foldersIn = (root: string): FolderSet => ({
+        open: [path.join(root, "images")],
+        expanded: [
+          path.join(root, "images"),
+          path.join(root, "images", "day 1"),
+        ],
+      });
+      await mkdir(path.join(before, "images", "day 1"), { recursive: true });
+      await saveWith(foldersIn(before), path.join(before, project));
+      await rename(before, after);
+      // The old place exists again. The folder that moved along counts.
+      await mkdir(path.join(before, "images"), { recursive: true });
+
+      const { folders } = await open(path.join(after, project));
+      expect(folders).toEqual(foldersIn(after));
+    },
+  );
+
+  it("keeps the saved path of an open folder that didn't move along, or is gone (B9)", async () => {
+    const lab = path.join(dir, "lab");
+    const other = path.join(dir, "other");
+    await mkdir(path.join(lab, "images"), { recursive: true });
+    await mkdir(other);
+    const folders = {
+      open: [path.join(lab, "images"), path.join(dir, "gone")],
+      expanded: [path.join(dir, "gone")],
+    };
+    await saveWith(folders, path.join(lab, "fig.mosaic"));
+    await rename(path.join(lab, "fig.mosaic"), path.join(other, "fig.mosaic"));
+    // Something lies in the same place from here, but it is no folder.
+    await writeFile(path.join(other, "images"), "");
+
+    const opened = await open(path.join(other, "fig.mosaic"));
+    expect(opened.folders).toEqual(folders);
+  });
+
+  it("finds the image folder of a project that moved out of it, or whose folder got a new name (B9)", async () => {
+    const images = path.join(dir, "images");
+    const desktop = path.join(dir, "desktop");
+    await mkdir(images);
+    await mkdir(desktop);
+    const project = path.join(images, "fig.mosaic");
+    await saveWith({ open: [images], expanded: [] }, project);
+    await copyFile(project, path.join(desktop, "fig.mosaic"));
+    const movedOut = await open(path.join(desktop, "fig.mosaic"));
+    expect(movedOut.folders.open).toEqual([images]);
+
+    const renamed = path.join(dir, "figure 1");
+    await rename(images, renamed);
+    const withNewName = await open(path.join(renamed, "fig.mosaic"));
+    expect(withNewName.folders.open).toEqual([renamed]);
+  });
+
   it.each([1, 2, 3, 5])(
     "opens a format %i file as the same figure, and ignores an image's hash (B-keep5)",
     async (schemaVersion) => {
@@ -320,7 +399,9 @@ describe("loadProjectFromPath", () => {
         JSON.stringify({ ...file, schemaVersion, state }),
       );
 
-      expect((await open(target)).state).toEqual(saved);
+      const opened = await open(target);
+      expect(opened.state).toEqual(saved);
+      expect(opened.folders).toEqual({ open: [], expanded: [] });
     },
   );
 });
