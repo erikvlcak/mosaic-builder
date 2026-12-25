@@ -164,6 +164,9 @@ export interface DocumentViewProps {
   pushToast: (t: Omit<Toast, "id">) => string;
   /** Shared by all tabs. */
   previews: PreviewStore;
+  /** Of the left panel, also shared. */
+  panelWidth: number;
+  onPanelWidthChange: (width: number) => void;
   /** The shell's top-bar slots the active document portals its controls into. */
   barLeft: HTMLElement | null;
   barRight: HTMLElement | null;
@@ -186,6 +189,8 @@ export const DocumentView = memo(function DocumentView({
   theme: effectiveTheme,
   pushToast,
   previews,
+  panelWidth,
+  onPanelWidthChange,
   barLeft,
   barRight,
   onRegister,
@@ -1471,6 +1476,8 @@ export const DocumentView = memo(function DocumentView({
               currentFile={currentFile ?? null}
               files={placeable}
               previews={previews}
+              width={panelWidth}
+              onWidthChange={onPanelWidthChange}
             >
               <Tray
                 pool={state.pool}

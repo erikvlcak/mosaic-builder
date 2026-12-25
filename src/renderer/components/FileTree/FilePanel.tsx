@@ -1,9 +1,13 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { DocumentFolders } from "../../hooks/useDocumentFolders";
 import type { PlaceableFiles } from "../../hooks/usePlaceableFiles";
 import { InViewContext, createInView } from "../../hooks/useInView";
-import type { PreviewStore } from "../../image/preview-store";
+import type { PreviewSource, PreviewStore } from "../../image/preview-store";
+import { pathKey } from "../../model/paths";
+import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 import { FileTree } from "./FileTree";
+import { HoverPreview } from "./HoverPreview";
+import { PanelEdge } from "./PanelEdge";
 
 export interface FilePanelProps {
   folders: DocumentFolders;
@@ -13,6 +17,8 @@ export interface FilePanelProps {
   currentFile: string | null;
   files: PlaceableFiles;
   previews: PreviewStore;
+  width: number;
+  onWidthChange: (width: number) => void;
   /** Below the tree, with a scrollbar of its own. */
   children: ReactNode;
 }
@@ -24,12 +30,33 @@ export function FilePanel({
   currentFile,
   files,
   previews,
+  width,
+  onWidthChange,
   children,
 }: FilePanelProps): JSX.Element {
   const [inView] = useState(createInView);
+  const panelRef = useRef<HTMLElement>(null);
+  const isActive = useDocumentActive();
+  // Only here until the drag ends: the app would draw every tab with each move.
+  const [draggedWidth, setDraggedWidth] = useState<number | null>(null);
+  const shownWidth = draggedWidth ?? width;
+
+  function sourceOf(path: string): PreviewSource | undefined {
+    const key = pathKey(path);
+    for (const row of folders.rows) {
+      if (row.kind === "file" && pathKey(row.path) === key) return row;
+    }
+    return undefined;
+  }
+
   return (
     <InViewContext.Provider value={inView}>
-      <aside className="surface-sidebar file-panel" aria-label="Images">
+      <aside
+        ref={panelRef}
+        className="surface-sidebar file-panel"
+        aria-label="Images"
+        style={{ width: shownWidth }}
+      >
         <div className="file-panel-header">
           <button
             type="button"
@@ -47,6 +74,21 @@ export function FilePanel({
           previews={previews}
         />
         <div className="file-panel-below">{children}</div>
+        <PanelEdge
+          width={shownWidth}
+          onDrag={setDraggedWidth}
+          onDone={(next) => {
+            setDraggedWidth(null);
+            onWidthChange(next);
+          }}
+        />
+        {isActive && (
+          <HoverPreview
+            panelRef={panelRef}
+            sourceOf={sourceOf}
+            previews={previews}
+          />
+        )}
       </aside>
     </InViewContext.Provider>
   );

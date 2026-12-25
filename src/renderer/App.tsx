@@ -5,6 +5,7 @@ import { TabStrip } from "./components/Tabs/TabStrip";
 import { ThemeToggle } from "./components/Toolbar/ThemeToggle";
 import { ToastTray } from "./components/Toasts/ToastTray";
 import { useMenuEvents } from "./hooks/useMenuEvents";
+import { usePanelWidth } from "./hooks/usePanelWidth";
 import { useToasts } from "./hooks/useToasts";
 import { createPreviewStore } from "./image/preview-store";
 import { GLYPHS, IS_MAC } from "./platform/shortcuts";
@@ -24,6 +25,7 @@ export function App(): JSX.Element {
     setChoice: setThemeChoice,
   } = useTheme();
   const toasts = useToasts(5000);
+  const panel = usePanelWidth();
   const tabs = useTabs({ api: window.api, pushToast: toasts.push });
   // One for the window: the tabs often have the same folders open.
   const [previews] = useState(() =>
@@ -142,6 +144,8 @@ export function App(): JSX.Element {
           theme={effectiveTheme}
           pushToast={toasts.push}
           previews={previews}
+          panelWidth={panel.width}
+          onPanelWidthChange={panel.setWidth}
           barLeft={barLeft}
           barRight={barRight}
           onRegister={tabs.register}
