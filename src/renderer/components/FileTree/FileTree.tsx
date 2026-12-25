@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 import type { DocumentFolders } from "../../hooks/useDocumentFolders";
+import type { PlaceableFiles } from "../../hooks/usePlaceableFiles";
 import type { PreviewStore } from "../../image/preview-store";
 import { isInside, pathKey } from "../../model/paths";
 import { FileRow } from "./FileRow";
@@ -13,6 +14,7 @@ interface Props {
   used: ReadonlyMap<string, number>;
   /** The selected panel's file. */
   currentFile: string | null;
+  files: PlaceableFiles;
   previews: PreviewStore;
 }
 
@@ -30,6 +32,7 @@ export const FileTree = memo(function FileTree({
   folders: { rows, shown, toggle, pickAndOpen },
   used,
   currentFile,
+  files: { selected, actions },
   previews,
 }: Props): JSX.Element | null {
   const listRef = useRef<HTMLUListElement>(null);
@@ -106,6 +109,8 @@ export const FileTree = memo(function FileTree({
         depth={depth}
         used={used.get(key) ?? 0}
         isHighlighted={key === shownKey || key === currentKey}
+        isSelected={selected.has(key)}
+        actions={actions}
         previews={previews}
       />
     );

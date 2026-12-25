@@ -19,6 +19,7 @@ import {
   serializeDrag,
   type DragPayload,
 } from "../../dnd/drag-payload";
+import { sourcePanelOf } from "../../dnd/dispatch-drop";
 import { previewForDrop } from "../../dnd/preview-for-drop";
 import { gutterStrips, type GutterStrip } from "../../interaction/figure-hit";
 import { useSpaceHeld } from "../../interaction/InteractionContext";
@@ -98,11 +99,9 @@ function GridCellsImpl({
   // live inside the state.panels.map callback.
   const spaceHeld = useSpaceHeld();
 
-  // Image currently being dragged (visual dim on its source panel only).
-  const draggingImageId =
-    dragSource !== null && dragSource.kind === "tray"
-      ? dragSource.imageId
-      : null;
+  // Its image is being dragged; the panel is dimmed.
+  const sourcePanelId =
+    dragSource === null ? undefined : sourcePanelOf(state, dragSource)?.id;
 
   const selectedId = selectedIdOf(panelInteraction);
   const editingId = editingIdOf(panelInteraction);
@@ -255,19 +254,14 @@ function GridCellsImpl({
           onDrop({ from, targetPanelId: panel.id });
         }
         // Direct image moving: dragging a placed panel picks up its IMAGE.
-        // The payload is the same tray payload thumbnails use, so
         // dispatchDrop/previewForDrop resolve it to SWAP_PANELS (move when
-        // the target is empty, swap when occupied) with zero dnd-pipeline
-        // changes.
+        // the target is empty, swap when occupied).
         function onDragStart(e: React.DragEvent<HTMLDivElement>): void {
           if (panel.imageId === undefined) {
             e.preventDefault();
             return;
           }
-          const payload: DragPayload = {
-            kind: "tray",
-            imageId: panel.imageId,
-          };
+          const payload: DragPayload = { kind: "panel", panelId: panel.id };
           e.dataTransfer.setData(DRAG_MIME, serializeDrag(payload));
           e.dataTransfer.effectAllowed = "move";
           onDragSourceChange(payload);
@@ -365,10 +359,7 @@ function GridCellsImpl({
               cursor,
               outline,
               outlineOffset: -2,
-              opacity:
-                draggingImageId !== null && panel.imageId === draggingImageId
-                  ? 0.5
-                  : 1,
+              opacity: panel.id === sourcePanelId ? 0.5 : 1,
               transition: "outline-color 80ms ease, opacity 80ms ease",
               boxSizing: "border-box",
             }}

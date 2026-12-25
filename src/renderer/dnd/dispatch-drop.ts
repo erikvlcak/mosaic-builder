@@ -5,6 +5,7 @@ import {
   swapPanels,
   type FigureAction,
 } from "../model/figure-actions";
+import type { Panel } from "../model/panels";
 import type { DragPayload } from "./drag-payload";
 
 export interface DropEvent {
@@ -19,24 +20,34 @@ export function dispatchDrop(
   const target = state.panels.find((p) => p.id === ev.targetPanelId);
   if (target === undefined) return null;
 
-  // Only tray drags exist now — panels are no longer draggable. (The
-  // DragPayload "panel" variant is retained for wire-format stability but
-  // is never produced by the UI.)
-  if (ev.from.kind !== "tray") return null;
+  const { from } = ev;
+  const sourcePanel = sourcePanelOf(state, from);
 
-  const imageId = ev.from.imageId;
-  const sourcePanel = state.panels.find((p) => p.imageId === imageId);
-
-  // Already placed → this is a rearrange from the tray.
+  // Already placed → this is a rearrange.
   if (sourcePanel !== undefined) {
     if (sourcePanel.id === ev.targetPanelId) return null; // dropped on itself
     // SWAP_PANELS covers both cases: target empty → move; occupied → swap.
     return swapPanels(sourcePanel.id, ev.targetPanelId);
   }
 
+  // The panel has lost its image since the drag began.
+  if (from.kind === "panel") return null;
+
   // Not placed yet → place (empty target) or replace (occupied target).
   if (target.imageId !== undefined) {
-    return replaceIntoPanel(imageId, ev.targetPanelId);
+    return replaceIntoPanel(from.imageId, ev.targetPanelId);
   }
-  return placeIntoPanel(imageId, ev.targetPanelId);
+  return placeIntoPanel(from.imageId, ev.targetPanelId);
+}
+
+/** The panel whose image is dragged; none for an unplaced image. */
+export function sourcePanelOf(
+  state: FigureState,
+  from: DragPayload,
+): Panel | undefined {
+  return state.panels.find((p) =>
+    from.kind === "panel"
+      ? p.id === from.panelId && p.imageId !== undefined
+      : p.imageId === from.imageId,
+  );
 }

@@ -127,7 +127,7 @@ describe("Tray click-to-place wiring", () => {
       dataTransfer: { setData: vi.fn(), effectAllowed: "" },
     });
     expect(onDragSourceChange).toHaveBeenCalledWith({
-      kind: "tray",
+      kind: "image",
       imageId: "a",
     });
   });

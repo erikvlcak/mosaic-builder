@@ -1,4 +1,5 @@
 import type { FigureState } from "../model/figure-state";
+import { sourcePanelOf } from "./dispatch-drop";
 import type { DragPayload } from "./drag-payload";
 
 export type DropPreview =
@@ -24,12 +25,10 @@ export function previewForDrop(
   const target = state.panels.find((p) => p.id === hoverPanelId);
   if (target === undefined) return { valid: false };
 
-  // Panels are no longer draggable; only tray payloads reach here. (The
-  // "panel" variant is retained for wire-format stability but never produced.)
-  if (source.kind !== "tray") return { valid: false };
-
-  const imageId = source.imageId;
-  const sourcePanel = state.panels.find((p) => p.imageId === imageId);
+  const sourcePanel = sourcePanelOf(state, source);
+  const imageId =
+    source.kind === "panel" ? sourcePanel?.imageId : source.imageId;
+  if (imageId === undefined) return { valid: false };
 
   // Already placed → rearrange (move onto empty / swap onto occupied).
   if (sourcePanel !== undefined) {

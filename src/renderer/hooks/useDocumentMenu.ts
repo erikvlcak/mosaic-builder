@@ -181,8 +181,12 @@ function handleHit(
   return annotation === null ? null : { annotation };
 }
 
-function figurePoint(
-  { wrapperRef, figurePxPerCssPx }: Args,
+/** The figure's px at a point of the window. */
+export function figurePoint(
+  {
+    wrapperRef,
+    figurePxPerCssPx,
+  }: Pick<Args, "wrapperRef" | "figurePxPerCssPx">,
   x: number,
   y: number,
 ): { fx: number; fy: number } {

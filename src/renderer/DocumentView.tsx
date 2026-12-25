@@ -113,10 +113,14 @@ import { canMergeSelection } from "./model/merge";
 import { useDocumentFolders } from "./hooks/useDocumentFolders";
 import { stopMenuPress, useDocumentMenu } from "./hooks/useDocumentMenu";
 import { useMergeSelection } from "./hooks/useMergeSelection";
+import { useDropPreview } from "./hooks/useDropPreview";
 import { useFieldCommit } from "./hooks/useFieldCommit";
+import { useFileDrops } from "./hooks/useFileDrops";
+import { useFilePlacement } from "./hooks/useFilePlacement";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { routeDocumentMenuEvent } from "./hooks/useMenuEvents";
 import { useFigureExport } from "./hooks/useFigureExport";
+import { usePlaceableFiles } from "./hooks/usePlaceableFiles";
 import { useWorkingCopies } from "./hooks/useWorkingCopies";
 import { toMosaicFile } from "./model/serialize";
 import { APP_VERSION } from "./app-version";
@@ -274,6 +278,30 @@ export const DocumentView = memo(function DocumentView({
   ) {
     setSelectedThumbId(null);
   }
+  const { place } = useFilePlacement({
+    api: window.api,
+    commit: history.commit,
+    dispatch,
+    pushToast,
+  });
+  const treeRows = folders.rows;
+  const {
+    placeable,
+    dragged: draggedFile,
+    hasSelection: hasSelectedFiles,
+    clearSelection: clearSelectedFiles,
+    placeSelected: placeSelectedFiles,
+  } = usePlaceableFiles({
+    files: useMemo(
+      () => treeRows.filter((row) => row.kind === "file"),
+      [treeRows],
+    ),
+    previews,
+    place,
+    onSelect: () => setSelectedThumbId(null),
+    onDragEnd: () => setHoverPanelRaf(null),
+    isActive,
+  });
   // Session-only; shared by the toolbar menu and the native menu's exports,
   // which use the current stored values.
   const [exportSettings, setExportSettings] = useState<ExportSettings>(
@@ -377,16 +405,25 @@ export const DocumentView = memo(function DocumentView({
     return figureReducer(state, action);
   }, [state, dragSource, hoverPanelId]);
 
+  const dropPreview = useDropPreview({
+    previews,
+    file: draggedFile,
+    panelId: hoverPanelId,
+    state,
+    pictures: bitmaps,
+  });
+  const shownState = dropPreview?.state ?? previewState ?? state;
+
   const figure = useMemo(
     () =>
-      deriveFigure(previewState ?? state, {
+      deriveFigure(shownState, {
         canvas: {
           widthPx: FIGURE_PX_W,
           heightPx: FIGURE_PX_H,
           background: CANVAS_BG,
         },
       }),
-    [state, previewState],
+    [shownState],
   );
 
   const placedIds = useMemo(
@@ -565,9 +602,13 @@ export const DocumentView = memo(function DocumentView({
 
   // Click-to-place: arm/toggle an unplaced tray image. Clicking the armed
   // image again disarms it.
-  const onSelectThumb = useCallback((imageId: string) => {
-    setSelectedThumbId((prev) => (prev === imageId ? null : imageId));
-  }, []);
+  const onSelectThumb = useCallback(
+    (imageId: string) => {
+      setSelectedThumbId((prev) => (prev === imageId ? null : imageId));
+      clearSelectedFiles();
+    },
+    [clearSelectedFiles],
+  );
 
   // Place `imageId` into the first empty (image-less, visible) panel. Used by
   // Enter-on-thumbnail; no-op when the figure is full.
@@ -584,14 +625,17 @@ export const DocumentView = memo(function DocumentView({
   const onPanelSingleClick = useCallback(
     (panelId: string) => {
       const panel = stateRef.current.panels.find((p) => p.id === panelId);
-      // Click-to-place: if an unplaced image is armed and this panel is empty,
-      // place it here (same action as a drop).
-      if (
-        selectedThumbId !== null &&
+      const isEmpty =
         panel !== undefined &&
         panel.imageId === undefined &&
-        panel.hidden !== true
-      ) {
+        panel.hidden !== true;
+      // Click-to-place: if files are selected or an unplaced image is armed and
+      // this panel is empty, place them here (same action as a drop).
+      if (isEmpty && placeSelectedFiles(panelId)) {
+        setPanelInteraction({ mode: "selected", panelId });
+        return;
+      }
+      if (isEmpty && selectedThumbId !== null) {
         dispatch(placeIntoPanel(selectedThumbId, panelId));
         setPanelInteraction({ mode: "selected", panelId });
         return;
@@ -610,18 +654,22 @@ export const DocumentView = memo(function DocumentView({
       // "selected" focus for the Unmerge action and properties panel.
       setPanelInteraction({ mode: "selected", panelId });
     },
-    [panelInteraction, selectedThumbId, dispatch],
+    [panelInteraction, selectedThumbId, placeSelectedFiles, dispatch],
   );
 
-  // Click on an empty panel's browse zone. An armed tray thumbnail wins:
-  // the user has already said "place THIS", so popping an OS dialog would
-  // contradict them.
+  // Click on an empty panel's browse zone. Selected files and an armed tray
+  // thumbnail win: the user has already said "place THIS", so popping an OS
+  // dialog would contradict them.
   const onPanelBrowseClick = useCallback(
     (panelId: string): void => {
       const panel = stateRef.current.panels.find((p) => p.id === panelId);
       if (panel === undefined || panel.imageId !== undefined) return;
       if (panel.hidden === true) return;
 
+      if (placeSelectedFiles(panelId)) {
+        setPanelInteraction({ mode: "selected", panelId });
+        return;
+      }
       if (selectedThumbId !== null) {
         dispatch(placeIntoPanel(selectedThumbId, panelId));
         setPanelInteraction({ mode: "selected", panelId });
@@ -632,7 +680,7 @@ export const DocumentView = memo(function DocumentView({
         if (placed) setPanelInteraction({ mode: "selected", panelId });
       });
     },
-    [dispatch, importFromPicker, selectedThumbId],
+    [dispatch, importFromPicker, placeSelectedFiles, selectedThumbId],
   );
 
   // Stretch fit has no framing degrees of freedom (the image always fills the
@@ -733,7 +781,8 @@ export const DocumentView = memo(function DocumentView({
         panelInteraction !== null ||
         selectedAnnotationIds.size > 0 ||
         selection.selected.size > 0 ||
-        selectedThumbId !== null,
+        selectedThumbId !== null ||
+        hasSelectedFiles(),
     });
     if (intent === "disarm-tool") {
       setActiveTool("select");
@@ -744,6 +793,7 @@ export const DocumentView = memo(function DocumentView({
       setPanelInteraction(null);
       setSelectedAnnotationIds(emptySelection());
       setSelectedThumbId(null);
+      clearSelectedFiles();
     }
   }, [
     activeTool,
@@ -751,6 +801,8 @@ export const DocumentView = memo(function DocumentView({
     selectedAnnotationIds,
     selection,
     selectedThumbId,
+    hasSelectedFiles,
+    clearSelectedFiles,
   ]);
 
   const removeAnnotations = useCallback(
@@ -966,6 +1018,17 @@ export const DocumentView = memo(function DocumentView({
     panelRectsById: panelRectsByIdMemo,
     imagesById: imagesByIdMemo,
   };
+  const fileDrops = useFileDrops({
+    scrollRef: scrollRef as React.RefObject<HTMLElement>,
+    wrapperRef: wrapperRef as React.RefObject<HTMLElement>,
+    figurePxPerCssPx: FIGURE_PX_W / zoom.cssW,
+    hit,
+    setHoverPanel: setHoverPanelRaf,
+    onDropFiles: (paths, panelId) => {
+      clearSelectedFiles();
+      void place(paths, panelId);
+    },
+  });
   const documentMenu = useDocumentMenu({
     scrollRef: scrollRef as React.RefObject<HTMLElement>,
     wrapperRef: wrapperRef as React.RefObject<HTMLElement>,
@@ -985,6 +1048,7 @@ export const DocumentView = memo(function DocumentView({
       setSelectedAnnotationIds(annotationIds);
       if (cells.size === 0) selection.clear();
       setSelectedThumbId(null);
+      clearSelectedFiles();
     },
     onBeforeOpen: () => {
       settleEdits();
@@ -1328,6 +1392,7 @@ export const DocumentView = memo(function DocumentView({
           )}
         <div
           className="document-view"
+          {...fileDrops}
           style={{
             display: isActive ? "flex" : "none",
             flexDirection: "column",
@@ -1404,6 +1469,7 @@ export const DocumentView = memo(function DocumentView({
               folders={folders}
               used={used}
               currentFile={currentFile ?? null}
+              files={placeable}
               previews={previews}
             >
               <Tray
@@ -1458,6 +1524,7 @@ export const DocumentView = memo(function DocumentView({
                   if (e.target === e.currentTarget) {
                     setPanelInteraction(null);
                     setSelectedThumbId(null);
+                    clearSelectedFiles();
                   }
                 }}
                 style={{
@@ -1496,7 +1563,7 @@ export const DocumentView = memo(function DocumentView({
                 >
                   <EditorCanvas
                     figure={figure}
-                    images={bitmaps}
+                    images={dropPreview?.pictures ?? bitmaps}
                     imageStatus={imageStatus}
                     pool={imagesByIdMemo}
                     editorScale={sourceScale}

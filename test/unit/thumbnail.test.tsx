@@ -97,7 +97,7 @@ describe("Thumbnail placed-image dragging", () => {
     expect(el.getAttribute("draggable")).toBe("true");
   });
 
-  it("dragging a placed thumbnail emits a tray payload and reports the source", () => {
+  it("dragging a placed thumbnail emits its image and reports the source", () => {
     const onDragSourceChange = vi.fn();
     render(
       <Thumbnail
@@ -114,10 +114,10 @@ describe("Thumbnail placed-image dragging", () => {
     });
     expect(setData).toHaveBeenCalledWith(
       "application/x-mosaic-drag",
-      JSON.stringify({ kind: "tray", imageId: "a" }),
+      JSON.stringify({ kind: "image", imageId: "a" }),
     );
     expect(onDragSourceChange).toHaveBeenCalledWith({
-      kind: "tray",
+      kind: "image",
       imageId: "a",
     });
   });

@@ -45,7 +45,7 @@ describe("previewForDrop", () => {
 
   it("null hover → invalid", () => {
     const s = initialFigureState();
-    const r = previewForDrop(s, { kind: "tray", imageId: "a" }, null);
+    const r = previewForDrop(s, { kind: "image", imageId: "a" }, null);
     expect(r).toEqual({ valid: false });
   });
 
@@ -53,7 +53,7 @@ describe("previewForDrop", () => {
     let s = initialFigureState();
     s = figureReducer(s, addToPool(IMG_A));
     const pid = panelIdAt(s, 0, 0);
-    const r = previewForDrop(s, { kind: "tray", imageId: "a" }, pid);
+    const r = previewForDrop(s, { kind: "image", imageId: "a" }, pid);
     expect(r).toEqual({ valid: true, targetImageId: "a" });
   });
 
@@ -63,8 +63,29 @@ describe("previewForDrop", () => {
     s = figureReducer(s, addToPool(IMG_B));
     const pid = panelIdAt(s, 0, 0);
     s = figureReducer(s, placeIntoPanel("a", pid));
-    const r = previewForDrop(s, { kind: "tray", imageId: "b" }, pid);
+    const r = previewForDrop(s, { kind: "image", imageId: "b" }, pid);
     expect(r).toEqual({ valid: true, targetImageId: "b" });
+  });
+
+  it("canvas drag of a panel's image → its image lands, the other one goes back", () => {
+    let s = initialFigureState();
+    s = figureReducer(s, addToPool(IMG_A));
+    s = figureReducer(s, addToPool(IMG_B));
+    const p1 = panelIdAt(s, 0, 0);
+    const p2 = panelIdAt(s, 0, 1);
+    const empty = panelIdAt(s, 1, 0);
+    s = figureReducer(s, placeIntoPanel("a", p1));
+    s = figureReducer(s, placeIntoPanel("b", p2));
+    const over = (panelId: string, hovered: string) =>
+      previewForDrop(s, { kind: "panel", panelId }, hovered);
+    expect(over(p1, p2)).toEqual({
+      valid: true,
+      targetImageId: "a",
+      sourceGhost: { panelId: p1, imageId: "b" },
+    });
+    expect(over(p1, empty)).toEqual({ valid: true, targetImageId: "a" });
+    expect(over(p1, p1)).toEqual({ valid: false });
+    expect(over(empty, p2)).toEqual({ valid: false });
   });
 
   it("tray drag of a placed image onto its OWN panel → invalid", () => {
@@ -72,7 +93,7 @@ describe("previewForDrop", () => {
     s = figureReducer(s, addToPool(IMG_A));
     const p1 = panelIdAt(s, 0, 0);
     s = figureReducer(s, placeIntoPanel("a", p1));
-    const r = previewForDrop(s, { kind: "tray", imageId: "a" }, p1);
+    const r = previewForDrop(s, { kind: "image", imageId: "a" }, p1);
     expect(r).toEqual({ valid: false });
   });
 
@@ -82,7 +103,7 @@ describe("previewForDrop", () => {
     const p1 = panelIdAt(s, 0, 0);
     const p2 = panelIdAt(s, 0, 1);
     s = figureReducer(s, placeIntoPanel("a", p1));
-    const r = previewForDrop(s, { kind: "tray", imageId: "a" }, p2);
+    const r = previewForDrop(s, { kind: "image", imageId: "a" }, p2);
     expect(r).toEqual({ valid: true, targetImageId: "a" });
   });
 
@@ -94,7 +115,7 @@ describe("previewForDrop", () => {
     const p2 = panelIdAt(s, 0, 1);
     s = figureReducer(s, placeIntoPanel("a", p1));
     s = figureReducer(s, placeIntoPanel("b", p2));
-    const r = previewForDrop(s, { kind: "tray", imageId: "a" }, p2);
+    const r = previewForDrop(s, { kind: "image", imageId: "a" }, p2);
     expect(r).toEqual({
       valid: true,
       targetImageId: "a",

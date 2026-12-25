@@ -160,7 +160,10 @@ export const treeLines = (): (string | null)[] =>
 
 /** The row of a file in the left panel, which has its path as `data-file`. */
 export const fileRow = (name: string): HTMLElement =>
-  filePanel().getByText(name).closest<HTMLElement>("[data-file]")!;
+  filePanel()
+    .getAllByText(name)
+    .map((text) => text.closest<HTMLElement>("[data-file]"))
+    .find((row) => row !== null)!;
 
 /**
  * Puts a `window.api` in place that can show images; `more` is what else the

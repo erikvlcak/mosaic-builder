@@ -48,7 +48,7 @@ describe("dispatchDrop", () => {
     s = figureReducer(s, addToPool(IMG_A));
     const pid = panelIdAt(s, 0, 0);
     const action = dispatchDrop(s, {
-      from: { kind: "tray", imageId: "a" },
+      from: { kind: "image", imageId: "a" },
       targetPanelId: pid,
     });
     expect(action).toEqual({
@@ -65,7 +65,7 @@ describe("dispatchDrop", () => {
     const pid = panelIdAt(s, 0, 0);
     s = figureReducer(s, placeIntoPanel("a", pid));
     const action = dispatchDrop(s, {
-      from: { kind: "tray", imageId: "b" },
+      from: { kind: "image", imageId: "b" },
       targetPanelId: pid,
     });
     expect(action).toEqual({
@@ -82,7 +82,7 @@ describe("dispatchDrop", () => {
     const p2 = panelIdAt(s, 0, 1);
     s = figureReducer(s, placeIntoPanel("a", p1));
     const action = dispatchDrop(s, {
-      from: { kind: "tray", imageId: "a" },
+      from: { kind: "image", imageId: "a" },
       targetPanelId: p2,
     });
     expect(action).toEqual({ type: "SWAP_PANELS", aPanelId: p1, bPanelId: p2 });
@@ -97,10 +97,29 @@ describe("dispatchDrop", () => {
     s = figureReducer(s, placeIntoPanel("a", p1));
     s = figureReducer(s, placeIntoPanel("b", p2));
     const action = dispatchDrop(s, {
-      from: { kind: "tray", imageId: "a" },
+      from: { kind: "image", imageId: "a" },
       targetPanelId: p2,
     });
     expect(action).toEqual({ type: "SWAP_PANELS", aPanelId: p1, bPanelId: p2 });
+  });
+
+  it("canvas drag of a panel's image swaps the two panels, or moves it", () => {
+    let s = initialFigureState();
+    s = figureReducer(s, addToPool(IMG_A));
+    s = figureReducer(s, addToPool(IMG_B));
+    const p1 = panelIdAt(s, 0, 0);
+    const p2 = panelIdAt(s, 0, 1);
+    const empty = panelIdAt(s, 1, 0);
+    s = figureReducer(s, placeIntoPanel("a", p1));
+    s = figureReducer(s, placeIntoPanel("b", p2));
+    const drop = (panelId: string, targetPanelId: string) =>
+      dispatchDrop(s, { from: { kind: "panel", panelId }, targetPanelId });
+    const swap = { type: "SWAP_PANELS", aPanelId: p1 };
+    expect(drop(p1, p2)).toEqual({ ...swap, bPanelId: p2 });
+    expect(drop(p1, empty)).toEqual({ ...swap, bPanelId: empty });
+    expect(drop(p1, p1)).toBe(null);
+    // It lost its image during the drag.
+    expect(drop(empty, p2)).toBe(null);
   });
 
   it("tray drop of a placed image onto its OWN panel is a no-op", () => {
@@ -109,7 +128,7 @@ describe("dispatchDrop", () => {
     const p1 = panelIdAt(s, 0, 0);
     s = figureReducer(s, placeIntoPanel("a", p1));
     const action = dispatchDrop(s, {
-      from: { kind: "tray", imageId: "a" },
+      from: { kind: "image", imageId: "a" },
       targetPanelId: p1,
     });
     expect(action).toBe(null);

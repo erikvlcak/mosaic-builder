@@ -42,7 +42,7 @@ import {
 } from "../../model/figure-actions";
 import { browseZoneRect, type PanelRect } from "../../render/coords";
 import { snapDelta, type Guideline, type SnapRect } from "../../render/snap";
-import { DRAG_MIME, parseDrag } from "../../dnd/drag-payload";
+import { DRAG_MIME, parseDrag, type DragPayload } from "../../dnd/drag-payload";
 import type { ImagePoolItem } from "../../model/pool";
 import type { Tool } from "../Toolbar/AnnotationToolbar";
 import type { DefaultSymbolStyle } from "../../model/default-symbol-style";
@@ -136,12 +136,7 @@ interface Props {
    * onto the canvas is silently ignored. Hit-testing uses `panelRectsById`.
    * Same payload shape as GridCells's `DropEvent`.
    */
-  onTrayDrop?: (e: {
-    from:
-      | { kind: "tray"; imageId: string }
-      | { kind: "panel"; panelId: string };
-    targetPanelId: string;
-  }) => void;
+  onTrayDrop?: (e: { from: DragPayload; targetPanelId: string }) => void;
   /**
    * Forward dragover hover changes to the parent so the drop-ghost layer can
    * preview the would-be placement. The annotation layer is the topmost

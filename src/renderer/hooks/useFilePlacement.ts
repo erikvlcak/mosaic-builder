@@ -1,0 +1,89 @@
+import { useCallback, useMemo, useRef } from "react";
+import type { MosaicApi, OpenedImageDto } from "../../preload/api";
+import { importNotices, itemsToPlace } from "../image/picked-files";
+import { placeImages, type FigureAction } from "../model/figure-actions";
+import type { FigureState } from "../model/figure-state";
+import { firstEmptyPanel, panelsToFill } from "../model/panels";
+import type { Toast } from "./useToasts";
+
+export interface FilePlacementDeps {
+  api: Pick<MosaicApi, "readPaths">;
+  /** Ends what is being edited, and gives the state of that very moment. */
+  commit: () => FigureState;
+  dispatch: (action: FigureAction) => void;
+  pushToast: (t: Omit<Toast, "id">) => void;
+}
+
+/**
+ * Puts files into panels: the first replaces what the panel shows, the others
+ * fill the empty ones after it (file tree, design D15). Without a panel they
+ * start at the first empty one.
+ */
+export interface FilePlacement {
+  place: (
+    this: void,
+    paths: readonly string[],
+    panelId: string | null,
+  ) => Promise<void>;
+  /** The same for files whose header was read already. */
+  placeOpened: (
+    this: void,
+    files: readonly OpenedImageDto[],
+    panelId: string | null,
+  ) => void;
+}
+
+export function useFilePlacement({
+  api,
+  commit,
+  dispatch,
+  pushToast,
+}: FilePlacementDeps): FilePlacement {
+  const placeOpened = useCallback(
+    (files: readonly OpenedImageDto[], panelId: string | null): void => {
+      // Not the state last drawn: two placements can come between two renders.
+      const state = commit();
+      // The panel can go away while the files are read.
+      const target = state.panels.find((p) => p.id === panelId);
+      const start = (target ?? firstEmptyPanel(state.panels))?.id;
+      const room =
+        start === undefined ? 0 : panelsToFill(state.panels, start).length;
+      if (start !== undefined) {
+        dispatch(placeImages(itemsToPlace(files, state), start));
+      }
+      const left = files.length - room;
+      if (left > 0) pushToast({ kind: "info", message: notPlaced(left) });
+    },
+    [commit, dispatch, pushToast],
+  );
+
+  const lastPlaced = useRef<Promise<void>>(Promise.resolve());
+  const place = useCallback(
+    (paths: readonly string[], panelId: string | null): Promise<void> => {
+      const reading = api.readPaths([...paths]).catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err);
+        pushToast({ kind: "error", message });
+        return null;
+      });
+      const before = lastPlaced.current;
+      async function placeInTurn(): Promise<void> {
+        // A file that is quicker to read must not overtake an earlier one.
+        await before;
+        const read = await reading;
+        if (read === null) return;
+        placeOpened(read.files, panelId);
+        for (const notice of importNotices(read)) pushToast(notice);
+      }
+      lastPlaced.current = placeInTurn();
+      return lastPlaced.current;
+    },
+    [api, placeOpened, pushToast],
+  );
+
+  return useMemo(() => ({ place, placeOpened }), [place, placeOpened]);
+}
+
+function notPlaced(count: number): string {
+  const images = count === 1 ? "1 image was" : `${count} images were`;
+  return `Not enough empty panels: ${images} not placed.`;
+}

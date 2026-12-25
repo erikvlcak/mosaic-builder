@@ -81,10 +81,10 @@ export function Thumbnail({
   function onDragStart(e: React.DragEvent<HTMLDivElement>): void {
     e.dataTransfer.setData(
       DRAG_MIME,
-      serializeDrag({ kind: "tray", imageId: item.id }),
+      serializeDrag({ kind: "image", imageId: item.id }),
     );
     e.dataTransfer.effectAllowed = "move";
-    onDragSourceChange?.({ kind: "tray", imageId: item.id });
+    onDragSourceChange?.({ kind: "image", imageId: item.id });
   }
   function onDragEnd(): void {
     onDragSourceChange?.(null);

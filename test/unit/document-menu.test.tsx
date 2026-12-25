@@ -12,7 +12,7 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 import { App } from "../../src/renderer/App";
 import { useDocumentMenu } from "../../src/renderer/hooks/useDocumentMenu";
 import type { MenuTarget } from "../../src/renderer/interaction/intents";
-import { serializeDrag } from "../../src/renderer/dnd/drag-payload";
+import { DRAG_MIME, serializeDrag } from "../../src/renderer/dnd/drag-payload";
 import {
   initialFigureState,
   type FigureState,
@@ -157,8 +157,10 @@ describe("a right-click on the canvas", () => {
 
   it("browses on the next click after an armed tray image is dropped", () => {
     fireEvent.click(thumb());
-    const from = serializeDrag({ kind: "tray", imageId: "img2" });
-    fireEvent.drop(panel("1-0"), { dataTransfer: { getData: () => from } });
+    const from = serializeDrag({ kind: "image", imageId: "img2" });
+    fireEvent.drop(panel("1-0"), {
+      dataTransfer: { types: [DRAG_MIME], getData: () => from },
+    });
     expect(screen.queryByTestId("browse-zone-1-0")).toBeNull();
     fireEvent.click(screen.getByTestId("browse-zone-0-1"));
     expect(openImages).toHaveBeenCalledTimes(1);

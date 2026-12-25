@@ -108,7 +108,7 @@ function trayDataTransfer(imageId: string): {
   dropEffect: string;
   effectAllowed: string;
 } {
-  const payload = serializeDrag({ kind: "tray", imageId });
+  const payload = serializeDrag({ kind: "image", imageId });
   return {
     types: [DRAG_MIME],
     getData: (mime: string) => (mime === DRAG_MIME ? payload : ""),
@@ -153,7 +153,7 @@ describe("AnnotationInteractionLayer: tray drag passthrough", () => {
 
     expect(onTrayDrop).toHaveBeenCalledTimes(1);
     expect(onTrayDrop).toHaveBeenCalledWith({
-      from: { kind: "tray", imageId: "img-1" },
+      from: { kind: "image", imageId: "img-1" },
       targetPanelId: PANEL_ID,
     });
   });
@@ -168,7 +168,7 @@ describe("AnnotationInteractionLayer: tray drag passthrough", () => {
 
     expect(onTrayDrop).toHaveBeenCalledTimes(1);
     expect(onTrayDrop).toHaveBeenCalledWith({
-      from: { kind: "tray", imageId: "img-2" },
+      from: { kind: "image", imageId: "img-2" },
       targetPanelId: PANEL_ID,
     });
   });
