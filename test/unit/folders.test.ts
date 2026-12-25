@@ -4,6 +4,7 @@ import {
   closeFolder,
   expandTo,
   openFolder,
+  replaceFolder,
   toggleFolder,
   type FolderSet,
 } from "../../src/renderer/model/folders";
@@ -55,6 +56,26 @@ describe("closeFolder", () => {
     const set = openFolder(opened("/figs", "/figs 2"), "/figs/a/b");
     expect(closeFolder(set, "/figs")).toEqual(opened("/figs 2"));
     expect(closeFolder(set, "/figs/a")).toBe(set);
+  });
+});
+
+describe("replaceFolder", () => {
+  it("puts the folder where the other one was", () => {
+    const set = opened("/a", "/gone/", "/c");
+    expect(replaceFolder(set, "/gone", "/found").open).toEqual([
+      "/a",
+      "/found",
+      "/c",
+    ]);
+  });
+
+  it("lists no folder twice when the new one lies in an open one or holds it", () => {
+    const set = opened("/a", "/gone", "/c/d");
+    expect(replaceFolder(set, "/gone", "/a/b")).toEqual({
+      open: ["/a", "/c/d"],
+      expanded: ["/a", "/c/d", "/a/b"],
+    });
+    expect(replaceFolder(set, "/gone", "/c").open).toEqual(["/a", "/c"]);
   });
 });
 

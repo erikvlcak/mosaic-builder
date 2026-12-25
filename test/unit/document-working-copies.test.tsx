@@ -79,6 +79,8 @@ beforeEach(() => {
     },
     onAppEvent: () => () => {},
     onSelectTab: () => () => {},
+    watchFolders: () => {},
+    onFolderChanged: () => () => {},
     syncTabs: vi.fn(),
     confirmDiscard: () => Promise.resolve("discard"),
     openImages: () => openImages(),

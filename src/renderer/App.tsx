@@ -6,6 +6,7 @@ import { ThemeToggle } from "./components/Toolbar/ThemeToggle";
 import { ToastTray } from "./components/Toasts/ToastTray";
 import { useMenuEvents } from "./hooks/useMenuEvents";
 import { useToasts } from "./hooks/useToasts";
+import { createPreviewStore } from "./image/preview-store";
 import { GLYPHS, IS_MAC } from "./platform/shortcuts";
 import { resolveTabShortcut, tabTitle } from "./tabs/tab-model";
 import { useTabs } from "./tabs/useTabs";
@@ -24,6 +25,10 @@ export function App(): JSX.Element {
   } = useTheme();
   const toasts = useToasts(5000);
   const tabs = useTabs({ api: window.api, pushToast: toasts.push });
+  // One for the window: the tabs often have the same folders open.
+  const [previews] = useState(() =>
+    createPreviewStore((...request) => window.api.loadPreview(...request)),
+  );
   // The active document portals its Save/Undo/name and Export into these.
   const [barLeft, setBarLeft] = useState<HTMLElement | null>(null);
   const [barRight, setBarRight] = useState<HTMLElement | null>(null);
@@ -136,6 +141,7 @@ export function App(): JSX.Element {
           initialLoad={entry.initialLoad}
           theme={effectiveTheme}
           pushToast={toasts.push}
+          previews={previews}
           barLeft={barLeft}
           barRight={barRight}
           onRegister={tabs.register}

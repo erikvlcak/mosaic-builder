@@ -87,7 +87,8 @@ describe("PropertiesPanel routes by selection", () => {
     expect(screen.queryByTestId("style-pointer")).toBeNull();
   });
 
-  it("the getting-started 'Add images…' button calls onAddImages", () => {
+  it("the getting-started card starts with a folder and offers to add images (B20)", () => {
+    const onOpenFolder = vi.fn();
     const onAddImages = vi.fn();
     render(
       <PropertiesPanel
@@ -98,11 +99,18 @@ describe("PropertiesPanel routes by selection", () => {
         commit={{ markDirty: vi.fn(), flush: vi.fn() }}
         onCalibrate={() => {}}
         onCrop={() => {}}
+        onOpenFolder={onOpenFolder}
         onAddImages={onAddImages}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /add images/i }));
-    expect(onAddImages).toHaveBeenCalled();
+    expect(screen.getAllByRole("listitem")[0]!.textContent).toBe(
+      "Open the folder with your images.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open folder…" }));
+    expect(onOpenFolder).toHaveBeenCalledTimes(1);
+    expect(onAddImages).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Add images…" }));
+    expect(onAddImages).toHaveBeenCalledTimes(1);
   });
 
   it("titles the no-selection state 'Overview', not 'Figure defaults' (B8)", () => {

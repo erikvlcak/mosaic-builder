@@ -30,6 +30,8 @@ beforeEach(() => {
     },
     onAppEvent: () => () => {},
     onSelectTab: () => () => {},
+    watchFolders: () => {},
+    onFolderChanged: () => () => {},
     syncTabs: vi.fn(),
     confirmDiscard: vi.fn(() => Promise.resolve("cancel" as const)),
     loadProject: vi.fn(() =>

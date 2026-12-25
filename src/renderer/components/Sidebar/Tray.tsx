@@ -47,21 +47,18 @@ export function Tray({
   const placed = pool.filter((p) => placedIds.has(p.id));
 
   return (
-    <aside
-      className="surface-sidebar"
+    <div
       data-testid="tray"
       style={{
-        width: 232,
         padding: 12,
         display: "flex",
         flexDirection: "column",
         gap: 10,
-        overflowY: "auto",
       }}
     >
       <button
         type="button"
-        className="btn btn-primary"
+        className="btn"
         onClick={onAddImagesClick}
         data-testid="add-images"
         style={{
@@ -151,7 +148,7 @@ export function Tray({
           />
         ))
       )}
-    </aside>
+    </div>
   );
 }
 

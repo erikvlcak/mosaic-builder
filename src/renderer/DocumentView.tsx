@@ -31,6 +31,7 @@ import { newScaleBar } from "./components/Annotations/new-annotation";
 import { CalibrationModal } from "./components/Annotations/CalibrationModal";
 import { RelinkModal } from "./components/Modals/RelinkModal";
 import { CropImageModal } from "./components/Modals/CropImageModal";
+import { FilePanel } from "./components/FileTree/FilePanel";
 import { Tray } from "./components/Sidebar/Tray";
 import { PropertiesPanel } from "./components/Properties/PropertiesPanel";
 import { HintBar, type HintContext } from "./components/StatusHints/HintBar";
@@ -46,7 +47,9 @@ import {
   focusedIdOf,
   selectedIdOf,
 } from "./model/panel-interaction";
+import { NO_FOLDERS } from "./model/folders";
 import { firstEmptyPanel } from "./model/panels";
+import { usedFiles } from "./model/used-files";
 import {
   initialFigureState,
   figureReducer,
@@ -104,8 +107,10 @@ import {
 } from "./export/export-options";
 import { changedOnDisk, CHECK_NEW_SIZE } from "./image/changed-on-disk";
 import { importNotices, oneMessage, poolItemsFrom } from "./image/picked-files";
+import type { PreviewStore } from "./image/preview-store";
 import { dispatchDrop } from "./dnd/dispatch-drop";
 import { canMergeSelection } from "./model/merge";
+import { useDocumentFolders } from "./hooks/useDocumentFolders";
 import { stopMenuPress, useDocumentMenu } from "./hooks/useDocumentMenu";
 import { useMergeSelection } from "./hooks/useMergeSelection";
 import { useFieldCommit } from "./hooks/useFieldCommit";
@@ -153,6 +158,8 @@ export interface DocumentViewProps {
   initialLoad: LoadedProject | null;
   theme: EffectiveTheme;
   pushToast: (t: Omit<Toast, "id">) => string;
+  /** Shared by all tabs. */
+  previews: PreviewStore;
   /** The shell's top-bar slots the active document portals its controls into. */
   barLeft: HTMLElement | null;
   barRight: HTMLElement | null;
@@ -174,6 +181,7 @@ export const DocumentView = memo(function DocumentView({
   initialLoad,
   theme: effectiveTheme,
   pushToast,
+  previews,
   barLeft,
   barRight,
   onRegister,
@@ -187,6 +195,24 @@ export const DocumentView = memo(function DocumentView({
     progress,
     reload: reloadPictures,
   } = useWorkingCopies(state.pool);
+  const folders = useDocumentFolders({
+    api: window.api,
+    initial: NO_FOLDERS,
+    isActive,
+    pushToast,
+  });
+  // Also in a background tab. A layout effect, so that the reducer knows them
+  // before the user can place anything.
+  const { setOpenFolders } = history;
+  const openFolders = folders.folders.open;
+  useLayoutEffect(
+    () => setOpenFolders(openFolders),
+    [setOpenFolders, openFolders],
+  );
+  const used = useMemo(
+    () => usedFiles({ pool: state.pool, panels: state.panels }),
+    [state.pool, state.panels],
+  );
   // Drag-and-drop preview state (UI-only — not in FigureState, not undoable).
   // Held here so the GridCells outline and the DropGhostLayer share truth.
   const [dragSource, setDragSource] = useState<DragPayload | null>(null);
@@ -468,6 +494,10 @@ export const DocumentView = memo(function DocumentView({
 
   const selectedImagePanel =
     focusedPanel?.imageId !== undefined ? focusedPanel : undefined;
+
+  const currentFile = state.pool.find(
+    (image) => image.id === selectedImagePanel?.imageId,
+  )?.filePath;
 
   const fieldCommit = useFieldCommit(history.commit, 400, history.commitPause);
   // Stable across renders (useCallback in the hook); depend on this — not the
@@ -1370,24 +1400,31 @@ export const DocumentView = memo(function DocumentView({
             </ToolGroup>
           </div>
           <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
-            <Tray
-              pool={state.pool}
-              bitmaps={bitmaps}
-              placedIds={placedIds}
-              status={imageStatus}
-              progress={progress}
-              onAddImagesClick={() => {
-                void onAddImagesClick();
-              }}
-              onDragSourceChange={setDragSource}
-              onRemoveImage={onRemoveImage}
-              selectedThumbId={selectedThumbId}
-              onSelectThumb={onSelectThumb}
-              onPlaceIntoFirstEmpty={onPlaceIntoFirstEmpty}
-              onImageContextMenu={(imageId, x, y) =>
-                documentMenu.openAt({ kind: "tray-image", imageId }, x, y)
-              }
-            />
+            <FilePanel
+              folders={folders}
+              used={used}
+              currentFile={currentFile ?? null}
+              previews={previews}
+            >
+              <Tray
+                pool={state.pool}
+                bitmaps={bitmaps}
+                placedIds={placedIds}
+                status={imageStatus}
+                progress={progress}
+                onAddImagesClick={() => {
+                  void onAddImagesClick();
+                }}
+                onDragSourceChange={setDragSource}
+                onRemoveImage={onRemoveImage}
+                selectedThumbId={selectedThumbId}
+                onSelectThumb={onSelectThumb}
+                onPlaceIntoFirstEmpty={onPlaceIntoFirstEmpty}
+                onImageContextMenu={(imageId, x, y) =>
+                  documentMenu.openAt({ kind: "tray-image", imageId }, x, y)
+                }
+              />
+            </FilePanel>
             <div
               style={{
                 display: "flex",
@@ -1587,6 +1624,7 @@ export const DocumentView = memo(function DocumentView({
               commit={fieldCommit}
               onCalibrate={onCalibrate}
               onCrop={onCrop}
+              onOpenFolder={() => void folders.pickAndOpen()}
               onAddImages={() => {
                 void onAddImagesClick();
               }}

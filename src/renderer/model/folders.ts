@@ -42,6 +42,22 @@ export function closeFolder(set: FolderSet, folder: string): FolderSet {
   return { open, expanded };
 }
 
+/** `folder` where `replaced` was: the user found it in another place. */
+export function replaceFolder(
+  set: FolderSet,
+  replaced: string,
+  folder: string,
+): FolderSet {
+  const at = set.open.findIndex((o) => pathKey(o) === pathKey(replaced));
+  const rest = closeFolder(set, replaced);
+  const next = openFolder(rest, folder);
+  // Otherwise it lies in an open folder, or holds one and took its place.
+  const isAdded = next.open.length > rest.open.length;
+  if (at === -1 || !isAdded) return next;
+  const open = [...rest.open.slice(0, at), folder, ...rest.open.slice(at)];
+  return { ...next, open };
+}
+
 /** What is expanded below stays, and shows again with the folder. */
 export function toggleFolder(set: FolderSet, folder: string): FolderSet {
   const key = pathKey(folder);
