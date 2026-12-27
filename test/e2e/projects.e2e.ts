@@ -82,6 +82,21 @@ it("asks before it overwrites a project that changed on disk", async () => {
   expect(await rowsIn("copy.mosaic")).toBe(4);
 });
 
+it("gives a command right after New to the new tab, on a slow computer too", async () => {
+  const page = await start();
+  await saveNew(page, "first.mosaic");
+  await answerDialogs(at("second.mosaic"));
+  const devTools = await page.context().newCDPSession(page);
+  await devTools.send("Emulation.setCPUThrottlingRate", { rate: 8 });
+  await chooseFromMenu("File", "New");
+  await chooseFromMenu("File", "Save As…");
+  await message(page, "Project saved");
+  expect(await page.getByRole("tab").allTextContents()).toEqual([
+    "first.mosaic",
+    "second.mosaic",
+  ]);
+});
+
 it("doesn't save over the project of another tab", async () => {
   const page = await start();
   await setRows(page, 3);

@@ -1276,7 +1276,9 @@ export const DocumentView = memo(function DocumentView({
   const now = { onMenuEvent, writeProject, applyLoaded, folders };
   const latest = useRef(now);
   latest.current = now;
-  useEffect(() => {
+  // In the step that makes the tab the active one: a menu command that comes
+  // before a later effect would be lost.
+  useLayoutEffect(() => {
     onRegister(tabId, {
       handleMenuEvent: (ev) => latest.current.onMenuEvent(ev),
       save: () => saveTo(false),
