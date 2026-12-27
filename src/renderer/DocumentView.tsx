@@ -7,9 +7,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import type {
   ChangedOriginal,
+  ExportFormat,
   MenuEvent,
   OpenedImageDto,
 } from "../preload/api";
@@ -123,9 +124,13 @@ import { useDropPreview } from "./hooks/useDropPreview";
 import { useFieldCommit } from "./hooks/useFieldCommit";
 import { useFileDrops } from "./hooks/useFileDrops";
 import { useFilePlacement } from "./hooks/useFilePlacement";
-import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
+import {
+  useKeyboardShortcuts,
+  type ShortcutHandlers,
+} from "./hooks/useKeyboardShortcuts";
 import { routeDocumentMenuEvent } from "./hooks/useMenuEvents";
 import { useFigureExport } from "./hooks/useFigureExport";
+import { useOpenFields } from "./hooks/useOpenFields";
 import { usePlaceableFiles } from "./hooks/usePlaceableFiles";
 import { useOriginalFiles } from "./hooks/useOriginalFiles";
 import { useWorkingCopies } from "./hooks/useWorkingCopies";
@@ -339,8 +344,8 @@ export const DocumentView = memo(function DocumentView({
   const [annotationEditing, setAnnotationEditing] = useState<boolean>(false);
   const { place, placePicked, drop, addOpened } = useFilePlacement({
     api: window.api,
-    commit: history.commit,
-    dispatch,
+    current: history.current,
+    insert: history.insert,
     openFolder: folders.open,
     reveal: folders.reveal,
     noteFound: folders.noteFound,
@@ -431,14 +436,17 @@ export const DocumentView = memo(function DocumentView({
   // Those in the file. A figure without a file has nothing to save them in.
   const [savedFolders, setSavedFolders] = useState<readonly string[]>([]);
   const savedFoldersRef = useRef<readonly string[]>([]);
+  const openFields = useOpenFields(isActive);
   const dirty =
-    isDirty(state, cleanState) ||
+    isDirty(history.finished(), cleanState) ||
+    openFields.hasUnsaved ||
     (projectPath !== null && !sameFolders(openFolders, savedFolders));
   // "Untouched" (no path, never edited) lets Open load into this tab.
   const createdStateRef = useRef(state);
   const untouched =
     initialLoad === null &&
     projectPath === null &&
+    !openFields.hasUnsaved &&
     state === createdStateRef.current;
   const docName = tabTitle({ untitledN, path: projectPath });
   useEffect(() => {
@@ -831,21 +839,41 @@ export const DocumentView = memo(function DocumentView({
     setPanelInteraction({ mode: "selected", panelId: focusedPanelId });
   }, [focusedPanelId, dispatch, history]);
 
+  const onUndo = (): void => {
+    if (!openFields.undo()) history.undo();
+  };
+  const onRedo = (): void => {
+    if (!openFields.redo()) history.redo();
+  };
+
+  const ignore = (): void => {};
+  const labelKeys: ShortcutHandlers = {
+    // Letters belong to the label being typed, also while the caret is in the
+    // form for its style.
+    onMerge: ignore,
+    onUnmerge: ignore,
+    onEscape: openFields.cancel,
+    onUndo,
+    onRedo,
+  };
+
   useKeyboardShortcuts(
-    {
-      onMerge,
-      onUnmerge,
-      onEscape,
-      onRotate90,
-      onFlipH,
-      onFlipV,
-      onResetTransform,
-      onDeleteAnnotation,
-      onUnplacePanel,
-      onEnterFrame,
-      onUndo: history.undo,
-      onRedo: history.redo,
-    },
+    annotationEditing
+      ? labelKeys
+      : {
+          onMerge,
+          onUnmerge,
+          onEscape,
+          onRotate90,
+          onFlipH,
+          onFlipV,
+          onResetTransform,
+          onDeleteAnnotation,
+          onUnplacePanel,
+          onEnterFrame,
+          onUndo,
+          onRedo,
+        },
     isActive,
   );
 
@@ -992,12 +1020,24 @@ export const DocumentView = memo(function DocumentView({
   });
 
   // `history` is a new object on every render.
-  const { commit: commitHistory, current: currentState } = history;
+  const {
+    commit: commitHistory,
+    current: currentState,
+    forFile: figureForFile,
+    finished: figureFinished,
+  } = history;
+  const { settle: settleFields, isUnsaved: hasUnsavedField } = openFields;
   /** Ends what is being edited, and gives the state without open edits. */
   const settleEdits = useCallback((): FigureState => {
+    settleFields("leave");
     flushFieldCommit();
     return commitHistory();
-  }, [flushFieldCommit, commitHistory]);
+  }, [settleFields, flushFieldCommit, commitHistory]);
+  /** The figure with what is being typed, whose field stays open. */
+  const settleForFile = useCallback((): FigureState => {
+    settleFields("stay");
+    return figureForFile();
+  }, [settleFields, figureForFile]);
   /** The images as they were before the open window located them. */
   const beforeLocatingRef = useRef(new Map<string, ImagePoolItem>());
   const onLocated = useCallback(
@@ -1192,7 +1232,7 @@ export const DocumentView = memo(function DocumentView({
     async (asNew: boolean): Promise<boolean> => {
       // The caret can still be in a field: ⌘S doesn't take it away, nor does
       // the dialog that asks for a path or about unsaved changes.
-      const written = settleEdits();
+      const written = settleForFile();
       const file = toMosaicFile({
         state: written,
         canvas: FIGURE_CANVAS,
@@ -1233,7 +1273,7 @@ export const DocumentView = memo(function DocumentView({
       pushToast({ kind: "success", message: "Project saved" });
       return true;
     },
-    [settleEdits, docName, folders.folders, pushToast, pathsOfOthers, tabId],
+    [settleForFile, docName, folders.folders, pushToast, pathsOfOthers, tabId],
   );
   // One after the other: Save right after Save As belongs to the new file,
   // which the tab gets only when that has been written.
@@ -1287,18 +1327,24 @@ export const DocumentView = memo(function DocumentView({
     await saveTo(true);
   }, [saveTo]);
 
+  // With what is being typed: the export goes by the figure of a render.
+  const runExport = (format: ExportFormat): void => {
+    flushSync(settleForFile);
+    void latest.current.figureExport.run(format);
+  };
+
   // The shell routes document-level menu events to the active tab's handle.
   const onMenuEvent = (ev: MenuEvent): void =>
     routeDocumentMenuEvent(ev, {
       onOpenFolder: () => void folders.pickAndOpen(),
       onSave: onSaveProject,
       onSaveAs,
-      onExportPng: () => void figureExport.run("png"),
-      onExportJpeg: () => void figureExport.run("jpeg"),
-      onExportTiff: () => void figureExport.run("tiff"),
-      onExportPdf: () => void figureExport.run("pdf"),
-      onUndo: history.undo,
-      onRedo: history.redo,
+      onExportPng: () => runExport("png"),
+      onExportJpeg: () => runExport("jpeg"),
+      onExportTiff: () => runExport("tiff"),
+      onExportPdf: () => runExport("pdf"),
+      onUndo,
+      onRedo,
       // ⌘+/⌘−/⌘0/⌘1 live ONLY on the View menu (single-bound; the menu
       // accelerator consumes the keystroke and arrives here as an event).
       onZoomIn: zoom.zoomIn,
@@ -1308,7 +1354,7 @@ export const DocumentView = memo(function DocumentView({
     });
   // The handle the shell holds is registered once; it reads the latest
   // closures through this ref.
-  const now = { onMenuEvent, writeProject, applyLoaded, folders };
+  const now = { onMenuEvent, writeProject, applyLoaded, folders, figureExport };
   const latest = useRef(now);
   latest.current = now;
   // In the step that makes the tab the active one: a menu command that comes
@@ -1318,7 +1364,8 @@ export const DocumentView = memo(function DocumentView({
       handleMenuEvent: (ev) => latest.current.onMenuEvent(ev),
       save: () => saveTo(false),
       isDirty: () =>
-        isDirty(currentState(), cleanRef.current) ||
+        isDirty(figureFinished(), cleanRef.current) ||
+        hasUnsavedField() ||
         (fileRef.current !== null &&
           !sameFolders(
             latest.current.folders.folders.open,
@@ -1329,7 +1376,7 @@ export const DocumentView = memo(function DocumentView({
       openFolder: (folder) => latest.current.folders.open(folder),
     });
     return () => onRegister(tabId, null);
-  }, [onRegister, tabId, saveTo, currentState]);
+  }, [onRegister, tabId, saveTo, figureFinished, hasUnsavedField]);
 
   // StrictMode runs effects twice; the ref keeps the load to one.
   const appliedLoadRef = useRef<LoadedProject | null>(null);
@@ -1389,8 +1436,8 @@ export const DocumentView = memo(function DocumentView({
       <button
         type="button"
         className="btn btn-icon"
-        onClick={history.undo}
-        disabled={!history.canUndo}
+        onClick={onUndo}
+        disabled={!history.canUndo && !openFields.hasOpen}
         data-testid="undo-btn"
         title={`Undo (${GLYPHS.chord(GLYPHS.mod, "Z")})`}
         aria-label="Undo"
@@ -1400,7 +1447,7 @@ export const DocumentView = memo(function DocumentView({
       <button
         type="button"
         className="btn btn-icon"
-        onClick={history.redo}
+        onClick={onRedo}
         disabled={!history.canRedo}
         data-testid="redo-btn"
         title={`Redo (${GLYPHS.chord(GLYPHS.shift, GLYPHS.mod, "Z")})`}
@@ -1431,407 +1478,417 @@ export const DocumentView = memo(function DocumentView({
 
   return (
     <DocumentActiveContext.Provider value={isActive}>
-      <InteractionProvider spaceHeld={spaceHeld}>
-        {/* Only the active tab fills the shell's top bar, so its Save, Undo,
+      <openFields.Provider>
+        <InteractionProvider spaceHeld={spaceHeld}>
+          {/* Only the active tab fills the shell's top bar, so its Save, Undo,
           name and Export always act on the visible figure. */}
-        {isActive && barLeft !== null && createPortal(barControls, barLeft)}
-        {isActive &&
-          barRight !== null &&
-          createPortal(
-            <ExportMenu
-              options={figureExport.options}
-              status={figureExport.status}
-              settings={exportSettings}
-              onSettingsChange={setExportSettings}
-              onExport={figureExport.run}
-              onCancel={figureExport.cancel}
-            />,
-            barRight,
-          )}
-        <div
-          className="document-view"
-          {...fileDrops}
-          style={{
-            display: isActive ? "flex" : "none",
-            flexDirection: "column",
-            flex: 1,
-            minHeight: 0,
-          }}
-        >
-          <div className="tool-ribbon">
-            <ToolGroup label="Grid">
-              <GridControls
-                rows={state.rows}
-                cols={state.cols}
-                gutterPx={state.gutterPx}
-                gutterColor={state.gutterColor}
-                outerGutter={state.outerGutter}
-                onChangeRows={(rows) => dispatch(resizeGrid(rows, state.cols))}
-                onChangeCols={(cols) => dispatch(resizeGrid(state.rows, cols))}
-                onChangeGutterPx={(px) => {
-                  dispatch(setGutterPx(px));
-                  fieldCommit.markDirty();
-                }}
-                onChangeGutterColor={(c) => {
-                  dispatch(setGutterColor(c));
-                  fieldCommit.markDirty();
-                }}
-                onGutterDone={fieldCommit.flush}
-                onChangeOuterGutter={(v) => dispatch(setOuterGutter(v))}
-                layoutKind={state.layout.kind}
-                onResetUniform={() => {
-                  dispatch(resetToUniformGridAction());
-                  history.commit();
-                }}
-              />
-            </ToolGroup>
-            <span className="toolbar-divider" aria-hidden="true" />
-            <ToolGroup label="Merge">
-              <MergeControls
-                canMerge={canMerge}
-                canUnmerge={canUnmerge}
-                selectedCount={selection.selected.size}
-                onMerge={onMerge}
-                onUnmerge={onUnmerge}
-              />
-            </ToolGroup>
-            <span className="toolbar-divider" aria-hidden="true" />
-            <ToolGroup label="Annotate">
-              <AnnotationToolbar active={activeTool} onChange={setActiveTool} />
-            </ToolGroup>
-            <span className="toolbar-divider" aria-hidden="true" />
-            <ToolGroup label="Style">
-              <StyleControls
-                state={state}
-                dispatch={dispatch}
-                commit={fieldCommit}
-                open={openStylePopover}
-                onOpenChange={setOpenStylePopover}
-                onScalebarCornerAll={onScalebarCornerAll}
-              />
-            </ToolGroup>
-            <ToolGroup label="Zoom" atEnd>
-              <ZoomControls
-                displayPct={zoom.displayPct}
-                isFit={zoom.isFit}
-                onFit={zoom.fit}
-                onActualSize={zoom.actualSize}
-                onZoomIn={zoom.zoomIn}
-                onZoomOut={zoom.zoomOut}
-                onSetPercent={zoom.setPercent}
-              />
-            </ToolGroup>
-          </div>
-          <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
-            <FilePanel
-              folders={folders}
-              folderMemory={folderMemory}
-              used={used.files}
-              usedFolders={used.folders}
-              others={others}
-              currentFile={currentFile ?? null}
-              files={placeable}
-              previews={previews}
-              progress={progress}
-              width={panelWidth}
-              onWidthChange={onPanelWidthChange}
-              onAddImages={() => void onAddImagesClick()}
-              onRemoveImages={removeImages}
-              onOpenMenu={documentMenu.openAt}
-            />
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                flex: 1,
-                minWidth: 0,
-                minHeight: 0,
-              }}
-            >
-              <section
-                ref={scrollRef as React.RefObject<HTMLElement>}
-                onScroll={(e) => {
-                  // Hiding resets the offset; don't record that.
-                  if (!isActive) return;
-                  scrollPosRef.current = {
-                    left: e.currentTarget.scrollLeft,
-                    top: e.currentTarget.scrollTop,
-                  };
-                }}
-                className={[
-                  "canvas-pane",
-                  spaceHeld ? "space-held" : "",
-                  viewport.panning ? "is-panning" : "",
-                  frameTarget !== null ? "frame-mode" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-                onPointerDownCapture={stopMenuPress}
-                onContextMenu={documentMenu.onContextMenu}
-                onClick={(e) => {
-                  if (e.target === e.currentTarget) {
-                    setPanelInteraction(null);
-                    clearSelectedFiles();
+          {isActive && barLeft !== null && createPortal(barControls, barLeft)}
+          {isActive &&
+            barRight !== null &&
+            createPortal(
+              <ExportMenu
+                options={figureExport.options}
+                status={figureExport.status}
+                settings={exportSettings}
+                onSettingsChange={setExportSettings}
+                onExport={runExport}
+                onCancel={figureExport.cancel}
+              />,
+              barRight,
+            )}
+          <div
+            className="document-view"
+            {...fileDrops}
+            style={{
+              display: isActive ? "flex" : "none",
+              flexDirection: "column",
+              flex: 1,
+              minHeight: 0,
+            }}
+          >
+            <div className="tool-ribbon">
+              <ToolGroup label="Grid">
+                <GridControls
+                  rows={state.rows}
+                  cols={state.cols}
+                  gutterPx={state.gutterPx}
+                  gutterColor={state.gutterColor}
+                  outerGutter={state.outerGutter}
+                  onChangeRows={(rows) =>
+                    dispatch(resizeGrid(rows, state.cols))
                   }
-                }}
+                  onChangeCols={(cols) =>
+                    dispatch(resizeGrid(state.rows, cols))
+                  }
+                  onChangeGutterPx={(px) => {
+                    dispatch(setGutterPx(px));
+                    fieldCommit.markDirty();
+                  }}
+                  onChangeGutterColor={(c) => {
+                    dispatch(setGutterColor(c));
+                    fieldCommit.markDirty();
+                  }}
+                  onGutterDone={fieldCommit.flush}
+                  onChangeOuterGutter={(v) => dispatch(setOuterGutter(v))}
+                  layoutKind={state.layout.kind}
+                  onResetUniform={() => {
+                    dispatch(resetToUniformGridAction());
+                    history.commit();
+                  }}
+                />
+              </ToolGroup>
+              <span className="toolbar-divider" aria-hidden="true" />
+              <ToolGroup label="Merge">
+                <MergeControls
+                  canMerge={canMerge}
+                  canUnmerge={canUnmerge}
+                  selectedCount={selection.selected.size}
+                  onMerge={onMerge}
+                  onUnmerge={onUnmerge}
+                />
+              </ToolGroup>
+              <span className="toolbar-divider" aria-hidden="true" />
+              <ToolGroup label="Annotate">
+                <AnnotationToolbar
+                  active={activeTool}
+                  onChange={setActiveTool}
+                />
+              </ToolGroup>
+              <span className="toolbar-divider" aria-hidden="true" />
+              <ToolGroup label="Style">
+                <StyleControls
+                  state={state}
+                  dispatch={dispatch}
+                  commit={fieldCommit}
+                  open={openStylePopover}
+                  onOpenChange={setOpenStylePopover}
+                  onScalebarCornerAll={onScalebarCornerAll}
+                />
+              </ToolGroup>
+              <ToolGroup label="Zoom" atEnd>
+                <ZoomControls
+                  displayPct={zoom.displayPct}
+                  isFit={zoom.isFit}
+                  onFit={zoom.fit}
+                  onActualSize={zoom.actualSize}
+                  onZoomIn={zoom.zoomIn}
+                  onZoomOut={zoom.zoomOut}
+                  onSetPercent={zoom.setPercent}
+                />
+              </ToolGroup>
+            </div>
+            <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
+              <FilePanel
+                folders={folders}
+                folderMemory={folderMemory}
+                used={used.files}
+                usedFolders={used.folders}
+                others={others}
+                currentFile={currentFile ?? null}
+                files={placeable}
+                previews={previews}
+                progress={progress}
+                width={panelWidth}
+                onWidthChange={onPanelWidthChange}
+                onAddImages={() => void onAddImagesClick()}
+                onRemoveImages={removeImages}
+                onOpenMenu={documentMenu.openAt}
+              />
+              <div
                 style={{
-                  flex: 1,
                   display: "flex",
-                  padding: 24,
-                  overflow: "auto",
-                  background: "var(--c-surface-sunken)",
+                  flexDirection: "column",
+                  flex: 1,
+                  minWidth: 0,
+                  minHeight: 0,
                 }}
               >
-                <div
-                  ref={wrapperRef}
+                <section
+                  ref={scrollRef as React.RefObject<HTMLElement>}
+                  onScroll={(e) => {
+                    // Hiding resets the offset; don't record that.
+                    if (!isActive) return;
+                    scrollPosRef.current = {
+                      left: e.currentTarget.scrollLeft,
+                      top: e.currentTarget.scrollTop,
+                    };
+                  }}
+                  className={[
+                    "canvas-pane",
+                    spaceHeld ? "space-held" : "",
+                    viewport.panning ? "is-panning" : "",
+                    frameTarget !== null ? "frame-mode" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  onPointerDownCapture={stopMenuPress}
+                  onContextMenu={documentMenu.onContextMenu}
+                  onClick={(e) => {
+                    if (e.target === e.currentTarget) {
+                      setPanelInteraction(null);
+                      clearSelectedFiles();
+                    }
+                  }}
                   style={{
-                    position: "relative",
-                    width: zoom.cssW,
-                    height: zoom.cssH,
-                    // Center the canvas with AUTO MARGINS, not flex justify/align.
-                    // Two reasons: (1) flex would shrink this item's width to fit the
-                    // pane when the zoomed canvas is wider than it — deforming the
-                    // aspect ratio (height is explicit, width isn't). flexShrink:0
-                    // stops that. (2) `justify-content:center` pushes an overflowing
-                    // item's left/top edge OUTSIDE the scroll container where
-                    // overflow:auto can't scroll to it; auto margins center when the
-                    // content fits yet stay fully scroll-reachable when it overflows.
-                    flexShrink: 0,
-                    margin: "auto",
-                    boxShadow: "var(--sh-md)",
-                    // Frame the canvas with an OUTLINE (not border) so it doesn't
-                    // consume layout space: the wrapper stays exactly cssW × cssH,
-                    // keeping the canvas and the GridCells / annotation overlays
-                    // (sized off the same cssW/cssH) pixel-aligned. A border here
-                    // would shrink the content box and drift the overlay by 1px.
-                    outline: "1px solid var(--c-border)",
-                    outlineOffset: "-1px",
+                    flex: 1,
+                    display: "flex",
+                    padding: 24,
+                    overflow: "auto",
+                    background: "var(--c-surface-sunken)",
                   }}
                 >
-                  <EditorCanvas
-                    figure={figure}
-                    images={dropPreview?.pictures ?? bitmaps}
-                    imageStatus={imageStatus}
-                    pool={imagesByIdMemo}
-                    editorScale={sourceScale}
-                    theme={effectiveTheme}
-                  />
-                  <GridCells
-                    state={state}
-                    figurePxW={FIGURE_PX_W}
-                    figurePxH={FIGURE_PX_H}
-                    cssW={zoom.cssW}
-                    cssH={zoom.cssH}
-                    onDrop={onDrop}
-                    hoverPanelId={hoverPanelId}
-                    onHoverPanelChange={setHoverPanelRaf}
-                    dragSource={dragSource}
-                    onDragSourceChange={setDragSource}
-                    selection={selection.selected}
-                    onCellShiftClick={selection.toggle}
-                    panelInteraction={panelInteraction}
-                    onPanelClick={onPanelSingleClick}
-                    onPanelDoubleClick={onPanelDoubleClick}
-                    onHoleClick={onHoleClick}
-                    onPanelCropBadgeClick={openCrop}
-                    onPanelScaleBadgeClick={openCalibration}
-                    barsTooLong={tooLongByPanel}
-                    onPanelBarBadgeClick={selectAnnotation}
-                    onPanelBrowseClick={onPanelBrowseClick}
-                    onTrackWeightChange={onTrackWeightChange}
-                    onTrackWeightDone={history.commit}
-                  />
-                  {frameTarget !== null && (
-                    <FrameChrome
-                      panelRect={frameTarget.panelRect}
+                  <div
+                    ref={wrapperRef}
+                    style={{
+                      position: "relative",
+                      width: zoom.cssW,
+                      height: zoom.cssH,
+                      // Center the canvas with AUTO MARGINS, not flex justify/align.
+                      // Two reasons: (1) flex would shrink this item's width to fit the
+                      // pane when the zoomed canvas is wider than it — deforming the
+                      // aspect ratio (height is explicit, width isn't). flexShrink:0
+                      // stops that. (2) `justify-content:center` pushes an overflowing
+                      // item's left/top edge OUTSIDE the scroll container where
+                      // overflow:auto can't scroll to it; auto margins center when the
+                      // content fits yet stay fully scroll-reachable when it overflows.
+                      flexShrink: 0,
+                      margin: "auto",
+                      boxShadow: "var(--sh-md)",
+                      // Frame the canvas with an OUTLINE (not border) so it doesn't
+                      // consume layout space: the wrapper stays exactly cssW × cssH,
+                      // keeping the canvas and the GridCells / annotation overlays
+                      // (sized off the same cssW/cssH) pixel-aligned. A border here
+                      // would shrink the content box and drift the overlay by 1px.
+                      outline: "1px solid var(--c-border)",
+                      outlineOffset: "-1px",
+                    }}
+                  >
+                    <EditorCanvas
+                      figure={figure}
+                      images={dropPreview?.pictures ?? bitmaps}
+                      imageStatus={imageStatus}
+                      pool={imagesByIdMemo}
+                      editorScale={sourceScale}
+                      theme={effectiveTheme}
+                    />
+                    <GridCells
+                      state={state}
                       figurePxW={FIGURE_PX_W}
                       figurePxH={FIGURE_PX_H}
                       cssW={zoom.cssW}
                       cssH={zoom.cssH}
-                      zoomPct={frameTarget.transform.zoom * 100}
+                      onDrop={onDrop}
+                      hoverPanelId={hoverPanelId}
+                      onHoverPanelChange={setHoverPanelRaf}
+                      dragSource={dragSource}
+                      onDragSourceChange={setDragSource}
+                      selection={selection.selected}
+                      onCellShiftClick={selection.toggle}
+                      panelInteraction={panelInteraction}
+                      onPanelClick={onPanelSingleClick}
+                      onPanelDoubleClick={onPanelDoubleClick}
+                      onHoleClick={onHoleClick}
+                      onPanelCropBadgeClick={openCrop}
+                      onPanelScaleBadgeClick={openCalibration}
+                      barsTooLong={tooLongByPanel}
+                      onPanelBarBadgeClick={selectAnnotation}
+                      onPanelBrowseClick={onPanelBrowseClick}
+                      onTrackWeightChange={onTrackWeightChange}
+                      onTrackWeightDone={history.commit}
                     />
-                  )}
-                  {(() => {
-                    // Corner resize handles belong to SELECTION (layout ops),
-                    // not Frame mode (content framing).
-                    const sid = selectedIdOf(panelInteraction);
-                    if (sid === null) return null;
-                    const panel = state.panels.find((p) => p.id === sid);
-                    if (panel === undefined || panel.hidden === true)
-                      return null;
-                    const rect = panelRectsByIdMemo.get(sid);
-                    if (rect === undefined) return null;
-                    return (
-                      <SelectedPanelHandles
-                        panelRect={rect}
+                    {frameTarget !== null && (
+                      <FrameChrome
+                        panelRect={frameTarget.panelRect}
                         figurePxW={FIGURE_PX_W}
                         figurePxH={FIGURE_PX_H}
                         cssW={zoom.cssW}
                         cssH={zoom.cssH}
-                        onCommit={history.commit}
-                        onResizeFreeform={(corner, dx, dy) => {
-                          dispatch(
-                            resizePanelFreeformAction(sid, corner, dx, dy, {
-                              widthPx: FIGURE_PX_W,
-                              heightPx: FIGURE_PX_H,
-                            }),
-                          );
-                          // history.commit() runs on pointer-up via onCommit.
-                        }}
+                        zoomPct={frameTarget.transform.zoom * 100}
                       />
-                    );
-                  })()}
-                  <AnnotationInteractionLayer
-                    ref={annotationLayerRef}
-                    activeTool={activeTool}
-                    defaultSymbolStyle={defaultSymbolStyle}
-                    defaultTextStyle={defaultTextStyle}
-                    defaultScalebarStyle={defaultScalebarStyle}
-                    onDefaultScalebarStyleChange={setDefaultScalebarStyle}
-                    figure={figure}
-                    panelRectsById={panelRectsByIdMemo}
-                    imagesById={imagesByIdMemo}
-                    cssW={zoom.cssW}
-                    cssH={zoom.cssH}
-                    figurePxW={FIGURE_PX_W}
-                    figurePxH={FIGURE_PX_H}
-                    selectedAnnotationIds={selectedAnnotationIds}
-                    onSelectionChange={setSelectedAnnotationIds}
-                    onEditingChange={setAnnotationEditing}
-                    dispatch={dispatch}
-                    onCommit={history.commit}
-                    onImageDrop={onDrop}
-                    onImageDragHoverChange={setHoverPanelRaf}
-                    onPanelDoubleClick={onPanelDoubleClick}
-                    gridHitAt={gridHit}
-                    onPanelClick={onPanelSingleClick}
-                    onPanelShiftClick={onPanelShiftClick}
-                    onHoleClick={onHoleClick}
-                    onToolAutoReturn={onToolAutoReturn}
-                    onRequestCalibration={onRequestCalibration}
-                  />
-                </div>
-              </section>
-              <HintBar context={hintContext} />
-            </div>
-            <PropertiesPanel
-              state={state}
-              // Pass the raw focused panel, NOT selectedImagePanel: an empty
-              // (image-less) panel must reach PropertiesPanel so its Hide/Delete
-              // form renders. PropertiesPanel does its own image-vs-empty routing.
-              focusedPanel={focusedPanel}
-              selectedAnno={selectedAnno}
-              {...(selectedLetterPanelId !== undefined
-                ? { selectedLetterPanelId }
-                : {})}
-              {...(selectedAnnos !== undefined ? { selectedAnnos } : {})}
-              onMultiBulkRemove={() =>
-                setSelectedAnnotationIds(emptySelection())
-              }
-              selectedAnnotationIds={selectedAnnotationIds}
-              onSelectionChange={setSelectedAnnotationIds}
-              activeTool={activeTool}
-              defaultSymbolStyle={defaultSymbolStyle}
-              onDefaultSymbolStyleChange={setDefaultSymbolStyle}
-              defaultTextStyle={defaultTextStyle}
-              onDefaultTextStyleChange={setDefaultTextStyle}
-              defaultScalebarStyle={defaultScalebarStyle}
-              onDefaultScalebarStyleChange={setDefaultScalebarStyle}
-              dispatch={dispatch}
-              commit={fieldCommit}
-              onCalibrate={onCalibrate}
-              onCrop={onCrop}
-              onOpenFolder={() => void folders.pickAndOpen()}
-              onAddImages={() => {
-                void onAddImagesClick();
-              }}
-              onEditGlobalLetterStyle={() => setOpenStylePopover("letters")}
-            />
-          </div>
-          {documentMenu.menu !== null && (
-            <DocumentMenu
-              menu={documentMenu.menu}
-              env={{
-                ...menuOnlyCommands,
-                state,
-                dispatch,
-                zoom,
-                onAddImages: () => void onAddImagesClick(),
-                framedPanelId: frameTarget?.panelId ?? null,
-                canFrame,
-                hasPicture: (imageId) => bitmaps.has(imageId),
-                onFrame: onPanelDoubleClick,
-                onDoneFraming: onExitFrame,
-                onCrop: openCrop,
-                onCalibrate: openCalibration,
-                onAddText: (fx, fy) =>
-                  annotationLayerRef.current?.openTextAt(fx, fy),
-                onBrowse: onPanelBrowseClick,
-                mergeSelection: selection.asCoords(),
-                onMerge,
-                onUnmerge: unmerge,
-                onDeleteAnnotations: removeAnnotations,
-                onOpenStyle: setOpenStylePopover,
-                canPlaceFile: placeable.actions.canPlace,
-                onPlaceFile: placeable.actions.place,
-                onShowOnDisk: (path) => window.api.showInFolder(path),
-                onCloseFolder: folders.close,
-              }}
-              onClose={closeMenu}
-              onSettle={settleEdits}
-            />
-          )}
-          {calibratingItem !== undefined && calibratingBitmap !== undefined && (
-            <CalibrationModal
-              bitmap={calibratingBitmap}
-              image={calibratingItem}
-              onClose={() => {
-                setCalibratingImageId(null);
-                // Cancelled (or after success) — drop any pending scale-bar
-                // placement so a later unrelated calibration won't place a bar.
-                setPendingScalebar(null);
-              }}
-              onCalibrated={onScalebarCalibrated}
-              dispatch={dispatch}
-            />
-          )}
-          {(() => {
-            if (croppingPanelId === null) return null;
-            const cp = state.panels.find((p) => p.id === croppingPanelId);
-            if (
-              cp === undefined ||
-              cp.transform === undefined ||
-              croppingBitmap === undefined
-            ) {
-              return null;
-            }
-            const rect = panelRectsByIdMemo.get(cp.id);
-            const aspect =
-              rect !== undefined && rect.h > 0 ? rect.w / rect.h : 1;
-            return (
-              <CropImageModal
-                panelId={cp.id}
-                bitmap={croppingBitmap}
-                initialCrop={cp.transform.crop}
-                transform={cp.transform}
-                panelAspect={aspect}
-                onClose={() => setCroppingPanelId(null)}
+                    )}
+                    {(() => {
+                      // Corner resize handles belong to SELECTION (layout ops),
+                      // not Frame mode (content framing).
+                      const sid = selectedIdOf(panelInteraction);
+                      if (sid === null) return null;
+                      const panel = state.panels.find((p) => p.id === sid);
+                      if (panel === undefined || panel.hidden === true)
+                        return null;
+                      const rect = panelRectsByIdMemo.get(sid);
+                      if (rect === undefined) return null;
+                      return (
+                        <SelectedPanelHandles
+                          panelRect={rect}
+                          figurePxW={FIGURE_PX_W}
+                          figurePxH={FIGURE_PX_H}
+                          cssW={zoom.cssW}
+                          cssH={zoom.cssH}
+                          onCommit={history.commit}
+                          onResizeFreeform={(corner, dx, dy) => {
+                            dispatch(
+                              resizePanelFreeformAction(sid, corner, dx, dy, {
+                                widthPx: FIGURE_PX_W,
+                                heightPx: FIGURE_PX_H,
+                              }),
+                            );
+                            // history.commit() runs on pointer-up via onCommit.
+                          }}
+                        />
+                      );
+                    })()}
+                    <AnnotationInteractionLayer
+                      ref={annotationLayerRef}
+                      activeTool={activeTool}
+                      defaultSymbolStyle={defaultSymbolStyle}
+                      defaultTextStyle={defaultTextStyle}
+                      defaultScalebarStyle={defaultScalebarStyle}
+                      onDefaultScalebarStyleChange={setDefaultScalebarStyle}
+                      figure={figure}
+                      panelRectsById={panelRectsByIdMemo}
+                      imagesById={imagesByIdMemo}
+                      cssW={zoom.cssW}
+                      cssH={zoom.cssH}
+                      figurePxW={FIGURE_PX_W}
+                      figurePxH={FIGURE_PX_H}
+                      selectedAnnotationIds={selectedAnnotationIds}
+                      onSelectionChange={setSelectedAnnotationIds}
+                      onEditingChange={setAnnotationEditing}
+                      dispatch={dispatch}
+                      onCommit={history.commit}
+                      onImageDrop={onDrop}
+                      onImageDragHoverChange={setHoverPanelRaf}
+                      onPanelDoubleClick={onPanelDoubleClick}
+                      gridHitAt={gridHit}
+                      onPanelClick={onPanelSingleClick}
+                      onPanelShiftClick={onPanelShiftClick}
+                      onHoleClick={onHoleClick}
+                      onToolAutoReturn={onToolAutoReturn}
+                      onRequestCalibration={onRequestCalibration}
+                    />
+                  </div>
+                </section>
+                <HintBar context={hintContext} />
+              </div>
+              <PropertiesPanel
+                state={state}
+                // Pass the raw focused panel, NOT selectedImagePanel: an empty
+                // (image-less) panel must reach PropertiesPanel so its Hide/Delete
+                // form renders. PropertiesPanel does its own image-vs-empty routing.
+                focusedPanel={focusedPanel}
+                selectedAnno={selectedAnno}
+                {...(selectedLetterPanelId !== undefined
+                  ? { selectedLetterPanelId }
+                  : {})}
+                {...(selectedAnnos !== undefined ? { selectedAnnos } : {})}
+                onMultiBulkRemove={() =>
+                  setSelectedAnnotationIds(emptySelection())
+                }
+                selectedAnnotationIds={selectedAnnotationIds}
+                onSelectionChange={setSelectedAnnotationIds}
+                activeTool={activeTool}
+                defaultSymbolStyle={defaultSymbolStyle}
+                onDefaultSymbolStyleChange={setDefaultSymbolStyle}
+                defaultTextStyle={defaultTextStyle}
+                onDefaultTextStyleChange={setDefaultTextStyle}
+                defaultScalebarStyle={defaultScalebarStyle}
+                onDefaultScalebarStyleChange={setDefaultScalebarStyle}
                 dispatch={dispatch}
+                commit={fieldCommit}
+                onCalibrate={onCalibrate}
+                onCrop={onCrop}
+                onOpenFolder={() => void folders.pickAndOpen()}
+                onAddImages={() => {
+                  void onAddImagesClick();
+                }}
+                onEditGlobalLetterStyle={() => setOpenStylePopover("letters")}
               />
-            );
-          })()}
-          {missingImages.length > 0 && (
-            <RelinkModal
-              missing={missingImages}
-              onClose={() => {
-                beforeLocatingRef.current.clear();
-                setMissingImages([]);
-              }}
-              onLocated={onLocated}
-            />
-          )}
-        </div>
-      </InteractionProvider>
+            </div>
+            {documentMenu.menu !== null && (
+              <DocumentMenu
+                menu={documentMenu.menu}
+                env={{
+                  ...menuOnlyCommands,
+                  state,
+                  dispatch,
+                  zoom,
+                  onAddImages: () => void onAddImagesClick(),
+                  framedPanelId: frameTarget?.panelId ?? null,
+                  canFrame,
+                  hasPicture: (imageId) => bitmaps.has(imageId),
+                  onFrame: onPanelDoubleClick,
+                  onDoneFraming: onExitFrame,
+                  onCrop: openCrop,
+                  onCalibrate: openCalibration,
+                  onAddText: (fx, fy) =>
+                    annotationLayerRef.current?.openTextAt(fx, fy),
+                  onBrowse: onPanelBrowseClick,
+                  mergeSelection: selection.asCoords(),
+                  onMerge,
+                  onUnmerge: unmerge,
+                  onDeleteAnnotations: removeAnnotations,
+                  onOpenStyle: setOpenStylePopover,
+                  canPlaceFile: placeable.actions.canPlace,
+                  onPlaceFile: placeable.actions.place,
+                  onShowOnDisk: (path) => window.api.showInFolder(path),
+                  onCloseFolder: folders.close,
+                }}
+                onClose={closeMenu}
+                onSettle={settleEdits}
+              />
+            )}
+            {calibratingItem !== undefined &&
+              calibratingBitmap !== undefined && (
+                <CalibrationModal
+                  bitmap={calibratingBitmap}
+                  image={calibratingItem}
+                  onClose={() => {
+                    setCalibratingImageId(null);
+                    // Cancelled (or after success) — drop any pending scale-bar
+                    // placement so a later unrelated calibration won't place a bar.
+                    setPendingScalebar(null);
+                  }}
+                  onCalibrated={onScalebarCalibrated}
+                  dispatch={dispatch}
+                />
+              )}
+            {(() => {
+              if (croppingPanelId === null) return null;
+              const cp = state.panels.find((p) => p.id === croppingPanelId);
+              if (
+                cp === undefined ||
+                cp.transform === undefined ||
+                croppingBitmap === undefined
+              ) {
+                return null;
+              }
+              const rect = panelRectsByIdMemo.get(cp.id);
+              const aspect =
+                rect !== undefined && rect.h > 0 ? rect.w / rect.h : 1;
+              return (
+                <CropImageModal
+                  panelId={cp.id}
+                  bitmap={croppingBitmap}
+                  initialCrop={cp.transform.crop}
+                  transform={cp.transform}
+                  panelAspect={aspect}
+                  onClose={() => setCroppingPanelId(null)}
+                  dispatch={dispatch}
+                />
+              );
+            })()}
+            {missingImages.length > 0 && (
+              <RelinkModal
+                missing={missingImages}
+                onClose={() => {
+                  beforeLocatingRef.current.clear();
+                  setMissingImages([]);
+                }}
+                onLocated={onLocated}
+              />
+            )}
+          </div>
+        </InteractionProvider>
+      </openFields.Provider>
     </DocumentActiveContext.Provider>
   );
 });

@@ -81,20 +81,28 @@ describe("a label cleared just before a save", () => {
     ["in its menu", clearInMenu],
   ])("%s", (_, clear) => {
     it.each(["menu:save", "menu:save-as"] as const)(
-      "isn't in the file of %s, and one Undo brings it back",
+      "isn't in the file of %s, waits for new words, and one Undo brings it back",
       async (command) => {
         clear();
         await send(command);
         expect(texts()).toEqual(["t2: hello"]);
         expect(tabNames()).toEqual(["a.mosaic"]);
-        expect(isShown("t1")).toBe(false);
-        expect(menu()).toBeNull();
+        expect(document.activeElement).toBe(field());
         undo();
         expect(tabNames()).toEqual(["a.mosaic•"]);
         await send("menu:save");
         expect(texts(1)).toEqual(["t1: hello", "t2: hello"]);
       },
     );
+
+    it("takes new words after a save", async () => {
+      clear();
+      await send("menu:save");
+      write("new");
+      expect(tabNames()).toEqual(["a.mosaic•"]);
+      await send("menu:save");
+      expect(texts(1)).toEqual(["t1: new", "t2: hello"]);
+    });
 
     it("isn't in the file after a switch to another app", async () => {
       clear();
@@ -104,6 +112,14 @@ describe("a label cleared just before a save", () => {
       expect(texts()).toEqual(["t2: hello"]);
       expect(tabNames()).toEqual(["a.mosaic"]);
     });
+  });
+
+  it("leaves no unsaved change when its field is left after a save", async () => {
+    clearInProperties();
+    await send("menu:save");
+    act(() => field().blur());
+    expect(isShown("t1")).toBe(false);
+    expect(tabNames()).toEqual(["a.mosaic"]);
   });
 
   it("isn't in the file when its tab is saved on close", async () => {
@@ -132,14 +148,13 @@ describe("a label cleared just before a save", () => {
     },
   );
 
-  it("is gone when the save is cancelled, and one Undo brings it back", async () => {
+  it("still waits for new words when the save is cancelled, and one Undo brings it back", async () => {
     saveProject.mockResolvedValue({ ok: false, reason: "canceled" });
     clearInProperties();
     await send("menu:save-as");
-    expect(isShown("t1")).toBe(false);
+    expect(isShown("t1")).toBe(true);
     expect(tabNames()).toEqual(["a.mosaic•"]);
     undo();
-    selectLabel();
     expect(field().value).toBe("hello");
     expect(tabNames()).toEqual(["a.mosaic"]);
   });

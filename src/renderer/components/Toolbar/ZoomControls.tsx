@@ -1,5 +1,8 @@
-import { useEffect, useState } from "react";
+import { useRef } from "react";
+import { isWindowSwitch } from "../../hooks/useFieldCommit";
+import { useOpenField } from "../../hooks/useOpenFields";
 import { GLYPHS } from "../../platform/shortcuts";
+import { useDraft } from "../Properties/inputs/useDraft";
 
 export interface ZoomControlsProps {
   /** Zoom shown to the user, e.g. 100 for 100%. */
@@ -23,16 +26,30 @@ export function ZoomControls({
   onSetPercent,
 }: ZoomControlsProps): JSX.Element {
   const { mod, plus, minus, chord } = GLYPHS;
-  // Local buffer so typing doesn't fight the controlled displayPct until the
-  // user commits with Enter/blur.
-  const [draft, setDraft] = useState(String(displayPct));
-  useEffect(() => setDraft(String(displayPct)), [displayPct]);
+  const [typed, setTyped] = useDraft(displayPct);
 
-  function commit(): void {
-    const n = Number.parseInt(draft, 10);
+  function apply(): void {
+    setTyped(null);
+    const n = Number.parseInt(typed ?? "", 10);
     if (Number.isFinite(n) && n > 0) onSetPercent(n);
-    else setDraft(String(displayPct));
   }
+
+  const input = useRef<HTMLInputElement>(null);
+  const takeBack = (): void => setTyped(null);
+  useOpenField(
+    typed === null
+      ? null
+      : {
+          isUnsaved: false,
+          settle: (how) => {
+            // The zoom is in no file.
+            if (how === "leave") apply();
+          },
+          undo: takeBack,
+          cancel: takeBack,
+          owns: (target) => target === input.current,
+        },
+  );
 
   return (
     <div className="zoom-controls" data-testid="zoom-controls">
@@ -65,16 +82,20 @@ export function ZoomControls({
         −
       </button>
       <input
+        ref={input}
         type="text"
         inputMode="numeric"
         className="input input-num"
         data-testid="zoom-pct-input"
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        value={typed ?? displayPct}
+        onChange={(e) => setTyped(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") commit();
+          if (e.key === "Enter") apply();
+          else if (e.key === "Escape") takeBack();
         }}
-        onBlur={commit}
+        onBlur={(e) => {
+          if (!isWindowSwitch(e.target)) apply();
+        }}
         aria-label="Zoom percent"
       />
       <button

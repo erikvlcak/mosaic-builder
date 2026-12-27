@@ -1191,7 +1191,8 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
         },
       ],
     ]);
-    expect(onSelectionChange).toHaveBeenCalledOnce();
+    // What the click hits is what it selects.
+    expect(onSelectionChange).not.toHaveBeenCalled();
     expect(onToolAutoReturn).not.toHaveBeenCalled();
     expect(screen.queryByTestId("anno-text-input")).toBeNull();
   });

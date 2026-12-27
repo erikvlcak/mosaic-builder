@@ -7,6 +7,7 @@ import { ToastTray } from "./components/Toasts/ToastTray";
 import { useFolderMemory } from "./folders/useFolderMemory";
 import { useMenuEvents } from "./hooks/useMenuEvents";
 import { usePanelWidth } from "./hooks/usePanelWidth";
+import { useNoWheelSteps } from "./hooks/useNoWheelSteps";
 import { useToasts } from "./hooks/useToasts";
 import { createPreviewStore } from "./image/preview-store";
 import { GLYPHS, IS_MAC } from "./platform/shortcuts";
@@ -26,6 +27,7 @@ export function App(): JSX.Element {
     setChoice: setThemeChoice,
   } = useTheme();
   const toasts = useToasts(5000);
+  useNoWheelSteps();
   const panel = usePanelWidth();
   const folderMemory = useFolderMemory(window.api);
   const tabs = useTabs({

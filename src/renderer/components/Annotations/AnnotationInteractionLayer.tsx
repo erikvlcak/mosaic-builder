@@ -35,7 +35,15 @@ import type { Dispatch } from "react";
 import type { Figure } from "../../model/types";
 import { unitsFor, type LengthUnits } from "../Properties/ScalebarAnnoForm";
 import { ScaleBarPopover } from "./ScaleBarPopover";
-import type { BarLength, SymbolAnnotation } from "../../model/annotations";
+import type {
+  BarLength,
+  SymbolAnnotation,
+  TextAnnotation,
+} from "../../model/annotations";
+import { sameValue } from "../../model/same-value";
+import { isWindowSwitch } from "../../hooks/useFieldCommit";
+import { useOpenField } from "../../hooks/useOpenFields";
+import { LABEL_STYLE_ATTR } from "../Properties/TextStylePickerPanel";
 import type { FigureAction } from "../../model/figure-actions";
 import {
   addAnnotation,
@@ -94,7 +102,7 @@ interface Props {
    */
   defaultSymbolStyle: DefaultSymbolStyle;
   /**
-   * Text-tool picker state. `commitPendingText` reads font/sizePt/bold/
+   * Text-tool picker state. `settleText` reads font/sizePt/bold/
    * italic/color/bgColor from this so the picker form actually steers
    * placement instead of being a no-op preview.
    */
@@ -371,7 +379,7 @@ export const AnnotationInteractionLayer = forwardRef<
   Props
 >(function AnnotationInteractionLayer(
   {
-    activeTool,
+    activeTool: chosenTool,
     defaultSymbolStyle,
     defaultTextStyle,
     defaultScalebarStyle,
@@ -400,6 +408,11 @@ export const AnnotationInteractionLayer = forwardRef<
   },
   handle,
 ): JSX.Element {
+  const [pendingText, setPendingText] = useState<PendingText | null>(null);
+  // A label that ends the tool is typed as in Select: the press that finishes
+  // it then goes to what lies under the pointer, not to the tool.
+  const activeTool =
+    pendingText !== null && !pendingText.keepArmed ? "select" : chosenTool;
   // Single-select id (null when 0 or > 1 selected). Reused throughout
   // chrome/handles/effects so existing single-select code paths are
   // untouched when the user has exactly one annotation selected.
@@ -425,7 +438,6 @@ export const AnnotationInteractionLayer = forwardRef<
   const lastSnapBucketRef = useRef<{ dx: number; dy: number } | null>(null);
   const [pendingScalebar, setPendingScalebar] =
     useState<PendingScalebar | null>(null);
-  const [pendingText, setPendingText] = useState<PendingText | null>(null);
   // Controlled value for the inline text input. Mirroring it in React state
   // (instead of relying on the DOM input's defaultValue) makes the commit
   // path immune to focus loss / blur racing the keydown.
@@ -493,17 +505,17 @@ export const AnnotationInteractionLayer = forwardRef<
 
   // Reset transient state on tool change. Commit any typed-but-uncommitted
   // caption first (mirroring the Enter/blur paths) so switching tools mid-type
-  // doesn't silently lose the text. commitPendingText no-ops on empty/null, so
+  // doesn't silently lose the text. finishText no-ops on empty/null, so
   // this is safe when there's nothing pending. A half-configured scalebar
   // popover is deliberately discarded (not committed): committing a
   // half-entered length would create a wrong scale bar; closing it is correct.
   useEffect(() => {
-    commitPendingTextRef.current();
+    finishTextRef.current();
     setDrag(null);
     setPendingScalebar(null);
     setGuidelines([]);
     lastSnapBucketRef.current = null;
-  }, [activeTool]);
+  }, [chosenTool]);
 
   // Imperatively focus the inline text input AFTER it mounts. `autoFocus`
   // races the synthetic pointerdown that opened it — when the layer is the
@@ -1123,26 +1135,78 @@ export const AnnotationInteractionLayer = forwardRef<
   // PENDING TEXT — inline input
   // -------------------------------------------------------------------
 
-  function commitPendingText(value: string): void {
+  const typedText = pendingTextValue.trim();
+  const placedText = figure.annotations.find(
+    (a): a is TextAnnotation => a.id === pendingText?.id && a.kind === "text",
+  );
+
+  function settleText(how: "stay" | "leave"): void {
     if (pendingText === null) return;
-    const trimmed = value.trim();
-    if (trimmed === "") {
-      setPendingText(null);
-      return;
+    const { id, fx, fy, keepArmed } = pendingText;
+    const text = { ...newText(fx, fy, typedText, defaultTextStyle, hit), id };
+    if (placedText === undefined) {
+      if (typedText !== "") dispatch(addAnnotation(text));
+    } else if (typedText === "") {
+      dispatch(removeAnnotation(id));
+    } else {
+      // It is in the figure since a save, and can have moved with its picture.
+      const {
+        x: _x,
+        y: _y,
+        anchor: _a,
+        imageId: _i,
+        panelId: _p,
+        ...words
+      } = text;
+      const next = { ...placedText, ...words };
+      if (!sameValue(next, placedText)) {
+        dispatch(updateAnnotation(id, next));
+        onCommit?.();
+      }
     }
-    const { id, fx, fy } = pendingText;
-    const ann = { ...newText(fx, fy, trimmed, defaultTextStyle, hit), id };
-    dispatch(addAnnotation(ann));
-    onSelectionChange(replaceSelection(ann.id));
-    if (!pendingText.keepArmed) onToolAutoReturn?.();
+    if (how === "stay") return;
+    if (typedText !== "" && !keepArmed) onToolAutoReturn?.();
     setPendingText(null);
   }
 
-  // Keep the latest commit closure + typed value in a ref so the tool-change
-  // effect can flush pending text WITHOUT depending on pendingText/-Value
-  // (which would re-run the reset on every keystroke and wipe the text).
-  const commitPendingTextRef = useRef<() => void>(() => undefined);
-  commitPendingTextRef.current = () => commitPendingText(pendingTextValue);
+  /** With Enter. A click elsewhere selects what it hits. */
+  function finishTextAndSelect(): void {
+    settleText("leave");
+    if (pendingText !== null && typedText !== "") {
+      onSelectionChange(replaceSelection(pendingText.id));
+    }
+  }
+
+  // For the tool-change effect, which must not depend on what is typed: it
+  // would reset the layer on every key.
+  const finishTextRef = useRef<() => void>(() => undefined);
+  finishTextRef.current = () => settleText("leave");
+
+  function changeTyping(command: "undo" | "redo"): void {
+    // The browser keeps the steps of the typing. Nothing else gives access.
+    textInputRef.current?.focus();
+    document.execCommand(command);
+  }
+
+  const ownsPress = (target: Element): boolean =>
+    target === textInputRef.current ||
+    target.closest(`[${LABEL_STYLE_ATTR}]`) !== null;
+
+  useOpenField(
+    pendingText === null
+      ? null
+      : {
+          isUnsaved: typedText !== (placedText?.text ?? ""),
+          settle: settleText,
+          undo: () => {
+            if (pendingTextValue === "") settleText("leave");
+            else changeTyping("undo");
+          },
+          redo: () => changeTyping("redo"),
+          cancel: () => setPendingText(null),
+          owns: ownsPress,
+        },
+  );
 
   // -------------------------------------------------------------------
   // RENDER
@@ -1689,11 +1753,15 @@ export const AnnotationInteractionLayer = forwardRef<
           onPointerUp={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
-          onBlur={() => commitPendingText(pendingTextValue)}
+          onBlur={(e) => {
+            const { target, relatedTarget: next } = e;
+            const isOwn = next instanceof Element && ownsPress(next);
+            if (!isWindowSwitch(target) && !isOwn) settleText("leave");
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
-              commitPendingText(pendingTextValue);
+              finishTextAndSelect();
             } else if (e.key === "Escape") {
               e.preventDefault();
               setPendingText(null);

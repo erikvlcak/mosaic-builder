@@ -172,6 +172,14 @@ Key modules (all under `src/renderer/`):
   complete at once (a toggle, a select) calls `markDirty()`, then `flush()`:
   `flush()` alone does nothing.
 
+- **`hooks/useOpenFields.tsx`** — for a field whose text waits for Enter or for
+  the field to be left (a new label, Rows and Columns, the zoom). It registers
+  with `useOpenField`, and then counts as an unsaved change, is in a saved or
+  exported file, takes Undo, and **is settled before a press elsewhere is
+  handled**. A `blur` alone comes too late for that. What arrives while something
+  is being edited goes in with `history.insert`, below the open edit, never with
+  `dispatch` or `commit`.
+
 - **`dnd/`** — HTML5 drag/drop. During a drag only its types can be read, so
   each kind has its own (`dragKindOf`). A panel's image is moved or swapped, by
   the handlers on the panels and the annotation layer (`dispatch-drop.ts`).
