@@ -22,7 +22,7 @@ pnpm dev         # Vite + Electron with HMR (vite-plugin-electron)
 pnpm typecheck   # tsc -b across the 4 project refs
 pnpm test        # vitest run (single pass)
 pnpm test:watch
-pnpm test:e2e    # builds, then drives the real app; opens windows (~20 s)
+pnpm test:e2e    # builds, then drives the real app; opens windows (~45 s)
 pnpm lint        # eslint --max-warnings 0  (zero-warning policy)
 pnpm format      # prettier --write .
 pnpm build       # tsc -b && vite build (preps dist/ + dist-electron/)

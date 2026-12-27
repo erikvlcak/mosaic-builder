@@ -65,6 +65,13 @@ export function testedApp(userData: () => string): TestedApp {
       });
       children.push(app.process());
       const page = await app.firstWindow();
+      // One event of the real mouse, which can lie over the window, ends a drag
+      // of the test. What Playwright sends doesn't come that way.
+      await app.evaluate(({ BrowserWindow }) => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.setIgnoreMouseEvents(true);
+        }
+      });
       await page.getByRole("tab").first().waitFor();
       return page;
     },

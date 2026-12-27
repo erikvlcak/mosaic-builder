@@ -230,7 +230,7 @@ it("the first click beside a framed picture selects, and tools place on it", asy
   await panels(page).first().dblclick();
   await framing.waitFor();
   await page.mouse.click(...p(60, 340));
-  expect(await page.getByText(/empty$/).count()).toBe(1);
+  await page.getByText(/empty$/).waitFor();
 
   await panels(page).first().dblclick();
   await framing.waitFor();
