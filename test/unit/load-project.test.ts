@@ -186,3 +186,45 @@ it("keeps a label on its spot of a picture whose file got another shape", () => 
   expect(moved!.x).toBeCloseTo(400, 6);
   expect(moved!.y).toBeCloseTo(120, 6);
 });
+
+it("keeps a moved picture in its panel when its file got another shape", () => {
+  const blank = initialFigureState();
+  const { state } = projectStateFrom({
+    ok: true,
+    filePath: "/new/fig.mosaic",
+    version: "v1",
+    file: toMosaicFile({
+      state: {
+        ...blank,
+        pool: [{ ...SAVED, width: 1600, height: 400 }],
+        panels: blank.panels.map((panel, i) =>
+          i === 0
+            ? {
+                ...panel,
+                imageId: "a",
+                transform: { ...DEFAULT_TRANSFORM, fit: "cover", panX: -380 },
+              }
+            : panel,
+        ),
+      },
+      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
+      appVersion: "0.1.0",
+    }),
+    images: [
+      {
+        ...FOUND,
+        header: {
+          width: 400,
+          height: 400,
+          bitDepth: 8,
+          pages: 1,
+          stamp: STAMP,
+        },
+      },
+    ],
+    missing: [],
+    folders: [],
+  });
+  // A square covers the panel with nothing left over at its sides.
+  expect(state.panels[0]!.transform!.panX).toBeCloseTo(0, 9);
+});

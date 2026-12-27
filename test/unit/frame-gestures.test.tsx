@@ -201,6 +201,30 @@ describe("useFrameGestures — wheel verbs (via useViewportGestures)", () => {
     expect(t.panX).toBe(0);
     expect(t.panY).toBe(0);
   });
+
+  it.each([
+    ["out", 1, 100],
+    ["in", 50, -100],
+  ])("zooming %s at the limit moves nothing", (_way, zoom, deltaY) => {
+    const { dispatch, frame } = setup({
+      ...TARGET,
+      transform: { ...TRANSFORM, zoom, panX: 5 },
+    });
+    frame.wheelZoom({ deltaY, clientX: 90, clientY: 80 });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("zooming out stops at the limit with the pointer's spot in place", () => {
+    const { dispatch, frame } = setup({
+      ...TARGET,
+      transform: { ...TRANSFORM, zoom: 1.1 },
+    });
+    frame.wheelZoom({ deltaY: 2000, clientX: 72, clientY: 50 });
+    const { zoom, panX } = lastTransform(dispatch);
+    expect(zoom).toBe(1);
+    // 22 px right of the middle, which is 20 px of the picture at zoom 1.
+    expect(panX).toBeCloseTo(2, 9);
+  });
 });
 
 describe("useFrameGestures — drag", () => {

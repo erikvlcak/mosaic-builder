@@ -3,6 +3,7 @@ import { changeNotes } from "../image/changed-on-disk";
 import type { FigureState } from "../model/figure-state";
 import { withFile } from "../model/original-file";
 import { parentOf } from "../model/paths";
+import { keepFramed } from "../model/framing";
 import { followImages } from "../model/relocate-anno";
 import { fromMosaicFile } from "../model/serialize";
 
@@ -29,8 +30,8 @@ export function projectStateFrom(
     return `${filename} is now the file in ${parentOf(filePath)}. The one in ${parentOf(insteadOf)} has another size or date.`;
   });
   return {
-    // The file can have another shape than the one its labels were saved for.
-    state: followImages(state, { ...state, pool }),
+    // A file can have another shape by now than when the project was saved.
+    state: followImages(state, keepFramed(state, { ...state, pool })),
     notes: [...replaced, ...changeNotes(state.pool, pool)],
   };
 }
