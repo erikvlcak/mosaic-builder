@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen } from "@testing-library/react";
-import type { MosaicApi, OpenedImageDto } from "../../src/preload/api";
+import type { MosaicApi } from "../../src/preload/api";
 import {
   initialFigureState,
   type FigureState,
@@ -11,6 +11,7 @@ import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import {
   fakeDisk,
   fileRow,
+  openedImage,
   openInApp,
   sendDrag,
   settled,
@@ -43,17 +44,8 @@ const fileOf = (name: string): ImagePoolItem => ({
   filePath: `/pics/${name}`,
 });
 
-const opened = (filePath: string): OpenedImageDto => ({
-  filePath,
-  mime: "image/png",
-  width: 200,
-  height: 100,
-  bitDepth: 8,
-  pages: 1,
-});
-
 const readAll: MosaicApi["readPaths"] = (paths) =>
-  Promise.resolve({ folders: [], files: paths.map(opened), refused: [] });
+  Promise.resolve({ folders: [], files: paths.map(openedImage), refused: [] });
 
 /** Opens the figure with the folder `/pics` and these files in the tree. */
 async function start(
@@ -420,7 +412,7 @@ describe("reading the files", () => {
       readPaths: (paths) =>
         new Promise((resolve) => {
           answers.push(() => {
-            const files = paths.map(opened);
+            const files = paths.map(openedImage);
             resolve({ folders: [], files, refused: [] });
             return settled();
           });
@@ -460,7 +452,7 @@ describe("reading the files", () => {
     await start(["a.png", "b.png"], figureOf(), { readPaths });
     readPaths.mockResolvedValueOnce({
       folders: [],
-      files: [opened("/pics/b.png")],
+      files: [openedImage("/pics/b.png")],
       refused: ["a.png could not be opened: it is gone."],
     });
     fireEvent.click(fileRow("a.png"));

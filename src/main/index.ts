@@ -158,6 +158,26 @@ async function promptReload(
   return response === 0;
 }
 
+async function promptScales(
+  parent: BrowserWindow,
+  filenames: readonly string[],
+): Promise<boolean> {
+  const one = filenames.length === 1;
+  const { response } = await dialog.showMessageBox(parent, {
+    type: "warning",
+    buttons: ["Cancel", "Export Anyway"],
+    defaultId: 0,
+    cancelId: 0,
+    title: "Check the scale",
+    message: one
+      ? `The scale bar of ${filenames[0]} may be wrong.`
+      : `The scale bars of ${filenames.length} images may be wrong.`,
+    detail: `${one ? "The image has" : `${filenames.join(", ")} have`} another size in pixels since the scale was typed. Press "Check scale" on the panel to look at it.`,
+    noLink: true,
+  });
+  return response === 1;
+}
+
 function createWindow(): void {
   const preloadPath = path.join(__dirname, "../preload/preload.js");
 
@@ -366,6 +386,12 @@ function registerIpc(): void {
       return promptReload(senderWindow, docName, hasUnsaved);
     },
   );
+
+  ipcMain.handle(API_CHANNELS.confirmScales, (event, filenames: string[]) => {
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    if (senderWindow === null) return false;
+    return promptScales(senderWindow, filenames);
+  });
 
   ipcMain.on(
     API_CHANNELS.syncTabs,

@@ -5,8 +5,11 @@ import {
 } from "../../src/renderer/model/figure-actions";
 import type { TextAnnotation } from "../../src/renderer/model/annotations";
 import { deriveFigure } from "../../src/renderer/model/figure-derivations";
-import type { FigureState } from "../../src/renderer/model/figure-state";
-import type { Panel } from "../../src/renderer/model/panels";
+import {
+  initialFigureState,
+  type FigureState,
+} from "../../src/renderer/model/figure-state";
+import { DEFAULT_TRANSFORM, type Panel } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { computePanelRects } from "../../src/renderer/render/coords";
 
@@ -30,6 +33,42 @@ export const image = (id: string): ImagePoolItem => ({
   height: 100,
   bitDepth: 8,
 });
+
+/** This file in the first panel, with a typed scale and a bar that uses it. */
+export function figureWithScaleBar(
+  filePath: string,
+  width: number,
+  height: number,
+): FigureState {
+  const blank = initialFigureState();
+  const [first, ...others] = blank.panels;
+  return {
+    ...blank,
+    pool: [
+      {
+        ...image("cells"),
+        filePath,
+        width,
+        height,
+        calibration: { unit: "um", pixelsPerUnit: 5, source: "manual" },
+      },
+    ],
+    panels: [
+      { ...first!, imageId: "cells", transform: DEFAULT_TRANSFORM },
+      ...others,
+    ],
+    annotations: [
+      {
+        id: "bar",
+        kind: "scalebar",
+        z: 1,
+        panelId: first!.id,
+        lengthValue: 50,
+        lengthUnit: "um",
+      },
+    ],
+  };
+}
 
 /** For an image that is in the pool already. */
 export const placeIntoPanel = (

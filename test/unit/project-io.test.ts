@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import type { ImageHeader } from "../../src/preload/api";
+import { fileStamp } from "../../src/main/file-stamp";
 import { probeImage } from "../../src/main/images/read-image";
 import {
   saveProjectToPath,
@@ -40,7 +41,13 @@ import {
 import { projectStateFrom } from "../../src/renderer/state/load-project";
 
 const CANVAS = { widthPx: 800, heightPx: 600, background: "#FFFFFF" };
-const HEADER: ImageHeader = { width: 3, height: 2, bitDepth: 8, pages: 1 };
+const HEADER: ImageHeader = {
+  width: 3,
+  height: 2,
+  bitDepth: 8,
+  pages: 1,
+  stamp: { bytes: 1, mtimeMs: 1 },
+};
 
 // Windows has no permission bits.
 const itWithPermissions = it.skipIf(process.platform === "win32");
@@ -310,10 +317,12 @@ describe("loadProjectFromPath", () => {
     await mkdir(before);
     await writeImage(5);
 
-    const { state, changedSize } = await open(path.join(after, "fig.mosaic"));
+    const { state, notes } = await open(path.join(after, "fig.mosaic"));
     const moved = path.join(after, "cells.tif");
-    expect(state.pool).toEqual([{ ...item, filePath: moved }]);
-    expect(changedSize).toEqual([]);
+    expect(state.pool).toMatchObject([
+      { ...item, filePath: moved, stamp: await fileStamp(moved) },
+    ]);
+    expect(notes).toEqual([]);
 
     await save(state, after);
     const written = await readFile(path.join(after, "fig.mosaic"), "utf8");
@@ -471,7 +480,9 @@ describe("loadProjectFromPath", () => {
       );
 
       const opened = await open(target);
-      expect(opened.state).toEqual(saved);
+      const stamp = await fileStamp(path.join(dir, "a.png"));
+      const [image] = saved.pool;
+      expect(opened.state).toEqual({ ...saved, pool: [{ ...image, stamp }] });
       expect(opened.folders).toEqual({ open: [], expanded: [] });
     },
   );

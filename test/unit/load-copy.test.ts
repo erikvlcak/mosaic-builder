@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { loadCopy } from "../../src/renderer/image/load-copy";
-import type { MosaicApi, WorkingCopyResult } from "../../src/preload/api";
+import type {
+  ImageHeader,
+  MosaicApi,
+  WorkingCopyResult,
+} from "../../src/preload/api";
 
 const makeBitmap =
   vi.fn<(source: ImageData, options?: unknown) => Promise<ImageBitmap>>();
@@ -9,13 +13,21 @@ function answer(load: MosaicApi["loadWorkingCopy"] | undefined) {
   vi.stubGlobal("window", { api: { loadWorkingCopy: load } });
 }
 
+const HEADER: ImageHeader = {
+  width: 10,
+  height: 20,
+  bitDepth: 8,
+  pages: 1,
+  stamp: { bytes: 1, mtimeMs: 1 },
+};
+
 const copy: WorkingCopyResult = {
   ok: true,
   copy: {
     width: 1,
     height: 2,
     rgba: new Uint8Array(8),
-    stamp: { bytes: 1, mtimeMs: 1 },
+    header: HEADER,
   },
 };
 
@@ -51,7 +63,7 @@ describe("loadCopy", () => {
           width: 1,
           height: 2,
           rgba: larger.subarray(3, 11),
-          stamp: { bytes: 1, mtimeMs: 1 },
+          header: HEADER,
         },
       }),
     );
@@ -64,7 +76,7 @@ describe("loadCopy", () => {
     expect(result).toEqual({
       ok: true,
       bitmap,
-      stamp: { bytes: 1, mtimeMs: 1 },
+      header: HEADER,
     });
     expect(load).toHaveBeenCalledWith("/x/a.tif", "image/tiff");
     const source = makeBitmap.mock.calls[0]![0];
@@ -95,7 +107,7 @@ describe("loadCopy", () => {
             width: 2,
             height: 2,
             rgba: new Uint8Array(8),
-            stamp: { bytes: 1, mtimeMs: 1 },
+            header: HEADER,
           },
         }),
     ],

@@ -126,6 +126,11 @@ const api: MosaicApi = {
       docName,
       hasUnsaved,
     ) as Promise<boolean>,
+  confirmScales: (filenames: string[]) =>
+    ipcRenderer.invoke(
+      API_CHANNELS.confirmScales,
+      filenames,
+    ) as Promise<boolean>,
   syncTabs: (tabs: TabSummary[], activeId: string) => {
     ipcRenderer.send(API_CHANNELS.syncTabs, tabs, activeId);
   },

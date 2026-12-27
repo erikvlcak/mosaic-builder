@@ -8,11 +8,13 @@ import {
 } from "./history";
 import {
   figureReducer,
+  refreshFiles as refresh,
   withoutUnplaced,
   type FigureAction,
 } from "../model/figure-actions";
 import type { Annotation } from "../model/annotations";
 import { type FigureState } from "../model/figure-state";
+import type { OriginalFile } from "../model/original-file";
 import { sameValue } from "../model/same-value";
 
 /**
@@ -56,6 +58,17 @@ interface HistoryControls {
    * undo step (D12), and Undo brings back none that this takes out.
    */
   setOpenFolders: (this: void, open: readonly string[]) => void;
+  /**
+   * Tells the images of these files what the files hold now, in every state:
+   * neither Undo nor Redo can bring back what is no longer on the disk (scale
+   * of a picture, rule 6). Gives `saved` like that too, the very object where
+   * the document has it, so that a figure without changes still has none.
+   */
+  refreshFiles: (
+    this: void,
+    files: readonly OriginalFile[],
+    saved: FigureState,
+  ) => FigureState;
   canUndo: boolean;
   canRedo: boolean;
 }
@@ -77,7 +90,8 @@ type CombinedAction =
   | { kind: "undo" }
   | { kind: "redo" }
   | { kind: "commit"; isPause?: boolean }
-  | { kind: "openFolders"; open: readonly string[] };
+  | { kind: "openFolders"; open: readonly string[] }
+  | { kind: "everyState"; change: (s: FigureState) => FigureState };
 
 /**
  * `state` without the labels that lost their words since `before`: nobody
@@ -165,6 +179,18 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
         lastCommitted: r.next,
       };
     }
+    case "everyState": {
+      const { change } = ca;
+      return {
+        ...c,
+        state: change(c.state),
+        history: {
+          past: c.history.past.map(change),
+          future: c.history.future.map(change),
+        },
+        lastCommitted: change(c.lastCommitted),
+      };
+    }
     case "openFolders": {
       const keep = (s: FigureState): FigureState => withoutUnplaced(s, ca.open);
       const past = c.history.past.map(keep);
@@ -239,6 +265,23 @@ export function useHistoryReducer(
     [dispatchCombined],
   );
 
+  const refreshFiles = useCallback(
+    (files: readonly OriginalFile[], saved: FigureState): FigureState => {
+      const { openFolders: open } = latestRef.current;
+      const done = new Map<FigureState, FigureState>();
+      // One object stays one object: `sealed` and "unsaved changes" compare
+      // them, and states share their images.
+      const change = (s: FigureState): FigureState => {
+        const next = done.get(s) ?? figureReducer(s, refresh(files), open);
+        done.set(s, next);
+        return next;
+      };
+      dispatchCombined({ kind: "everyState", change });
+      return change(saved);
+    },
+    [dispatchCombined],
+  );
+
   // Avoid stale-closure consumers reading canUndo/canRedo via refs.
   const ctrlRef = useRef<HistoryControls | null>(null);
   ctrlRef.current = {
@@ -248,6 +291,7 @@ export function useHistoryReducer(
     commitPause,
     current,
     setOpenFolders,
+    refreshFiles,
     canUndo:
       combined.history.past.length > 0 ||
       combined.state !== combined.lastCommitted,

@@ -13,11 +13,12 @@ import {
   type ExportSettings,
 } from "../export/export-options";
 import { sendOverlay } from "../export/overlay-tiles";
-import { changedOnDisk, CHECK_NEW_SIZE } from "../image/changed-on-disk";
+import { changedOnDisk } from "../image/changed-on-disk";
 import { oneMessage } from "../image/picked-files";
 import type { ImageLoadStatus } from "../image/working-copy-store";
 import { placedPoolImages } from "../model/canvas-dims";
 import { messageOf } from "../model/message-of";
+import { whatChanged, withFile } from "../model/original-file";
 import type { ImagePoolItem } from "../model/pool";
 import type { Figure } from "../model/types";
 import { exportLayout } from "../render/export-layout";
@@ -162,33 +163,25 @@ export function useFigureExport({
       message: oneMessage(
         changed.flatMap((c) => {
           const item = pool.get(c.imageId);
-          return item === undefined ? [] : [changedSentence(item, c)];
+          if (item === undefined) return [];
+          return stamps.has(item.id)
+            ? [changedSentence(item, c)]
+            : [readableSentence(item, c)];
         }),
       ),
     });
     onChanged(changed);
   };
 
-  /** The placed images' files, or null after saying why they can't be used. */
+  /** The placed images' files, or null after saying what is still loading. */
   const readyOriginals = (): ExportOriginal[] | null => {
-    const having = (s: ImageLoadStatus) =>
-      placed.filter((item) => imageStatus.get(item.id) === s);
-    const missing = having("missing");
-    if (missing.length > 0) {
-      stopForMissing(missing);
-      return null;
-    }
-    const [unreadable] = having("unreadable");
-    if (unreadable !== undefined) {
-      pushToast({
-        kind: "error",
-        message: `Export stopped: ${unreadable.filename} can't be read.`,
-      });
-      return null;
-    }
     const originals: ExportOriginal[] = [];
     for (const { id, filename, filePath, mime, width, height } of placed) {
-      const stamp = stamps.get(id);
+      const status = imageStatus.get(id);
+      // One without a picture goes along: main looks at its file, which can be
+      // there or readable again.
+      const hasFailed = status === "missing" || status === "unreadable";
+      const stamp = hasFailed ? null : stamps.get(id);
       if (stamp === undefined) {
         pushToast({ kind: "info", message: `${filename} is still loading.` });
         return null;
@@ -203,6 +196,9 @@ export function useFigureExport({
     format: ExportFormat,
     originals: ExportOriginal[],
   ): Promise<void> => {
+    const names = uncheckedScales(figure, pool);
+    if (names.length > 0 && !(await window.api.confirmScales(names))) return;
+    if (run.canceled) return;
     const { label, defaultName } = FORMATS[format];
     const size = format === "tiff" ? options.tiff : options.limited;
     const { exportId } = run;
@@ -284,13 +280,45 @@ export function useFigureExport({
 }
 
 function changedSentence(
-  { filename, width, height }: ImagePoolItem,
+  item: ImagePoolItem,
   { header }: ChangedOriginal,
 ): string {
-  const changed = changedOnDisk(filename);
+  const changed = changedOnDisk(item.filename);
   if (header === null) return `${changed} and can't be read any more.`;
-  const reloaded = `${changed}. It has been reloaded. Check the figure, then export again.`;
-  return header.width === width && header.height === height
-    ? reloaded
-    : `${reloaded} ${CHECK_NEW_SIZE}`;
+  const { filePath, mime } = item;
+  return [
+    `${changed}. It has been reloaded. Check the figure, then export again.`,
+    ...whatChanged(item, withFile(item, { ...header, filePath, mime })),
+  ].join(" ");
+}
+
+/** For an image that the editor has no picture of. */
+function readableSentence(
+  item: ImagePoolItem,
+  { header }: ChangedOriginal,
+): string {
+  const { filename, filePath, mime } = item;
+  if (header === null) return `Export stopped: ${filename} can't be read.`;
+  return [
+    `${filename} can be read again and has been loaded. Check the figure, then export again.`,
+    ...whatChanged(item, withFile(item, { ...header, filePath, mime })),
+  ].join(" ");
+}
+
+/** The images with a scale bar whose typed scale may not fit their file. */
+function uncheckedScales(
+  { annotations, panels }: Figure,
+  pool: ReadonlyMap<string, ImagePoolItem>,
+): string[] {
+  const measured = new Set(
+    annotations.flatMap((a) =>
+      a.kind === "scalebar" && a.lengthUnit !== "px" ? [a.panelId] : [],
+    ),
+  );
+  const names = panels.flatMap((p) => {
+    if (p.kind !== "image" || !measured.has(p.panelId!)) return [];
+    const item = pool.get(p.imageId);
+    return item?.calibration?.needsCheck === true ? [item.filename] : [];
+  });
+  return [...new Set(names)];
 }

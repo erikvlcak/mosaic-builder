@@ -28,6 +28,24 @@ const SAMPLE_IMG: ImagePoolItem = {
   bitDepth: 8,
 };
 
+it("a project has nothing that is only true of the file as it is now", () => {
+  const typed = { unit: "um", pixelsPerUnit: 2, source: "manual" } as const;
+  const item: ImagePoolItem = {
+    ...SAMPLE_IMG,
+    stamp: { bytes: 1, mtimeMs: 1 },
+    printScale: { unit: "um", pixelsPerUnit: 0.01, source: "tiff-meta" },
+    calibration: { ...typed, needsCheck: true },
+  };
+  const { state } = toMosaicFile({
+    state: { ...initialFigureState(), pool: [item] },
+    canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
+    appVersion: "0.1.0",
+  });
+  expect(state.pool).toStrictEqual([
+    { ...SAMPLE_IMG, calibration: { ...typed, needsCheck: true } },
+  ]);
+});
+
 describe("toMosaicFile", () => {
   it("emits schemaVersion=5, app=mosaic-builder, copies state through", () => {
     const f = toMosaicFile({
@@ -335,11 +353,11 @@ describe("relink round-trip (2.2)", () => {
       state,
       relinkPoolImage("img1", {
         filePath: "/Users/erik/proj/images/sample.png",
-        filename: "sample.png",
         mime: "image/png",
         width: 100,
         height: 100,
         bitDepth: 8,
+        stamp: { bytes: 2, mtimeMs: 2 },
       }),
     );
 

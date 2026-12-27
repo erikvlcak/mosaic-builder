@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { basename } from "../../basename";
 import { oneMessage, pageNotices } from "../../image/picked-files";
-import type { RelinkPatch } from "../../model/figure-actions";
 import { messageOf } from "../../model/message-of";
+import type { OriginalFile } from "../../model/original-file";
 
 export interface MissingEntry {
   imageId: string;
@@ -11,13 +10,13 @@ export interface MissingEntry {
 }
 
 /**
- * A successfully relinked image: the pool patch (new path, dims, mime, bit
- * depth) that must be committed to FigureState so the next save records the
- * new location instead of the stale broken path.
+ * A successfully relinked image: its new file, which must be committed to
+ * FigureState so the next save records the new location instead of the stale
+ * broken path.
  */
 export interface RelinkResolution {
   imageId: string;
-  patch: RelinkPatch;
+  file: OriginalFile;
 }
 
 interface Props {
@@ -60,17 +59,7 @@ export function RelinkModal({
         setError("No file selected.");
         return;
       }
-      const resolution: RelinkResolution = {
-        imageId: entry.imageId,
-        patch: {
-          filePath: f.filePath,
-          filename: basename(f.filePath),
-          mime: f.mime,
-          width: f.width,
-          height: f.height,
-          bitDepth: f.bitDepth,
-        },
-      };
+      const resolution = { imageId: entry.imageId, file: f };
       setResolved((prev) => {
         const next = new Map(prev);
         next.set(entry.imageId, resolution);

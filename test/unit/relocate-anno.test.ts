@@ -643,11 +643,11 @@ describe("labels follow their image", () => {
       () => [
         relinkPoolImage("img", {
           filePath: "/x/b.png",
-          filename: "b.png",
           mime: "image/png",
           width: 300,
           height: 500,
           bitDepth: 16,
+          stamp: { bytes: 2, mtimeMs: 2 },
         }),
       ],
     ],

@@ -2,6 +2,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { CalibrationModal } from "../../src/renderer/components/Annotations/CalibrationModal";
+import type { Calibration, ImagePoolItem } from "../../src/renderer/model/pool";
+import { image } from "../helpers/figures";
 
 describe("CalibrationModal", () => {
   beforeEach(() => {
@@ -20,8 +22,7 @@ describe("CalibrationModal", () => {
     render(
       <CalibrationModal
         bitmap={{ width: 2048, height: 1024 } as unknown as ImageBitmap}
-        imageId="img1"
-        imageWidth={8192}
+        image={{ ...image("img1"), width: 8192 }}
         onClose={vi.fn()}
         dispatch={dispatch}
       />,
@@ -47,5 +48,64 @@ describe("CalibrationModal", () => {
         source: "manual",
       },
     });
+  });
+
+  const PRINT: Calibration = {
+    unit: "um",
+    pixelsPerUnit: 300 / 25_400,
+    source: "tiff-meta",
+  };
+  const TYPED: Calibration = { unit: "um", pixelsPerUnit: 2, source: "manual" };
+
+  it.each<[string, string, Partial<ImagePoolItem>, RegExp, number]>([
+    [
+      "the resolution of a file that may mean paper",
+      "Use the file's scale",
+      { printScale: PRINT },
+      /300 pixels per inch \(84\.7 µm per pixel\)/,
+      PRINT.pixelsPerUnit,
+    ],
+    [
+      "a typed scale whose file has another size",
+      "Scale is right",
+      { calibration: { ...TYPED, needsCheck: true }, printScale: PRINT },
+      /another size in pixels/,
+      2,
+    ],
+  ])("takes %s with one click", (_what, button, more, text, pixelsPerUnit) => {
+    const dispatch = vi.fn();
+    const onCalibrated = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <CalibrationModal
+        bitmap={{ width: 200, height: 100 } as unknown as ImageBitmap}
+        image={{ ...image("img1"), ...more }}
+        onClose={onClose}
+        dispatch={dispatch}
+        onCalibrated={onCalibrated}
+      />,
+    );
+    expect(screen.getByText(text)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    const calibration = { unit: "um", pixelsPerUnit, source: "manual" };
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "SET_IMAGE_CALIBRATION",
+      imageId: "img1",
+      calibration,
+    });
+    expect(onCalibrated).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers nothing for an image without either", () => {
+    render(
+      <CalibrationModal
+        bitmap={{ width: 200, height: 100 } as unknown as ImageBitmap}
+        image={{ ...image("img1"), calibration: TYPED }}
+        onClose={vi.fn()}
+        dispatch={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId("calibration-offer")).toBeNull();
   });
 });

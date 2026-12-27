@@ -62,6 +62,7 @@ describe("preload API contract", () => {
       onMenuEvent: () => () => {},
       confirmDiscard: () => Promise.resolve("cancel"),
       confirmReload: () => Promise.resolve(false),
+      confirmScales: () => Promise.resolve(false),
       syncTabs: () => {},
       requestClose: () => {},
       onAppEvent: () => () => {},

@@ -19,6 +19,7 @@
   "include": [
     "src/main/**/*.ts",
     "src/preload/api.ts",
+    "src/renderer/basename.ts",
     "src/renderer/model/**/*.ts"
   ],
   "exclude": ["src/renderer/model/figure-derivations.ts"]

@@ -27,6 +27,7 @@ import {
   type CellCoord,
 } from "./merge";
 import type { Annotation, AnnotationKind } from "./annotations";
+import { withFile, type OriginalFile } from "./original-file";
 import { isTreeFile, pathKey } from "./paths";
 import type { Corner as AnnoCorner, GlobalAnnoStyle } from "./global-style";
 import { followImages, followPanels } from "./relocate-anno";
@@ -42,22 +43,6 @@ import {
   type GridLayout,
 } from "./grid-layout";
 
-/**
- * Fields refreshed when an image is relinked to a new file on disk. The new
- * file may differ from the original (re-exported, different format), so path,
- * dimensions, mime and bit depth are all replaced. Calibration is deliberately
- * NOT part of the patch — a user's manual calibration or the original TIFF's
- * embedded calibration should survive a relink, not be silently reset.
- */
-export interface RelinkPatch {
-  filePath: string;
-  filename: string;
-  mime: ImagePoolItem["mime"];
-  width: number;
-  height: number;
-  bitDepth: ImagePoolItem["bitDepth"];
-}
-
 export type FigureAction =
   | { type: "ADD_TO_POOL"; item: ImagePoolItem }
   | { type: "IMPORT_IMAGES"; items: ImagePoolItem[] }
@@ -69,7 +54,8 @@ export type FigureAction =
   | { type: "SWAP_PANELS"; aPanelId: string; bPanelId: string }
   | { type: "UNPLACE_PANELS"; panelIds: readonly string[] }
   | { type: "REMOVE_FROM_POOL"; imageIds: readonly string[] }
-  | { type: "RELINK_POOL_IMAGE"; imageId: string; patch: RelinkPatch }
+  | { type: "RELINK_POOL_IMAGE"; imageId: string; file: OriginalFile }
+  | { type: "REFRESH_FILES"; files: readonly OriginalFile[] }
   | { type: "RESIZE_GRID"; rows: number; cols: number }
   | { type: "SET_GUTTER_PX"; gutterPx: number }
   | { type: "SET_GUTTER_COLOR"; gutterColor: string }
@@ -159,8 +145,16 @@ export const removeFromPool = (imageIds: readonly string[]): FigureAction => ({
 });
 export const relinkPoolImage = (
   imageId: string,
-  patch: RelinkPatch,
-): FigureAction => ({ type: "RELINK_POOL_IMAGE", imageId, patch });
+  file: OriginalFile,
+): FigureAction => ({ type: "RELINK_POOL_IMAGE", imageId, file });
+/**
+ * Tells the images of these files what the files hold now. Only for
+ * `HistoryControls.refreshFiles`: dispatched, it would be an undo step.
+ */
+export const refreshFiles = (files: readonly OriginalFile[]): FigureAction => ({
+  type: "REFRESH_FILES",
+  files,
+});
 export const unplacePanels = (panelIds: readonly string[]): FigureAction => ({
   type: "UNPLACE_PANELS",
   panelIds,
@@ -419,6 +413,15 @@ function withEmptied(
   };
 }
 
+/** `s` with each image as `change` gives it, or `s` itself when none changes. */
+function withPool(
+  s: FigureState,
+  change: (item: ImagePoolItem) => ImagePoolItem,
+): FigureState {
+  const pool = s.pool.map(change);
+  return pool.every((item, i) => item === s.pool[i]) ? s : { ...s, pool };
+}
+
 /** `s` with the annotation added, or `s` itself when it isn't valid there. */
 function withAnnotation(s: FigureState, ann: Annotation): FigureState {
   // Dedup by id.
@@ -509,13 +512,18 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
     }
 
     case "RELINK_POOL_IMAGE": {
-      const item = s.pool.find((p) => p.id === a.imageId);
-      if (item === undefined) return s;
-      const next = { ...item, ...a.patch };
-      const fields = Object.keys(a.patch) as (keyof typeof a.patch)[];
-      if (fields.every((k) => next[k] === item[k])) return s;
-      const pool = s.pool.map((p) => (p === item ? next : p));
-      return { ...s, pool };
+      return withPool(s, (item) =>
+        item.id === a.imageId ? withFile(item, a.file) : item,
+      );
+    }
+
+    case "REFRESH_FILES": {
+      const files = new Map(a.files.map((f) => [pathKey(f.filePath), f]));
+      return withPool(s, (item) => {
+        const file = files.get(pathKey(item.filePath));
+        if (file === undefined) return item;
+        return withFile(item, { ...file, filePath: item.filePath });
+      });
     }
 
     case "SWAP_PANELS": {
@@ -936,24 +944,19 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
     }
 
     case "SET_IMAGE_CALIBRATION": {
-      const idx = s.pool.findIndex((p) => p.id === a.imageId);
-      if (idx < 0) return s;
-      const item = s.pool[idx]!;
-      if (a.calibration === null) {
-        if (item.calibration === undefined) return s;
-        const next: ImagePoolItem = { ...item };
-        delete next.calibration;
-        const pool = s.pool.slice();
-        pool[idx] = next;
-        return { ...s, pool };
-      }
-      const ppu = a.calibration.pixelsPerUnit;
+      const target = s.pool.find((p) => p.id === a.imageId);
+      if (target === undefined) return s;
+      const { calibration } = a;
+      const ppu = calibration?.pixelsPerUnit ?? 1;
       if (!Number.isFinite(ppu) || ppu <= 0) return s;
-      if (sameValue(item.calibration, a.calibration)) return s;
-      const next: ImagePoolItem = { ...item, calibration: a.calibration };
-      const pool = s.pool.slice();
-      pool[idx] = next;
-      return { ...s, pool };
+      const key = pathKey(target.filePath);
+      // One file has one scale, however many panels show it.
+      return withPool(s, (item) => {
+        if (pathKey(item.filePath) !== key) return item;
+        const { calibration: old, ...rest } = item;
+        if (sameValue(old, calibration ?? undefined)) return item;
+        return calibration === null ? rest : { ...rest, calibration };
+      });
     }
 
     case "SET_PANEL_HIDDEN": {

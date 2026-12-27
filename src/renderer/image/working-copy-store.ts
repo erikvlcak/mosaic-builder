@@ -1,5 +1,7 @@
-import type { FileStamp } from "../../preload/api";
+import type { FileStamp, ImageHeader } from "../../preload/api";
+import type { OriginalFile } from "../model/original-file";
 import type { ImageMime, ImagePoolItem } from "../model/pool";
+import { sameValue } from "../model/same-value";
 
 export type ImageLoadStatus = "loading" | "unreadable" | "missing";
 
@@ -10,7 +12,7 @@ export interface LoadProgress {
 }
 
 export type LoadedCopy =
-  | { ok: true; bitmap: ImageBitmap; stamp: FileStamp }
+  | { ok: true; bitmap: ImageBitmap; header: ImageHeader }
   | { ok: false; reason: "missing" | "unreadable" };
 
 /** An image is in `bitmaps` or in `status`, never in both. */
@@ -26,10 +28,19 @@ export interface WorkingCopySnapshot {
 }
 
 export interface WorkingCopyStore {
-  /** Follows the pool: drops what left it, loads what it has no picture of. */
+  /**
+   * Follows the pool: drops what left it, loads what it has no picture of, and
+   * loads again what the pool describes from another state of the file.
+   */
   sync: (pool: readonly ImagePoolItem[]) => void;
   /** Loads images again whose file may have changed under the same path. */
   reload: (imageIds: readonly string[]) => void;
+  /**
+   * Tries what failed once more: a file can become readable, or come back with
+   * its drive, without anything telling. The images keep their marks meanwhile,
+   * because this happens again and again.
+   */
+  retryFailed: () => void;
   subscribe: (listener: () => void) => () => void;
   getSnapshot: () => WorkingCopySnapshot;
   /** Only empties the store: StrictMode mounts again and syncs after it. */
@@ -39,22 +50,31 @@ export interface WorkingCopyStore {
 interface Entry {
   readonly filePath: string;
   readonly mime: ImageMime;
+  /** The file as the pool describes it. */
+  wanted: FileStamp | undefined;
   /** Stays true while its load runs, until a result arrives. */
   waiting: boolean;
   bitmap: ImageBitmap | null;
   stamp: FileStamp | null;
+  /** Of the last try, also while the next one waits. */
   failure: "missing" | "unreadable" | null;
 }
 
 interface RunningLoad {
   readonly id: string;
   readonly filePath: string;
+  readonly wanted: FileStamp | undefined;
   /** Asked to reload meanwhile: it may have read the file's old content. */
   outdated: boolean;
 }
 
+/**
+ * `onRead` gets what each file held when its picture was made, before that
+ * picture is in the snapshot: the scale has to change along with it.
+ */
 export function createWorkingCopyStore(
   load: (filePath: string, mime: ImageMime) => Promise<LoadedCopy>,
+  onRead: (file: OriginalFile) => void = () => {},
 ): WorkingCopyStore {
   let entries = new Map<string, Entry>();
   let running: RunningLoad | null = null;
@@ -79,6 +99,22 @@ export function createWorkingCopyStore(
     );
   }
 
+  /** Whether a result was read before the file became what the pool has now. */
+  function isOlder(copy: LoadedCopy, entry: Entry, load: RunningLoad): boolean {
+    if (sameValue(entry.wanted, load.wanted)) return false;
+    return !(copy.ok && sameValue(copy.header.stamp, entry.wanted));
+  }
+
+  function isRetry(entry: Entry): boolean {
+    return entry.waiting && entry.failure !== null;
+  }
+
+  function askAgain(entry: Entry): void {
+    entry.waiting = true;
+    entry.stamp = null;
+    entry.failure = null;
+  }
+
   function retireBitmap(entry: Entry): void {
     if (entry.bitmap !== null) replaced.push(entry.bitmap);
     entry.bitmap = null;
@@ -88,8 +124,9 @@ export function createWorkingCopyStore(
     if (running !== null) return false;
     for (const [id, entry] of entries) {
       if (!entry.waiting) continue;
-      running = { id, filePath: entry.filePath, outdated: false };
-      startedSinceIdle += 1;
+      const { filePath, wanted } = entry;
+      running = { id, filePath, wanted, outdated: false };
+      if (!isRetry(entry)) startedSinceIdle += 1;
       void run(entry.filePath, entry.mime);
       return true;
     }
@@ -110,7 +147,9 @@ export function createWorkingCopyStore(
   function finish(copy: LoadedCopy): void {
     let served: Entry | undefined;
     for (const [id, entry] of entries) {
-      if (isServed(id, entry)) served = entry;
+      if (isServed(id, entry) && !isOlder(copy, entry, running!)) {
+        served = entry;
+      }
     }
     running = null;
 
@@ -118,8 +157,11 @@ export function createWorkingCopyStore(
       retireBitmap(served);
       served.waiting = false;
       if (copy.ok) {
+        const { pages: _pages, ...header } = copy.header;
         served.bitmap = copy.bitmap;
-        served.stamp = copy.stamp;
+        served.stamp = header.stamp;
+        served.failure = null;
+        onRead({ ...header, filePath: served.filePath, mime: served.mime });
       } else {
         served.failure = copy.reason;
       }
@@ -138,21 +180,25 @@ export function createWorkingCopyStore(
     let anyWaiting = false;
     let toStart = 0;
     for (const [id, entry] of entries) {
-      if (entry.waiting) {
+      if (entry.waiting && !isRetry(entry)) {
         anyWaiting = true;
         if (!isServed(id, entry)) toStart += 1;
       }
       if (entry.stamp !== null) stamps.set(id, entry.stamp);
       if (entry.bitmap !== null) bitmaps.set(id, entry.bitmap);
-      else if (entry.waiting) status.set(id, "loading");
       else if (entry.failure !== null) status.set(id, entry.failure);
+      else if (entry.waiting) status.set(id, "loading");
     }
     return {
       bitmaps,
       status,
       stamps,
       progress: anyWaiting
-        ? { current: startedSinceIdle, total: startedSinceIdle + toStart }
+        ? {
+            // None is started yet while a retry runs.
+            current: Math.max(1, startedSinceIdle),
+            total: startedSinceIdle + toStart,
+          }
         : null,
     };
   }
@@ -176,12 +222,20 @@ export function createWorkingCopyStore(
         const known = previous.get(item.id);
         if (known !== undefined && known.filePath === item.filePath) {
           entries.set(item.id, known);
+          const { stamp } = item;
+          if (stamp === undefined || sameValue(stamp, known.wanted)) continue;
+          known.wanted = stamp;
+          // The pool can also have learned it from this very picture.
+          if (known.waiting || sameValue(stamp, known.stamp)) continue;
+          askAgain(known);
+          changed = true;
           continue;
         }
         changed = true;
         entries.set(item.id, {
           filePath: item.filePath,
           mime: item.mime,
+          wanted: item.stamp,
           waiting: true,
           bitmap: null,
           stamp: null,
@@ -203,10 +257,8 @@ export function createWorkingCopyStore(
       for (const id of imageIds) {
         const entry = entries.get(id);
         if (entry === undefined) continue;
-        if (!entry.waiting) {
-          entry.waiting = true;
-          entry.stamp = null;
-          entry.failure = null;
+        if (!entry.waiting || isRetry(entry)) {
+          askAgain(entry);
         } else if (running !== null && isServed(id, entry)) {
           running.outdated = true;
         } else {
@@ -217,6 +269,15 @@ export function createWorkingCopyStore(
       if (!changed) return;
       startNext();
       publish();
+    },
+
+    retryFailed: () => {
+      const failed = [...entries.values()].filter(
+        (entry) => entry.failure !== null && !entry.waiting,
+      );
+      if (failed.length === 0) return;
+      for (const entry of failed) entry.waiting = true;
+      if (startNext()) publish();
     },
 
     subscribe: (listener) => {

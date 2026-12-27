@@ -12,6 +12,7 @@ const FOUND: OpenedImageDto = {
   bitDepth: 16,
   pages: 1,
   calibration: { unit: "um", pixelsPerUnit: 4, source: "tiff-meta" },
+  stamp: { bytes: 1, mtimeMs: 1 },
 };
 const REFUSAL =
   "depth.tif could not be opened: 32-bit images are not supported.";
@@ -50,26 +51,14 @@ async function pick(answer: () => Promise<OpenImagesResult>): Promise<void> {
 }
 
 describe("RelinkModal", () => {
-  it("takes the path, size and depth from the header, not the calibration (B-keep6)", async () => {
+  it("hands on what the located file holds", async () => {
     const onRelinked = open();
     await pick(() =>
       Promise.resolve({ canceled: false, files: [FOUND], refused: [] }),
     );
     fireEvent.click(done());
     expect(onRelinked).toHaveBeenCalledWith(
-      [
-        {
-          imageId: "a",
-          patch: {
-            filePath: "/new/cells-v2.tif",
-            filename: "cells-v2.tif",
-            mime: "image/tiff",
-            width: 40000,
-            height: 25000,
-            bitDepth: 16,
-          },
-        },
-      ],
+      [{ imageId: "a", file: FOUND }],
       [],
     );
   });

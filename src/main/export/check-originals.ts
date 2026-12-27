@@ -1,9 +1,5 @@
-import type {
-  ChangedOriginal,
-  ExportOriginal,
-  FileStamp,
-} from "../../preload/api";
-import { fileStamp } from "../file-stamp";
+import type { ChangedOriginal, ExportOriginal } from "../../preload/api";
+import { sameValue } from "../../renderer/model/same-value";
 import type { ProbeImage } from "../images/helper-host";
 import { ImageRefusedError } from "../images/refused";
 
@@ -40,23 +36,15 @@ async function checkOriginal(
   probe: ProbeImage,
 ): Promise<ChangedOriginal | string | null> {
   try {
-    const sameFile = isSame(await fileStamp(filePath), stamp);
     const header = await probe(filePath, mime);
-    // Undo can bring back the size that a replaced file had before.
+    const sameFile = sameValue(header.stamp, stamp);
+    // The layout was made for it, whatever the stamp says.
     const sameSize = header.width === width && header.height === height;
     return sameFile && sameSize ? null : { imageId, header };
   } catch (err) {
+    const isMissing =
+      err instanceof ImageRefusedError && err.code === "missing";
     // Otherwise it is there, but no longer an image that can be read.
-    return isMissing(err) ? imageId : { imageId, header: null };
+    return isMissing ? imageId : { imageId, header: null };
   }
-}
-
-function isSame(a: FileStamp, b: FileStamp): boolean {
-  return a.bytes === b.bytes && a.mtimeMs === b.mtimeMs;
-}
-
-function isMissing(err: unknown): boolean {
-  return err instanceof ImageRefusedError
-    ? err.code === "missing"
-    : (err as NodeJS.ErrnoException).code === "ENOENT";
 }

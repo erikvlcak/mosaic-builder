@@ -55,6 +55,8 @@ interface Props {
   onHoleClick: (row: number, col: number) => void;
   /** Click on the crop badge of a panel that has a non-default crop. */
   onPanelCropBadgeClick?: (panelId: string) => void;
+  /** The badge of a panel whose typed scale is yet to be checked. */
+  onPanelScaleBadgeClick?: (imageId: string) => void;
   /** Click on an empty panel's centred browse target — opens the picker. */
   onPanelBrowseClick?: (panelId: string) => void;
   /**
@@ -90,6 +92,7 @@ function GridCellsImpl({
   onPanelDoubleClick,
   onHoleClick,
   onPanelCropBadgeClick,
+  onPanelScaleBadgeClick,
   onPanelBrowseClick,
   onTrackWeightChange,
   onTrackWeightDone,
@@ -115,6 +118,9 @@ function GridCellsImpl({
   );
   const rects = state.panels.map(
     (p) => panelRectMap[p.id] ?? { x: 0, y: 0, w: 0, h: 0 },
+  );
+  const unchecked = new Set(
+    state.pool.filter((i) => i.calibration?.needsCheck).map((i) => i.id),
   );
   const holes = cellsWithoutPanel(state.panels, state.rows, state.cols);
 
@@ -378,6 +384,20 @@ function GridCellsImpl({
                 }}
               >
                 ✂
+              </button>
+            )}
+            {panel.imageId !== undefined && unchecked.has(panel.imageId) && (
+              <button
+                type="button"
+                className="grid-panel-scale-badge"
+                title="The file has another size in pixels since its scale was typed"
+                onClick={(e) => {
+                  // As the crop badge: not a click on the panel.
+                  e.stopPropagation();
+                  onPanelScaleBadgeClick?.(panel.imageId!);
+                }}
+              >
+                Check scale
               </button>
             )}
             {!occupied && !isHidden && onPanelBrowseClick !== undefined && (

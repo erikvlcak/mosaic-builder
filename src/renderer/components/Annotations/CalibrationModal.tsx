@@ -6,7 +6,7 @@
  * COORDINATE NOTE: M6 calibrates against the RAW source image (no panel
  * transform applied). This is the simplest, most predictable mapping —
  * modal-canvas px → source-px is a straight proportional scale by
- * `imageWidth / modalCanvasW`. `imageWidth` is the ORIGINAL's width: `bitmap`
+ * `image.width / modalCanvasW`. `image.width` is the ORIGINAL's width: `bitmap`
  * may be a smaller copy, and calibration is per px of the original (design
  * D7). The `figureToSource` helper in coords.ts is intended for a future
  * "calibrate from panel view" mode (M7+).
@@ -16,13 +16,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Dispatch } from "react";
 import type { FigureAction } from "../../model/figure-actions";
 import { setImageCalibration } from "../../model/figure-actions";
+import type { Calibration, ImagePoolItem } from "../../model/pool";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 
 interface Props {
   bitmap: ImageBitmap;
-  imageId: string;
-  /** Width of the original, in px. */
-  imageWidth: number;
+  image: ImagePoolItem;
   onClose: () => void;
   dispatch: Dispatch<FigureAction>;
   /**
@@ -33,8 +32,33 @@ interface Props {
   onCalibrated?: (imageId: string) => void;
 }
 
+const MICROMETERS_PER_INCH = 25_400;
+
 const MAX_W = 480;
 const MAX_H = 480;
+
+/** A scale that only the user can say is right, with what to know about it. */
+function scaleOffer({
+  calibration,
+  printScale,
+}: ImagePoolItem): { text: string; label: string; scale: Calibration } | null {
+  if (calibration?.needsCheck === true) {
+    return {
+      text: "The file has another size in pixels since its scale was typed. The scale is still right if the image was only cropped.",
+      label: "Scale is right",
+      scale: calibration,
+    };
+  }
+  if (printScale === undefined) return null;
+  const { pixelsPerUnit } = printScale;
+  const perInch = Math.round(pixelsPerUnit * MICROMETERS_PER_INCH);
+  const size = (1 / pixelsPerUnit).toFixed(1);
+  return {
+    text: `The file says ${perInch} pixels per inch (${size} µm per pixel). That is often only the size to print it at.`,
+    label: "Use the file's scale",
+    scale: printScale,
+  };
+}
 
 interface ClickPt {
   /** Modal-canvas px (top-left origin). */
@@ -44,8 +68,7 @@ interface ClickPt {
 
 export function CalibrationModal({
   bitmap,
-  imageId,
-  imageWidth,
+  image,
   onClose,
   dispatch,
   onCalibrated,
@@ -96,7 +119,7 @@ export function CalibrationModal({
       setError("Length must be a positive number.");
       return;
     }
-    const srcScale = imageWidth / canvasW;
+    const srcScale = image.width / canvasW;
     const sx1 = pts[0]!.cx * srcScale;
     const sy1 = pts[0]!.cy * srcScale;
     const sx2 = pts[1]!.cx * srcScale;
@@ -107,15 +130,14 @@ export function CalibrationModal({
       return;
     }
     const lenInUm = unit === "mm" ? lenVal * 1000 : lenVal;
-    const pixelsPerUnit = srcDist / lenInUm;
+    save({ unit: "um", pixelsPerUnit: srcDist / lenInUm });
+  }
+
+  function save({ unit, pixelsPerUnit }: Omit<Calibration, "source">): void {
     dispatch(
-      setImageCalibration(imageId, {
-        unit: "um",
-        pixelsPerUnit,
-        source: "manual",
-      }),
+      setImageCalibration(image.id, { unit, pixelsPerUnit, source: "manual" }),
     );
-    onCalibrated?.(imageId);
+    onCalibrated?.(image.id);
     onClose();
   }
 
@@ -140,6 +162,8 @@ export function CalibrationModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pts, length, unit, documentActive]);
 
+  const offer = scaleOffer(image);
+
   return (
     <div
       data-testid="calibration-backdrop"
@@ -158,6 +182,18 @@ export function CalibrationModal({
           Click two points on a feature of known length (e.g. an existing scale
           bar in the image), then enter that length below.
         </p>
+        {offer !== null && (
+          <div className="calibration-offer" data-testid="calibration-offer">
+            <span>{offer.text}</span>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => save(offer.scale)}
+            >
+              {offer.label}
+            </button>
+          </div>
+        )}
         <div style={{ position: "relative", display: "inline-block" }}>
           <canvas
             ref={canvasRef}

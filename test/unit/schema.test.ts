@@ -204,6 +204,31 @@ describe("validateMosaicFile", () => {
     if (!r.ok) expect(r.error).toMatch(/strokeStyle/);
   });
 
+  it.each([
+    [true, true],
+    [undefined, true],
+    ["yes", false],
+  ])("reads a scale whose needsCheck is %s: %s", (needsCheck, ok) => {
+    const calibration = { unit: "um", pixelsPerUnit: 1, source: "manual" };
+    const pool = [
+      {
+        id: "a",
+        filename: "a.png",
+        filePath: "/a.png",
+        mime: "image/png",
+        width: 1,
+        height: 1,
+        bitDepth: 8,
+        calibration: { ...calibration, needsCheck },
+      },
+    ];
+    const result = validateMosaicFile({
+      ...MIN_VALID,
+      state: { ...MIN_VALID.state, pool },
+    });
+    expect(result.ok).toBe(ok);
+  });
+
   it("rejects missing schemaVersion with a descriptive error", () => {
     const bad = { ...MIN_VALID } as Record<string, unknown>;
     delete bad.schemaVersion;

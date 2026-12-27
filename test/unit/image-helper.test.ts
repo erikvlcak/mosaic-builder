@@ -57,14 +57,15 @@ function withFakes() {
 }
 
 function header(width: number): ImageHeader {
-  return { width, height: 1, bitDepth: 8, pages: 1 };
+  const stamp = { bytes: 1, mtimeMs: 1 };
+  return { width, height: 1, bitDepth: 8, pages: 1, stamp };
 }
 
 const COPY: WorkingCopyDto = {
   width: 1,
   height: 1,
   rgba: new Uint8Array(4),
-  stamp: { bytes: 1, mtimeMs: 1 },
+  header: header(1),
 };
 
 /** Lets everything that is ready to run do so. */
@@ -214,7 +215,7 @@ describe("with the real reader behind it", () => {
     await sharp({
       create: { width: 3000, height: 30, channels: 3, background: "red" },
     }).toFile(file);
-    expect(await helper.probe(file, PNG)).toEqual({
+    expect(await helper.probe(file, PNG)).toMatchObject({
       width: 3000,
       height: 30,
       bitDepth: 8,

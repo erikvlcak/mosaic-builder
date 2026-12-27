@@ -180,7 +180,11 @@ export function App(): JSX.Element {
       {tabMenu !== null && (
         <TabMenu menu={tabMenu} tabs={tabs} onClose={() => setTabMenu(null)} />
       )}
-      <ToastTray toasts={toasts.toasts} onDismiss={toasts.dismiss} />
+      <ToastTray
+        toasts={toasts.toasts}
+        onDismiss={toasts.dismiss}
+        onHold={toasts.hold}
+      />
     </main>
   );
 }

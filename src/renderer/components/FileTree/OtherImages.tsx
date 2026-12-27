@@ -44,7 +44,7 @@ export const OtherImages = memo(function OtherImages({
     <section className="other-images" aria-label="Other images">
       <h2 className="section-heading">Other images</h2>
       <ul ref={listRef}>
-        {images.map(({ path, name, mime, imageIds }) => {
+        {images.map(({ path, name, mime, imageIds, stamp }) => {
           const key = pathKey(path);
           const placed = used.get(key) ?? 0;
           return (
@@ -52,6 +52,7 @@ export const OtherImages = memo(function OtherImages({
               <FileRow
                 path={path}
                 mime={mime}
+                stamp={stamp}
                 name={name}
                 depth={0}
                 used={placed}

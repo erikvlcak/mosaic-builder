@@ -5,7 +5,13 @@ export interface TiffBytesOptions {
   sampleFormat?: number;
   compression?: number;
   photometric?: number;
-  resolution?: { num: number; den: number; unit: number };
+  resolution?: {
+    num: number;
+    den: number;
+    unit: number;
+    /** The vertical one, where it differs. Classic TIFF only. */
+    vertical?: number;
+  };
   bigTiff?: boolean;
   littleEndian?: boolean;
   pixels: Uint8Array;
@@ -45,7 +51,8 @@ export function tiffBytes(opts: TiffBytesOptions): Buffer {
     [279, LONG, stripBytes],
   ];
   if (resolution !== undefined) {
-    tags.push([282, RATIONAL, resolution.num], [283, RATIONAL, resolution.num]);
+    const { num, vertical = num } = resolution;
+    tags.push([282, RATIONAL, num], [283, RATIONAL, vertical]);
     tags.push([296, SHORT, resolution.unit]);
   }
   if (opts.sampleFormat !== undefined) {
@@ -58,7 +65,7 @@ export function tiffBytes(opts: TiffBytesOptions): Buffer {
   const slotBytes = bigTiff ? 8 : 4;
   const rationalAt =
     tableAt + countBytes + tags.length * entryBytes + slotBytes;
-  const pixelsAt = rationalAt + (resolution !== undefined && !bigTiff ? 8 : 0);
+  const pixelsAt = rationalAt + (resolution !== undefined && !bigTiff ? 16 : 0);
 
   const out = Buffer.alloc(pixelsAt + pixels.length);
   const view = new DataView(out.buffer, out.byteOffset, out.length);
@@ -93,8 +100,8 @@ export function tiffBytes(opts: TiffBytesOptions): Buffer {
     } else if (type === LONG) {
       u32(slotAt, tag === 273 ? pixelsAt : value);
     } else {
-      const rational = bigTiff ? slotAt : rationalAt;
-      if (!bigTiff) u32(slotAt, rationalAt);
+      const rational = bigTiff ? slotAt : rationalAt + (tag === 283 ? 8 : 0);
+      if (!bigTiff) u32(slotAt, rational);
       u32(rational, value);
       u32(rational + 4, resolution!.den);
     }

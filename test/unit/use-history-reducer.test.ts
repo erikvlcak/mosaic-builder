@@ -30,6 +30,7 @@ import {
   unplacePanel,
   type FigureAction,
 } from "../../src/renderer/model/figure-actions";
+import type { OriginalFile } from "../../src/renderer/model/original-file";
 import { TRANSIENT_ACTIONS } from "../../src/renderer/state/use-history-reducer";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
@@ -447,6 +448,13 @@ describe("open folders", () => {
         act(() => actions.forEach((a) => result.current[1](a))),
       open: (...folders: string[]) =>
         act(() => result.current[2].setOpenFolders(folders)),
+      refresh: (file: OriginalFile, saved = result.current[0]) => {
+        let now = saved;
+        act(() => {
+          now = result.current[2].refreshFiles([file], saved);
+        });
+        return now;
+      },
       undo: () => act(() => result.current[2].undo()),
       redo: () => act(() => result.current[2].redo()),
     };
@@ -586,6 +594,53 @@ describe("open folders", () => {
     expect(h.state()).toBe(placed);
   });
 
+  it("what a file holds now is no step, and neither Undo nor Redo takes it back", () => {
+    const h = setup();
+    const sizes = () => h.state().pool.map((item) => item.width);
+    h.dispatch(placeImages([image("a"), image("b")], "panel-1"));
+    h.dispatch(setOuterGutter(false));
+    h.dispatch(setOuterGutter(true));
+    h.undo();
+    const { filePath, mime, height, bitDepth } = image("a");
+    const stamp = { bytes: 2, mtimeMs: 2 };
+    const now = { filePath, mime, width: 7, height, bitDepth, stamp };
+    h.refresh(now);
+    expect(sizes()).toEqual([7, 200]);
+    h.redo();
+    expect([sizes(), h.state().outerGutter]).toEqual([[7, 200], true]);
+    h.undo();
+    h.undo();
+    expect([sizes(), h.state().outerGutter]).toEqual([[7, 200], true]);
+    h.undo();
+    expect(sizes()).toEqual([]);
+    h.redo();
+    expect(sizes()).toEqual([7, 200]);
+  });
+
+  it("a changed file leaves a figure without changes as it is", () => {
+    const h = setup();
+    h.dispatch(placeImages([image("a")], "panel-1"));
+    const saved = h.state();
+    h.dispatch(setOuterGutter(false));
+    const { filename: _name, id: _id, ...file } = image("a");
+    const stamp = { bytes: 2, mtimeMs: 2 };
+    const now = h.refresh({ ...file, width: 7, stamp }, saved);
+    expect(h.state()).not.toBe(now);
+    h.undo();
+    expect(h.state()).toBe(now);
+  });
+
+  it("a changed file leaves an open edit open", () => {
+    const h = setup();
+    h.dispatch(placeImages([image("a")], "panel-1"));
+    h.dispatch(setGutterPx(30));
+    const { filename: _name, id: _id, ...file } = image("a");
+    const stamp = { bytes: 2, mtimeMs: 2 };
+    h.refresh({ ...file, width: 7, stamp });
+    h.undo();
+    expect([h.state().gutterPx, h.state().pool[0]?.width]).toEqual([12, 7]);
+  });
+
   it("opening a folder in a loaded project leaves nothing to undo", () => {
     const h = setup();
     const pool = [inFolder("a"), image("other")];
@@ -636,6 +691,8 @@ describe("TRANSIENT_ACTIONS categorization is exhaustive", () => {
       UNPLACE_PANELS: "history",
       REMOVE_FROM_POOL: "history",
       RELINK_POOL_IMAGE: "history",
+      // Never dispatched: `refreshFiles` puts it into every state.
+      REFRESH_FILES: "history",
       RESIZE_GRID: "history",
       // Field-driven: dispatched on every keystroke, or every movement in the
       // color picker; coalesced on commit().

@@ -8,13 +8,18 @@ import type {
   MosaicApi,
   StartExportResult,
 } from "../../src/preload/api";
+import { newScaleBar } from "../../src/renderer/components/Annotations/new-annotation";
 import { DEFAULT_EXPORT_SETTINGS } from "../../src/renderer/export/export-options";
 import * as overlay from "../../src/renderer/export/overlay-tiles";
 import { useFigureExport } from "../../src/renderer/hooks/useFigureExport";
+import { initialDefaultScalebarStyle } from "../../src/renderer/model/default-scalebar-style";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
-import type { Figure } from "../../src/renderer/model/types";
+import type {
+  Figure,
+  ResolvedAnnotation,
+} from "../../src/renderer/model/types";
 
 const STAMP = { bytes: 10, mtimeMs: 20 };
 
@@ -52,6 +57,7 @@ let start: (request: ExportRequest) => Promise<StartExportResult>;
 let finish: () => Promise<ExportResult>;
 let sayProgress: (progress: ExportProgress) => void;
 const cancelExport = vi.fn();
+const confirmScales = vi.fn<MosaicApi["confirmScales"]>();
 const push = vi.fn();
 const onMissing = vi.fn();
 const onChanged = vi.fn();
@@ -75,6 +81,7 @@ beforeEach(() => {
     addExportOverlay: () => Promise.resolve(true),
     finishExport: () => finish(),
     cancelExport,
+    confirmScales,
     onExportProgress: (handler) => {
       sayProgress = handler;
       return () => {
@@ -330,7 +337,7 @@ describe("useFigureExport: originals", () => {
     [
       "another size",
       { width: 100, height: 90 },
-      `${RELOADED} Its size in pixels is different, so check the crop and scale bar.`,
+      `${RELOADED} Its size in pixels is different, so check the crop.`,
     ],
     [
       "nothing readable",
@@ -338,7 +345,12 @@ describe("useFigureExport: originals", () => {
       "a.tif changed on disk since you added it and can't be read any more.",
     ],
   ])("stops for a changed file with %s (B13)", async (_name, dims, message) => {
-    const header = dims && { ...dims, bitDepth: 16 as const, pages: 1 };
+    const header = dims && {
+      ...dims,
+      bitDepth: 16 as const,
+      pages: 1,
+      stamp: { bytes: 11, mtimeMs: 20 },
+    };
     const changed = [{ imageId: "a", header }];
     start = () =>
       Promise.resolve({
@@ -353,21 +365,106 @@ describe("useFigureExport: originals", () => {
     expect(onChanged).toHaveBeenCalledWith(changed);
   });
 
-  it.each([
-    ["missing", "Export stopped: a.tif is missing."],
-    ["unreadable", "Export stopped: a.tif can't be read."],
-    ["loading", "a.tif is still loading."],
-  ] as const)(
-    "doesn't ask main while a placed image is %s",
-    async (status, message) => {
-      const { result } = setUp({
-        imageStatus: new Map([["a", status]]),
-        stamps: new Map(),
+  it("doesn't ask main while a placed image is loading", async () => {
+    const { result } = setUp({
+      imageStatus: new Map([["a", "loading"]]),
+      stamps: new Map(),
+    });
+    await act(() => result.current.run("png"));
+    expect(requests).toHaveLength(0);
+    expect(toasts().map((t) => t.message)).toEqual(["a.tif is still loading."]);
+  });
+
+  describe.each(["missing", "unreadable"] as const)(
+    "of an image that was %s when it was loaded",
+    (status) => {
+      const header = {
+        width: 100,
+        height: 100,
+        bitDepth: 16 as const,
+        pages: 1,
+        stamp: STAMP,
+      };
+      const failed = () =>
+        setUp({ imageStatus: new Map([["a", status]]), stamps: new Map() });
+
+      it("are looked at again, and loaded when they are fine", async () => {
+        const changed = [{ imageId: "a", header }];
+        start = () =>
+          Promise.resolve({
+            ok: false,
+            reason: "originals",
+            missing: [],
+            changed,
+          });
+        const { result } = failed();
+        await act(() => result.current.run("png"));
+        expect(requests[0]!.originals[0]!.stamp).toBeNull();
+        expect(toasts()).toEqual([
+          {
+            kind: "error",
+            message:
+              "a.tif can be read again and has been loaded. Check the figure, then export again.",
+          },
+        ]);
+        expect(onChanged).toHaveBeenCalledWith(changed);
       });
-      await act(() => result.current.run("png"));
-      expect(requests).toHaveLength(0);
-      expect(toasts().map((t) => t.message)).toEqual([message]);
-      expect(onMissing).toHaveBeenCalledTimes(status === "missing" ? 1 : 0);
+
+      it.each([
+        [
+          "missing",
+          { missing: ["a"], changed: [] },
+          "Export stopped: a.tif is missing.",
+        ],
+        [
+          "unreadable",
+          { missing: [], changed: [{ imageId: "a", header: null }] },
+          "Export stopped: a.tif can't be read.",
+        ],
+      ])("stop the export when they are %s now", async (_n, found, message) => {
+        start = () =>
+          Promise.resolve({ ok: false, reason: "originals", ...found });
+        const { result } = failed();
+        await act(() => result.current.run("png"));
+        expect(toasts()).toEqual([{ kind: "error", message }]);
+      });
     },
   );
+});
+
+describe("useFigureExport: a typed scale that is yet to be checked", () => {
+  const bar: ResolvedAnnotation = {
+    ...newScaleBar("p1", "a", initialDefaultScalebarStyle()),
+    resolvedPanelId: "p1",
+  };
+  const marked: ImagePoolItem = {
+    ...image("a"),
+    calibration: {
+      unit: "um",
+      pixelsPerUnit: 1,
+      source: "manual",
+      needsCheck: true,
+    },
+  };
+  const run = async (more: Partial<Params>) => {
+    const { result } = setUp({ pool: new Map([["a", marked]]), ...more });
+    await act(() => result.current.run("png"));
+  };
+
+  it.each([true, false])(
+    "is asked about, and the answer %s counts",
+    async (goOn) => {
+      confirmScales.mockResolvedValueOnce(goOn);
+      await run({ figure: { ...FIGURE, annotations: [bar] } });
+      expect(confirmScales).toHaveBeenCalledWith(["a.tif"]);
+      expect(requests).toHaveLength(goOn ? 1 : 0);
+      expect(toasts()).toHaveLength(goOn ? 1 : 0);
+    },
+  );
+
+  it("doesn't matter while no scale bar uses it", async () => {
+    await run({});
+    expect(confirmScales).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(1);
+  });
 });
