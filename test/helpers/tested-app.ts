@@ -1,5 +1,7 @@
 /** Drives the built app in a real window, for the tests in `test/e2e`. */
 
+import { execFileSync, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import { createRequire } from "node:module";
 import path from "node:path";
 import {
@@ -31,8 +33,8 @@ export function testedApp(userData: () => string): TestedApp {
 
   // Where a test left it running, closing it could wait for ever for an answer
   // about unsaved changes.
-  afterEach(() => {
-    app?.process().kill("SIGKILL");
+  afterEach(async () => {
+    if (app !== undefined) await kill(app.process());
     app = undefined;
   });
 
@@ -73,4 +75,16 @@ export function testedApp(userData: () => string): TestedApp {
         { menu, label },
       ),
   };
+}
+
+/** With its helper processes: on Windows they would hold the test's folder. */
+async function kill(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = once(child, "exit");
+  if (process.platform === "win32") {
+    execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"]);
+  } else {
+    child.kill("SIGKILL");
+  }
+  await exited;
 }

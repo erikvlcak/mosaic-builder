@@ -84,6 +84,14 @@ async function maySessionEnd(): Promise<boolean> {
   return stdout.trim() !== "0";
 }
 
+function isRunning(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
+
 it("holds the end of the session and asks about unsaved figures", async () => {
   const page = await start();
   await answerQuestions(CANCEL);
@@ -118,6 +126,9 @@ it("offers a way out when the page hangs", async () => {
   let output = "";
   running().on("console", (message) => (output += message.text()));
   await answerQuestions(1);
+  const pagePid = await running().evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]!.webContents.getOSProcessId(),
+  );
   const closed = page.waitForEvent("close", { timeout: 15_000 });
   await page.evaluate(() => {
     setTimeout(() => {
@@ -137,6 +148,7 @@ it("offers a way out when the page hangs", async () => {
   });
   await closed;
   expect(output).toContain("asked: The window doesn't answer.");
+  await expect.poll(() => isRunning(pagePid), { timeout: 10_000 }).toBe(false);
 });
 
 it("stays on its own page", async () => {
