@@ -20,6 +20,13 @@ export function hitFromTarget(target: EventTarget | null): PointerHit {
     : "interactive";
 }
 
+/** A press that moves less than this many CSS px is a click, not a drag. */
+const DRAG_MIN_PX = 4;
+
+export function isDrag(dxCss: number, dyCss: number): boolean {
+  return Math.hypot(dxCss, dyCss) >= DRAG_MIN_PX;
+}
+
 /**
  * A press whose `contextmenu` opens a menu (right-click menu, design D8). On a
  * Mac, Ctrl+click arrives as button 0.

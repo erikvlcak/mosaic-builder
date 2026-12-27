@@ -1,4 +1,4 @@
-import { useMemo, type Dispatch } from "react";
+import { useMemo, type Dispatch, type Ref } from "react";
 import type { FigureState } from "../../model/figure-state";
 import type { FigureAction } from "../../model/figure-actions";
 import { setPanelHidden, deletePanel } from "../../model/figure-actions";
@@ -14,6 +14,7 @@ import { labelForPattern } from "../../render/letters";
 import type { Tool } from "../Toolbar/AnnotationToolbar";
 import { AnnotationOverview } from "./AnnotationOverview";
 import { AnnotationPropertiesForm } from "./AnnotationPropertiesForm";
+import type { LabelTextField } from "./inputs/TextField";
 import { LetterAnnoForm } from "./LetterAnnoForm";
 import { MultiAnnoForm } from "./MultiAnnoForm";
 import { PanelPropertiesForm } from "./PanelPropertiesForm";
@@ -46,8 +47,7 @@ interface Props {
   onSelectionChange?: (next: ReadonlySet<string>) => void;
   /**
    * The active annotation tool. When `"symbol"`, `"text"`, or `"scalebar"`
-   * is active and nothing is selected, the panel routes to a picker form
-   * so the user can configure style BEFORE clicking the canvas.
+   * is active, the panel routes to a picker form so the user can configure style BEFORE clicking the canvas.
    */
   activeTool?: Tool;
   /** Picker state (session-only — not in FigureState, not undoable). */
@@ -67,6 +67,8 @@ interface Props {
   onAddImages?: () => void;
   /** Opens STYLE ▸ Letters from the Letter form's link. */
   onEditGlobalLetterStyle?: () => void;
+  /** The text field of the selected label, for a double-click on it. */
+  labelTextRef?: Ref<LabelTextField>;
 }
 
 const ANNO_TITLES: Record<Annotation["kind"], string> = {
@@ -106,6 +108,7 @@ export function PropertiesPanel({
   onOpenFolder,
   onAddImages,
   onEditGlobalLetterStyle,
+  labelTextRef,
 }: Props): JSX.Element {
   const outOfView = useMemo(() => labelsOutOfView(state), [state]);
   let title: string;
@@ -160,11 +163,67 @@ export function PropertiesPanel({
     };
   }
 
-  // Multi-select takes precedence over single-select: if the parent passed
-  // an array of length > 1, route to MultiAnnoForm. The parent is also
-  // responsible for keeping `selectedAnno` undefined in this case (or the
-  // single-select branch below would race the multi-select branch).
-  if (selectedAnnos !== undefined && selectedAnnos.length > 1) {
+  // A tool's settings come first, whatever is selected: they are for the next
+  // object, and an edit of the selected one would be a surprise.
+  if (
+    activeTool === "text" &&
+    defaultTextStyle !== undefined &&
+    onDefaultTextStyleChange !== undefined
+  ) {
+    // Show the style picker so the user configures font/size/colour BEFORE
+    // clicking the canvas to place.
+    title = "Text";
+    subtitle = "Set style — click canvas to place";
+    body = (
+      <TextStylePickerPanel
+        value={defaultTextStyle}
+        onChange={onDefaultTextStyleChange}
+      />
+    );
+  } else if (
+    activeTool === "symbol" &&
+    defaultSymbolStyle !== undefined &&
+    onDefaultSymbolStyleChange !== undefined
+  ) {
+    title = "Symbol";
+    subtitle = "Pick a symbol — click canvas to place";
+    body = (
+      <SymbolPickerPanel
+        value={defaultSymbolStyle}
+        onChange={onDefaultSymbolStyleChange}
+      />
+    );
+  } else if (
+    activeTool === "scalebar" &&
+    defaultScalebarStyle !== undefined &&
+    onDefaultScalebarStyleChange !== undefined
+  ) {
+    // Length, unit and corner, BEFORE clicking the canvas. The bar's
+    // visual style (color, height, label font) lives on globalStyle.scalebar
+    // and is edited in STYLE ▸ Scale bar, so it is not duplicated here.
+    title = "Scale bar";
+    subtitle = "Click an image to place the bar";
+    // Calibration status: how many placed images can take a scale bar today.
+    const calById = new Map(state.pool.map((p) => [p.id, p.calibration]));
+    const placedImageIds = state.panels
+      .map((p) => p.imageId)
+      .filter((id): id is string => id !== undefined);
+    const placedCount = placedImageIds.length;
+    const calibratedCount = placedImageIds.filter(
+      (id) => calById.get(id) !== undefined,
+    ).length;
+    body = (
+      <ScalebarPickerPanel
+        value={defaultScalebarStyle}
+        onChange={onDefaultScalebarStyleChange}
+        figureCorner={state.globalStyle.scalebar.corner}
+        calibratedCount={calibratedCount}
+        placedCount={placedCount}
+      />
+    );
+  } else if (selectedAnnos !== undefined && selectedAnnos.length > 1) {
+    // The parent is also responsible for keeping `selectedAnno` undefined in
+    // this case.
     title = "Multiple annotations";
     subtitle = `${selectedAnnos.length} selected`;
     body = (
@@ -201,6 +260,7 @@ export function PropertiesPanel({
           override={override}
           derivedText={derivedText}
           globalLetters={state.globalStyle.letters}
+          textRef={labelTextRef}
           dispatch={dispatch}
           commit={commit}
           {...(onEditGlobalLetterStyle !== undefined
@@ -217,6 +277,7 @@ export function PropertiesPanel({
         dispatch={dispatch}
         commit={commit}
         image={imageOfPanel(state, selectedAnno.panelId)}
+        textRef={labelTextRef}
       />
     );
   } else if (
@@ -273,69 +334,6 @@ export function PropertiesPanel({
           dispatch(deletePanel(focusedPanel.id));
           commit.flush();
         }}
-      />
-    );
-  } else if (
-    activeTool === "text" &&
-    defaultTextStyle !== undefined &&
-    onDefaultTextStyleChange !== undefined
-  ) {
-    // Text tool active with no selection: show the style picker so the user
-    // configures font/size/colour BEFORE clicking the canvas to place. The
-    // selection branches above run first, so a selected text annotation
-    // still routes to its edit form.
-    title = "Text";
-    subtitle = "Set style — click canvas to place";
-    body = (
-      <TextStylePickerPanel
-        value={defaultTextStyle}
-        onChange={onDefaultTextStyleChange}
-      />
-    );
-  } else if (
-    activeTool === "symbol" &&
-    defaultSymbolStyle !== undefined &&
-    onDefaultSymbolStyleChange !== undefined
-  ) {
-    // Symbol tool active with no selection: show the picker so the user
-    // configures shape + style BEFORE clicking the canvas to place. The
-    // selection branches above run first, so a selected symbol still routes
-    // to its edit form.
-    title = "Symbol";
-    subtitle = "Pick a symbol — click canvas to place";
-    body = (
-      <SymbolPickerPanel
-        value={defaultSymbolStyle}
-        onChange={onDefaultSymbolStyleChange}
-      />
-    );
-  } else if (
-    activeTool === "scalebar" &&
-    defaultScalebarStyle !== undefined &&
-    onDefaultScalebarStyleChange !== undefined
-  ) {
-    // Scalebar tool active with no selection: show the picker so the user
-    // configures length/unit/corner BEFORE clicking the canvas. The bar's
-    // visual style (color, height, label font) lives on globalStyle.scalebar
-    // and is edited in STYLE ▸ Scale bar, so it is not duplicated here.
-    title = "Scale bar";
-    subtitle = "Click an image to place the bar";
-    // Calibration status: how many placed images can take a scale bar today.
-    const calById = new Map(state.pool.map((p) => [p.id, p.calibration]));
-    const placedImageIds = state.panels
-      .map((p) => p.imageId)
-      .filter((id): id is string => id !== undefined);
-    const placedCount = placedImageIds.length;
-    const calibratedCount = placedImageIds.filter(
-      (id) => calById.get(id) !== undefined,
-    ).length;
-    body = (
-      <ScalebarPickerPanel
-        value={defaultScalebarStyle}
-        onChange={onDefaultScalebarStyleChange}
-        figureCorner={state.globalStyle.scalebar.corner}
-        calibratedCount={calibratedCount}
-        placedCount={placedCount}
       />
     );
   } else {

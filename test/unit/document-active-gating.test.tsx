@@ -116,6 +116,7 @@ describe("background tabs ignore window-level input (design D15)", () => {
         dispatch,
         onCommit: vi.fn(),
         onExit: vi.fn(),
+        onClickBeside: vi.fn(),
         enabled: false,
       }),
     );

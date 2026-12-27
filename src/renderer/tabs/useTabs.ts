@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type {
   LoadProjectResult,
   MenuEvent,
@@ -199,12 +200,22 @@ export function useTabs({
     [],
   );
 
+  /**
+   * At once: Save can come right after New, and would otherwise still find the
+   * tab from before.
+   */
+  const changeTabs = useCallback(
+    (change: (s: TabsState) => TabsState): void =>
+      flushSync(() => setState(change)),
+    [],
+  );
+
   const addTab = useCallback(
     (initialLoad: LoadedProject | null, initialFolders: FolderSet): void => {
       const id = newId();
       // Numbered against `s`, not the render's list: two New commands in one
       // batch must not both become "Untitled 2".
-      setState((s) => {
+      changeTabs((s) => {
         const untitledN = nextUntitledN(toInfos(s.entries, live.current.metas));
         return {
           entries: [
@@ -215,7 +226,7 @@ export function useTabs({
         };
       });
     },
-    [newId],
+    [changeTabs, newId],
   );
 
   const newTab = useCallback(
@@ -223,21 +234,27 @@ export function useTabs({
     [addTab, lastOpenFolders],
   );
 
-  const select = useCallback((id: string): void => {
-    setState((s) =>
-      s.activeId === id || !s.entries.some((e) => e.id === id)
-        ? s
-        : { ...s, activeId: id },
-    );
-  }, []);
+  const select = useCallback(
+    (id: string): void => {
+      changeTabs((s) =>
+        s.activeId === id || !s.entries.some((e) => e.id === id)
+          ? s
+          : { ...s, activeId: id },
+      );
+    },
+    [changeTabs],
+  );
 
-  const cycle = useCallback((dir: 1 | -1): void => {
-    setState((s) => {
-      const ids = s.entries.map((e) => e.id);
-      const next = neighbourTabId(ids, s.activeId, dir);
-      return next === s.activeId ? s : { ...s, activeId: next };
-    });
-  }, []);
+  const cycle = useCallback(
+    (dir: 1 | -1): void => {
+      changeTabs((s) => {
+        const ids = s.entries.map((e) => e.id);
+        const next = neighbourTabId(ids, s.activeId, dir);
+        return next === s.activeId ? s : { ...s, activeId: next };
+      });
+    },
+    [changeTabs],
+  );
 
   const hasUnsaved = useCallback(
     (info: TabInfo) => handles.current.get(info.id)?.isDirty() ?? info.dirty,
@@ -284,7 +301,7 @@ export function useTabs({
         prompting.current = false;
       }
       const initialFolders = lastOpenFolders();
-      setState((s) => {
+      changeTabs((s) => {
         const ids = s.entries.map((e) => e.id);
         const nextActive = activeAfterClose(ids, id, s.activeId);
         if (nextActive === null) {
@@ -310,7 +327,7 @@ export function useTabs({
       });
       return true;
     },
-    [resolveUnsaved, newId, lastOpenFolders],
+    [changeTabs, resolveUnsaved, newId, lastOpenFolders],
   );
 
   const closeOthers = useCallback(

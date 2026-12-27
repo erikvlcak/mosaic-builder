@@ -52,7 +52,11 @@ import {
   updateAnnotation,
   removeAnnotation,
 } from "../../model/figure-actions";
-import { browseZoneRect, type PanelRect } from "../../render/coords";
+import {
+  browseZoneRect,
+  rectContains,
+  type PanelRect,
+} from "../../render/coords";
 import { snapDelta, type Guideline, type SnapRect } from "../../render/snap";
 import { DRAG_MIME, parseDrag, type DragPayload } from "../../dnd/drag-payload";
 import type { ImagePoolItem } from "../../model/pool";
@@ -78,6 +82,7 @@ import {
   type HitFigure,
   type UserAnno,
 } from "../../interaction/figure-hit";
+import { isDrag } from "../../interaction/hit-test";
 import { useSpaceHeld } from "../../interaction/InteractionContext";
 import {
   movePatch,
@@ -89,6 +94,11 @@ import {
 } from "./new-annotation";
 
 export interface AnnotationLayerHandle {
+  /**
+   * A click at a point in figure px whose press never got here. Pictures and
+   * what else has a click handler of its own are left out.
+   */
+  clickAt: (fx: number, fy: number, isShift: boolean) => void;
   /** Opens the inline text field at a point in figure px, without a tool. */
   openTextAt: (fx: number, fy: number) => void;
 }
@@ -170,7 +180,7 @@ interface Props {
    */
   gridHitAt?: (fx: number, fy: number) => GridHit | null;
   /**
-   * Forward a backdrop click (no movement past CLICK_DRAG_MIN_PX) to the
+   * Forward a backdrop click (no drag) to the
    * panel `gridHitAt` finds. Mirrors `onPanelDoubleClick`.
    * The backdrop covers empty and hidden panels; without this forward, a
    * click there would never reach GridCells's per-panel onClick to select it.
@@ -184,6 +194,15 @@ interface Props {
    * never fires on its own either.
    */
   onHoleClick?: (row: number, col: number) => void;
+  /** The same click where nothing lies: on a gutter. */
+  onBackgroundClick?: () => void;
+  /**
+   * Where the grid's dividers are dragged. The layer lets the press through
+   * there, except on a label and while a tool is armed.
+   */
+  dividerRects?: readonly PanelRect[];
+  /** A double-click on a selected text or letter. */
+  onEditLabel?: () => void;
   /**
    * Placement tools are one-shot stamps: called after a placement commits
    * (unless Shift was held at the placing click) so the parent returns the
@@ -224,6 +243,8 @@ interface DragState {
   /** Current pointer in figure-px (updated as we move). */
   curFx: number;
   curFy: number;
+  /** For "move" only: a click takes this one out of the selection. */
+  deselectOnClick?: string;
   /** Annotation being moved/resized (for "move", "symbol-*"). */
   movingId?: string;
   /** Original annotation snapshot (for "move", "symbol-*"). */
@@ -301,11 +322,12 @@ const MIN_SYMBOL_DIM = 8;
 // Endpoint/corner handle size in CSS px (square hit-rect).
 const HANDLE_PX = 8;
 
-// A backdrop press counts as a drag (vs a click) once the pointer has
-// moved this many CSS px. Below this we treat pointerdown+pointerup as a
-// click on empty space and apply the clear-or-preserve logic; at or past
-// it, the gesture was a viewport pan (owned by useViewportGestures).
-const CLICK_DRAG_MIN_PX = 4;
+// How far from a symbol's middle its handles are at least, in CSS px, so that a
+// small symbol has room between them to be dragged by.
+const MIN_HANDLE_OFFSET_PX = 10;
+
+// From the upper handles to the one that turns the symbol, in CSS px.
+const ROTATE_HANDLE_GAP_PX = 16;
 
 // How long the scalebar error banner stays visible (ms).
 const SCALEBAR_ERROR_TTL_MS = 2500;
@@ -404,6 +426,9 @@ export const AnnotationInteractionLayer = forwardRef<
     onPanelClick,
     onPanelShiftClick,
     onHoleClick,
+    onBackgroundClick,
+    dividerRects,
+    onEditLabel,
     onToolAutoReturn,
     onRequestCalibration,
   },
@@ -424,6 +449,9 @@ export const AnnotationInteractionLayer = forwardRef<
   const ref = useRef<HTMLDivElement | null>(null);
   const textInputRef = useRef<HTMLInputElement | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
+  // The press has become a drag, however near the pointer comes back. A ref,
+  // because a quick release comes before the last move is rendered.
+  const hasMoved = useRef(false);
   /**
    * Active alignment guidelines (spec 14). Set during a "move" drag and
    * cleared on pointerup. Re-rendered as faint SVG lines inside the
@@ -484,15 +512,6 @@ export const AnnotationInteractionLayer = forwardRef<
   }, []);
 
   const hit: HitFigure = { figure, panelRectsById, imagesById };
-  useImperativeHandle(
-    handle,
-    () => ({
-      openTextAt: (fx, fy) =>
-        setPendingText({ id: newAnnoId(), fx, fy, keepArmed: true }),
-    }),
-    [],
-  );
-
   const cssToFigX = figurePxW / cssW;
   const cssToFigY = figurePxH / cssH;
   const figToCssX = cssW / figurePxW;
@@ -626,13 +645,6 @@ export const AnnotationInteractionLayer = forwardRef<
     }
   }
 
-  function onLayerPointerMove(e: React.PointerEvent<HTMLDivElement>): void {
-    if (drag === null || drag.pointerId !== e.pointerId) return;
-    const c = clientToFigure(e);
-    if (c === null) return;
-    setDrag({ ...drag, curFx: c.fx, curFy: c.fy });
-  }
-
   function onLayerPointerUp(e: React.PointerEvent<HTMLDivElement>): void {
     if (drag === null || drag.pointerId !== e.pointerId) {
       return;
@@ -707,29 +719,27 @@ export const AnnotationInteractionLayer = forwardRef<
     const endFy = c?.fy ?? drag.curFy;
     const dxCss = (endFx - drag.startFx) * figToCssX;
     const dyCss = (endFy - drag.startFy) * figToCssY;
-    const moved = Math.hypot(dxCss, dyCss) >= CLICK_DRAG_MIN_PX;
+    setDrag(null);
     // A moved press was a view pan (handled by useCanvasZoom) — do nothing,
     // and crucially DON'T clear the selection. Only a genuine click acts.
-    if (moved) {
-      setDrag(null);
-      return;
-    }
-    // Click on empty space: shift-click preserves selection; plain click
-    // clears it.
-    if (drag.shiftKey !== true) {
-      onSelectionChange(clearSelection());
-    }
-    // Forward the click to what is underneath. GridCells's onClick never
-    // fires here because the backdrop is the topmost hit-target, over empty
-    // and hidden panels, gaps and gutters.
-    const target = gridHitAt?.(endFx, endFy);
+    if (isDrag(dxCss, dyCss)) return;
+    clickBackground(endFx, endFy, drag.shiftKey === true);
+  }
+
+  /**
+   * Shift keeps the selection. The click is forwarded to what is underneath:
+   * GridCells's onClick never fires because the backdrop is the topmost
+   * hit-target, over empty and hidden panels, gaps and gutters.
+   */
+  function clickBackground(fx: number, fy: number, isShift: boolean): void {
+    if (!isShift) onSelectionChange(clearSelection());
+    const target = gridHitAt?.(fx, fy);
     if (target?.kind === "panel") {
-      if (drag.shiftKey === true) onPanelShiftClick?.(target.panelId);
+      if (isShift) onPanelShiftClick?.(target.panelId);
       else onPanelClick?.(target.panelId);
     } else if (target?.kind === "gap") {
       onHoleClick?.(target.row, target.col);
-    }
-    setDrag(null);
+    } else if (!isShift) onBackgroundClick?.();
   }
 
   // -------------------------------------------------------------------
@@ -747,29 +757,22 @@ export const AnnotationInteractionLayer = forwardRef<
     if (c === null) return;
     // Selection-set update first, before the drag bookkeeping.
     //
-    // - Shift-click toggles the anno in/out of the set. If it ends up out
-    //   of the set, the user can't drag it (no startAnno), so we early-exit
-    //   without setting up a drag.
+    // - Shift-click toggles the anno in/out of the set. Out of it only on
+    //   release: Shift also switches snapping off in a drag.
     // - Plain click on an anno already in the set: keep the set intact so
     //   the user can drag the whole group. (We do NOT collapse to single-
     //   select here — that would defeat the whole point of multi-select.)
     // - Plain click on an anno not in the set: replace the set with this id.
-    let nextSelection: ReadonlySet<string>;
-    if (e.shiftKey) {
-      const inSet = selectedAnnotationIds.has(a.id);
-      nextSelection = inSet
-        ? removeFromSelection(selectedAnnotationIds, a.id)
-        : addToSelection(selectedAnnotationIds, a.id);
-      onSelectionChange(nextSelection);
-      // Toggle-out: don't start a drag.
-      if (inSet) return;
-    } else if (selectedAnnotationIds.has(a.id)) {
-      nextSelection = selectedAnnotationIds;
-    } else {
-      nextSelection = replaceSelection(a.id);
+    let nextSelection = selectedAnnotationIds;
+    const inSet = selectedAnnotationIds.has(a.id);
+    if (!inSet) {
+      nextSelection = e.shiftKey
+        ? addToSelection(selectedAnnotationIds, a.id)
+        : replaceSelection(a.id);
       onSelectionChange(nextSelection);
     }
     e.currentTarget.setPointerCapture(e.pointerId);
+    hasMoved.current = false;
     // Bulk drag setup: snapshot every selected anno so each pointermove
     // can apply the same dx/dy delta to its own start coordinates.
     let bulkSnapshots: Map<string, UserAnno> | undefined;
@@ -822,6 +825,7 @@ export const AnnotationInteractionLayer = forwardRef<
       curFy: c.fy,
       movingId: a.id,
       startAnno: a,
+      ...(inSet && e.shiftKey ? { deselectOnClick: a.id } : {}),
       ...(bulkSnapshots !== undefined ? { bulkSnapshots } : {}),
       ...(startBbox !== undefined ? { startBbox } : {}),
       ...(excludeIds !== undefined ? { excludeIds } : {}),
@@ -856,14 +860,25 @@ export const AnnotationInteractionLayer = forwardRef<
     const now = figure.annotations.find((a) => a.id === start.id);
     if (now?.kind !== "scalebar") return;
     const own = figure.globalStyle.scalebar.corner;
-    // A long bar has its middle near the picture's: a click must not move it.
-    const isClick =
-      Math.hypot(dx * figToCssX, dy * figToCssY) < CLICK_DRAG_MIN_PX;
-    const corner = isClick
-      ? (start.cornerOverride ?? own)
-      : nearestCorner(start, dx, dy, hit);
+    // A long bar has its middle near the picture's: brought back to where it
+    // was, it must not jump.
+    const corner = isDrag(dx * figToCssX, dy * figToCssY)
+      ? nearestCorner(start, dx, dy, hit)
+      : (start.cornerOverride ?? own);
     if (corner === null || corner === (now.cornerOverride ?? own)) return;
     dispatch(updateAnnotation(start.id, { cornerOverride: corner }));
+  }
+
+  /** Until then a press is a click, which moves, resizes and turns nothing. */
+  function becomesDrag(
+    press: DragState,
+    { fx, fy }: { fx: number; fy: number },
+  ): boolean {
+    if (hasMoved.current) return true;
+    const dxCss = (fx - press.startFx) * figToCssX;
+    const dyCss = (fy - press.startFy) * figToCssY;
+    hasMoved.current = isDrag(dxCss, dyCss);
+    return hasMoved.current;
   }
 
   function onHitPointerMove(e: React.PointerEvent<HTMLDivElement>): void {
@@ -871,6 +886,7 @@ export const AnnotationInteractionLayer = forwardRef<
       return;
     const c = clientToFigure(e);
     if (c === null) return;
+    if (!becomesDrag(drag, c)) return;
     const rawDx = c.fx - drag.startFx;
     const rawDy = c.fy - drag.startFy;
     if (drag.startAnno?.kind === "scalebar" && !drag.bulkSnapshots) {
@@ -938,6 +954,14 @@ export const AnnotationInteractionLayer = forwardRef<
     setGuidelines([]);
     lastSnapBucketRef.current = null;
     onCommit?.();
+    if (e.type !== "pointerup") return;
+    if (drag.deselectOnClick !== undefined && !hasMoved.current) {
+      onSelectionChange(
+        removeFromSelection(selectedAnnotationIds, drag.deselectOnClick),
+      );
+    }
+    // Who picks a label up is done placing, and sees its settings.
+    if (activeTool !== "select") onToolAutoReturn?.();
   }
 
   // -------------------------------------------------------------------
@@ -972,6 +996,7 @@ export const AnnotationInteractionLayer = forwardRef<
     const c = clientToFigure(e);
     if (c === null) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    hasMoved.current = false;
     setDrag({
       pointerId: e.pointerId,
       kind: "symbol-corner",
@@ -1004,13 +1029,16 @@ export const AnnotationInteractionLayer = forwardRef<
     ) {
       return;
     }
-    // Center-anchored resize: the new half-extent is the larger of the two
-    // pointer-to-center distances. Symmetric grow from the center matches the
+    if (!becomesDrag(drag, c)) return;
+    // Center-anchored resize: the half-extent grows by as much as the pointer
+    // went away from the center. Symmetric grow from the center matches the
     // model's per-symbol center anchor (unlike box, which anchors at a corner).
-    const half = Math.max(
-      MIN_SYMBOL_DIM / 2,
-      Math.max(Math.abs(c.fx - start.x), Math.abs(c.fy - start.y)),
-    );
+    // The handles of a small symbol lie outside it, so the distance itself
+    // would make it jump.
+    const reach = (fx: number, fy: number): number =>
+      Math.max(Math.abs(fx - start.x), Math.abs(fy - start.y));
+    const grown = reach(c.fx, c.fy) - reach(drag.startFx, drag.startFy);
+    const half = Math.max(MIN_SYMBOL_DIM / 2, start.sizePx / 2 + grown);
     const patch: Partial<SymbolAnnotation> = { sizePx: half * 2 };
     dispatch(updateAnnotation(drag.movingId, patch));
   }
@@ -1043,6 +1071,7 @@ export const AnnotationInteractionLayer = forwardRef<
     const c = clientToFigure(e);
     if (c === null) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    hasMoved.current = false;
     // The handle sits above the top edge, so the initial pointer-to-center
     // angle is roughly -90°. Capture that baseline so the symbol's existing
     // rotationDeg is preserved on grab — only pointer movement after the
@@ -1088,6 +1117,7 @@ export const AnnotationInteractionLayer = forwardRef<
     ) {
       return;
     }
+    if (!becomesDrag(drag, c)) return;
     const currentAngleRad = Math.atan2(c.fy - start.y, c.fx - start.x);
     const deltaRad = currentAngleRad - drag.startGripAngleRad;
     const rotationDeg = drag.startRotationDeg + (deltaRad * 180) / Math.PI;
@@ -1251,6 +1281,24 @@ export const AnnotationInteractionLayer = forwardRef<
     groupBounds = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
   }
 
+  // In CSS px, from the middle of a selected symbol to its corner handles.
+  const handleOffset =
+    selected?.kind === "symbol"
+      ? Math.max(MIN_HANDLE_OFFSET_PX, (selected.sizePx / 2) * figToCssX)
+      : 0;
+
+  /** Above the top right corner, and clear of a small symbol's handles. */
+  function chipPosition(): { left: number; top: number } {
+    if (selectedBounds === null) return { left: -24, top: -22 };
+    const left = (selectedBounds.x + selectedBounds.w) * figToCssX - 24;
+    const top = selectedBounds.y * figToCssY - 22;
+    if (selected?.kind !== "symbol") return { left, top };
+    return {
+      left: Math.max(left, selected.x * figToCssX + HANDLE_PX),
+      top: selected.y * figToCssY - handleOffset - 22,
+    };
+  }
+
   // Layer-level pointer-events: auto when in a creation tool, none otherwise.
   // In select mode, the per-annotation hit-rects re-enable pointer-events.
   const layerPE: React.CSSProperties["pointerEvents"] =
@@ -1269,6 +1317,45 @@ export const AnnotationInteractionLayer = forwardRef<
   // The canvas keeps its proportions, so one scale does for both directions.
   const areas = clickAreas(hit, cssToFigX);
 
+  function select(id: string, isShift: boolean): void {
+    if (!isShift) onSelectionChange(replaceSelection(id));
+    else if (selectedAnnotationIds.has(id)) {
+      onSelectionChange(removeFromSelection(selectedAnnotationIds, id));
+    } else onSelectionChange(addToSelection(selectedAnnotationIds, id));
+  }
+
+  useImperativeHandle(handle, () => ({
+    openTextAt: (fx, fy) =>
+      setPendingText({ id: newAnnoId(), fx, fy, keepArmed: true }),
+    clickAt: (fx, fy, isShift) => {
+      const isHere = (r: PanelRect): boolean => rectContains(r, fx, fy);
+      const label =
+        areas.annotations.filter(({ rect }) => isHere(rect)).at(-1)
+          ?.annotation ?? areas.letters.filter(isHere).at(-1);
+      if (label !== undefined) select(label.id, isShift);
+      else if (!backdropHoles().some(isHere)) {
+        clickBackground(fx, fy, isShift);
+      }
+    },
+  }));
+
+  /**
+   * In figure px. What lies there gets the press itself:
+   * - every picture, whose native drag moves it without selecting it first. The
+   *   labels over it are reached by their own areas;
+   * - the button in the middle of an empty panel, which opens the file picker.
+   *   Hidden panels are in no part of `figure`;
+   * - the dividers.
+   */
+  function backdropHoles(): PanelRect[] {
+    const inPanels = figure.panels.flatMap((p) => {
+      const rect = panelRectsById.get(p.panelId ?? "");
+      if (rect === undefined) return [];
+      return [p.kind === "image" ? rect : browseZoneRect(rect)];
+    });
+    return [...inPanels, ...(dividerRects ?? [])];
+  }
+
   // Letters (derived) can be clicked to select them (spec 08), but not dragged
   // or resized, so the gesture is select-only.
   function onLetterHitPointerDown(
@@ -1278,19 +1365,8 @@ export const AnnotationInteractionLayer = forwardRef<
     if (spaceHeld) return;
     if (e.button !== 0) return;
     e.stopPropagation();
-    // Letters use the same selection set as user-annos but never engage the
-    // drag/move state machine. Plain click replaces the selection; shift-click
-    // toggles membership.
-    if (e.shiftKey) {
-      const inSet = selectedAnnotationIds.has(letterId);
-      onSelectionChange(
-        inSet
-          ? removeFromSelection(selectedAnnotationIds, letterId)
-          : addToSelection(selectedAnnotationIds, letterId),
-      );
-    } else {
-      onSelectionChange(replaceSelection(letterId));
-    }
+    select(letterId, e.shiftKey);
+    if (activeTool !== "select") onToolAutoReturn?.();
   }
 
   // -------------------------------------------------------------------
@@ -1350,6 +1426,12 @@ export const AnnotationInteractionLayer = forwardRef<
   // onDoubleClick is bypassed because this layer (or its select-mode
   // backdrop) is the topmost hit-target. Hit-test against panelRectsById
   // and forward to the parent.
+  function onLabelDoubleClick(e: React.MouseEvent, hasWords: boolean): void {
+    // The picture below must not be framed.
+    e.stopPropagation();
+    if (hasWords) onEditLabel?.();
+  }
+
   function onLayerDoubleClick(e: React.MouseEvent<HTMLDivElement>): void {
     if (onPanelDoubleClick === undefined) return;
     const el = ref.current;
@@ -1368,7 +1450,6 @@ export const AnnotationInteractionLayer = forwardRef<
       data-testid="annotation-layer"
       data-active-tool={activeTool}
       onPointerDown={onLayerPointerDown}
-      onPointerMove={onLayerPointerMove}
       onPointerUp={onLayerPointerUp}
       onPointerCancel={onLayerPointerUp}
       onDragOver={onLayerDragOver}
@@ -1390,17 +1471,14 @@ export const AnnotationInteractionLayer = forwardRef<
       }}
     >
       {/* Backdrop in select mode: on pointerup, a "click" (no movement
-          past CLICK_DRAG_MIN_PX) clears the annotation selection (or
+          of a drag) clears the annotation selection (or
           preserves it on shift) and forwards the click to onPanelClick /
           onHoleClick; a real drag was a viewport pan and does nothing
           here.
 
-          The backdrop carves holes over EVERY occupied panel, so
-          GridCells's `<div draggable>` receives the mousedown that
-          starts a native HTML5 image move/swap. Empty panels and
-          gutters keep backdrop coverage (click forwards through
-          onPanelClick / onHoleClick). SelectedPanelHandles sits at a
-          higher zIndex, so corner handles win hits regardless.
+          The backdrop carves holes where the grid itself takes the press
+          (`backdropHoles`). SelectedPanelHandles sits at a higher zIndex,
+          so corner handles win hits regardless.
 
           When no panel is occupied the backdrop is one full-coverage
           div with the legacy testid. */}
@@ -1419,41 +1497,12 @@ export const AnnotationInteractionLayer = forwardRef<
           onPointerUp: onBackdropPointerUp,
           onPointerCancel: onBackdropPointerUp,
         };
-        const holes: BackdropRect[] = [];
-        // Carve a hole over EVERY occupied panel so HTML5 dragstart on
-        // GridCells's `<div draggable>` fires directly — dragging a
-        // placed image is a first-class gesture, no pre-selection
-        // required. Annotations over those panels stay reachable via
-        // their own hit-rect divs (rendered above with pointer-events:
-        // auto); empty panels, holes, and gutters keep backdrop coverage
-        // for click-to-clear and click-forwarding.
-        for (const p of figure.panels) {
-          if (p.kind !== "image" || p.panelId === undefined) continue;
-          const rect = panelRectsById.get(p.panelId);
-          if (rect === undefined) continue;
-          holes.push({
-            x: rect.x * figToCssX,
-            y: rect.y * figToCssY,
-            w: rect.w * figToCssX,
-            h: rect.h * figToCssY,
-          });
-        }
-        // Empty panels keep backdrop coverage EXCEPT over their browse zone,
-        // whose <button> in GridCells must receive the click that opens the
-        // file picker. Hidden panels never reach here — deriveFigure filters
-        // them out of figure.panels entirely.
-        for (const p of figure.panels) {
-          if (p.kind !== "placeholder" || p.panelId === undefined) continue;
-          const rect = panelRectsById.get(p.panelId);
-          if (rect === undefined) continue;
-          const bz = browseZoneRect(rect);
-          holes.push({
-            x: bz.x * figToCssX,
-            y: bz.y * figToCssY,
-            w: bz.w * figToCssX,
-            h: bz.h * figToCssY,
-          });
-        }
+        const holes = backdropHoles().map((r) => ({
+          x: r.x * figToCssX,
+          y: r.y * figToCssY,
+          w: r.w * figToCssX,
+          h: r.h * figToCssY,
+        }));
         if (holes.length === 0) {
           return (
             <div
@@ -1498,6 +1547,7 @@ export const AnnotationInteractionLayer = forwardRef<
           data-testid={`anno-hit-${b.id}`}
           data-interactive="true"
           onPointerDown={(e) => onLetterHitPointerDown(e, b.id)}
+          onDoubleClick={(e) => onLabelDoubleClick(e, true)}
           style={{
             position: "absolute",
             left: b.x * figToCssX,
@@ -1524,6 +1574,7 @@ export const AnnotationInteractionLayer = forwardRef<
           onPointerMove={onHitPointerMove}
           onPointerUp={onHitPointerUp}
           onPointerCancel={onHitPointerUp}
+          onDoubleClick={(e) => onLabelDoubleClick(e, a.kind === "text")}
           style={{
             position: "absolute",
             left: b.x * figToCssX,
@@ -1658,32 +1709,12 @@ export const AnnotationInteractionLayer = forwardRef<
           <>
             {(
               [
-                [
-                  "tl",
-                  selected.x - selected.sizePx / 2,
-                  selected.y - selected.sizePx / 2,
-                  "nwse-resize",
-                ],
-                [
-                  "tr",
-                  selected.x + selected.sizePx / 2,
-                  selected.y - selected.sizePx / 2,
-                  "nesw-resize",
-                ],
-                [
-                  "bl",
-                  selected.x - selected.sizePx / 2,
-                  selected.y + selected.sizePx / 2,
-                  "nesw-resize",
-                ],
-                [
-                  "br",
-                  selected.x + selected.sizePx / 2,
-                  selected.y + selected.sizePx / 2,
-                  "nwse-resize",
-                ],
+                ["tl", -1, -1, "nwse-resize"],
+                ["tr", 1, -1, "nesw-resize"],
+                ["bl", -1, 1, "nesw-resize"],
+                ["br", 1, 1, "nwse-resize"],
               ] as const
-            ).map(([corner, fx, fy, cur]) => (
+            ).map(([corner, toRight, toBottom, cur]) => (
               <div
                 key={`symbol-handle-${corner}`}
                 data-testid={`anno-symbol-handle-${corner}`}
@@ -1697,8 +1728,14 @@ export const AnnotationInteractionLayer = forwardRef<
                 onPointerCancel={onSymbolCornerPointerUp}
                 style={{
                   position: "absolute",
-                  left: fx * figToCssX - HANDLE_PX / 2,
-                  top: fy * figToCssY - HANDLE_PX / 2,
+                  left:
+                    selected.x * figToCssX +
+                    toRight * handleOffset -
+                    HANDLE_PX / 2,
+                  top:
+                    selected.y * figToCssY +
+                    toBottom * handleOffset -
+                    HANDLE_PX / 2,
                   width: HANDLE_PX,
                   height: HANDLE_PX,
                   background: "var(--c-accent)",
@@ -1708,7 +1745,7 @@ export const AnnotationInteractionLayer = forwardRef<
                 }}
               />
             ))}
-            {/* Rotation handle: small disc 16 figure-px above the top edge. */}
+            {/* Rotation handle: a small disc above the top edge. */}
             <div
               data-testid="anno-symbol-handle-rotate"
               data-handle-of={selected.id}
@@ -1721,7 +1758,9 @@ export const AnnotationInteractionLayer = forwardRef<
                 position: "absolute",
                 left: selected.x * figToCssX - HANDLE_PX / 2,
                 top:
-                  (selected.y - selected.sizePx / 2 - 16) * figToCssY -
+                  selected.y * figToCssY -
+                  handleOffset -
+                  ROTATE_HANDLE_GAP_PX -
                   HANDLE_PX / 2,
                 width: HANDLE_PX,
                 height: HANDLE_PX,
@@ -1838,19 +1877,20 @@ export const AnnotationInteractionLayer = forwardRef<
         <button
           type="button"
           data-testid="anno-delete-chip"
+          data-handle-of={selected.id}
           data-interactive="true"
+          // The layer below would place an object there.
+          onPointerDown={(e) => {
+            if (!spaceHeld) e.stopPropagation();
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
           onClick={() => {
             dispatch(removeAnnotation(selected.id));
             onSelectionChange(clearSelection());
           }}
           style={{
             position: "absolute",
-            left:
-              (selectedBounds !== null
-                ? (selectedBounds.x + selectedBounds.w) * figToCssX
-                : 0) - 24,
-            top:
-              (selectedBounds !== null ? selectedBounds.y * figToCssY : 0) - 22,
+            ...chipPosition(),
             pointerEvents: "auto",
             fontSize: 11,
             padding: "1px 4px",

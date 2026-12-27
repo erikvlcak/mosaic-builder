@@ -83,6 +83,25 @@ describe("useTabs", () => {
     expect(hook.result.current.activeTitle).toBe("Untitled 2");
   });
 
+  it("has changed its tabs when a command returns, because the next can come at once", async () => {
+    // Without `act`, which would render in between.
+    const { hook } = setup({ choices: ["discard"] });
+    const active = () => hook.result.current.activeId;
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    try {
+      hook.result.current.newTab();
+      expect(active()).toBe("t2");
+      hook.result.current.cycle(1);
+      expect(active()).toBe("t1");
+      hook.result.current.select("t2");
+      expect(active()).toBe("t2");
+      await hook.result.current.closeTab("t2");
+      expect(active()).toBe("t1");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("Open switches to a tab that has the file, loads into an untouched tab, else adds a tab (B12)", async () => {
     const { hook, handle } = setup({ load: loaded("/figs/a.mosaic") });
     const h1 = handle();

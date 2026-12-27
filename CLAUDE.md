@@ -22,7 +22,7 @@ pnpm dev         # Vite + Electron with HMR (vite-plugin-electron)
 pnpm typecheck   # tsc -b across the 4 project refs
 pnpm test        # vitest run (single pass)
 pnpm test:watch
-pnpm test:e2e    # builds, then drives the real app; opens windows (~20 s)
+pnpm test:e2e    # builds, then drives the real app; opens windows (~45 s)
 pnpm lint        # eslint --max-warnings 0  (zero-warning policy)
 pnpm format      # prettier --write .
 pnpm build       # tsc -b && vite build (preps dist/ + dist-electron/)
@@ -298,6 +298,12 @@ element (`data-handle-of`). One DOM owner per global gesture:
 - **`interaction/InteractionContext.tsx`** — `useSpaceHeld()`.
   Object-local `pointerdown` handlers early-return when Space is held so
   the hand tool always wins.
+
+A press is a drag only once `isDrag` says so (`interaction/hit-test.ts`), so a
+click moves nothing. The dividers lie below the annotation layer, which lets the
+press through (`dividerRects`) except on a label and while a tool is armed: a new
+handle in the grid needs the same. What selects on `pointerdown` never sees the
+click that ends Frame mode, so `clickAt` of the layer does it.
 
 Object-local handlers (annotation move/resize/rotate, track and corner
 handles, HTML5 dnd, popovers) stay local, using pointer capture +

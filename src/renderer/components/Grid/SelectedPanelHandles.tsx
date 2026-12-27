@@ -2,9 +2,11 @@ import * as React from "react";
 import { useRef } from "react";
 import type { Corner } from "../../model/grid-layout";
 import type { PanelRect } from "../../render/coords";
+import { isDrag } from "../../interaction/hit-test";
 import { useSpaceHeld } from "../../interaction/InteractionContext";
 
 interface Props {
+  panelId: string;
   /** Selected panel rect in figure-px. */
   panelRect: PanelRect;
   figurePxW: number;
@@ -28,6 +30,7 @@ interface Props {
  * redesign.
  */
 export function SelectedPanelHandles({
+  panelId,
   panelRect,
   figurePxW,
   figurePxH,
@@ -57,6 +60,7 @@ export function SelectedPanelHandles({
       {(["tl", "tr", "bl", "br"] as const).map((corner) => (
         <CornerHandle
           key={corner}
+          panelId={panelId}
           corner={corner}
           cssToFigX={cssToFigX}
           cssToFigY={cssToFigY}
@@ -69,6 +73,7 @@ export function SelectedPanelHandles({
 }
 
 interface CornerHandleProps {
+  panelId: string;
   corner: Corner;
   cssToFigX: number;
   cssToFigY: number;
@@ -77,6 +82,7 @@ interface CornerHandleProps {
 }
 
 function CornerHandle({
+  panelId,
   corner,
   cssToFigX,
   cssToFigY,
@@ -92,6 +98,7 @@ function CornerHandle({
     pointerId: number;
     lastClientX: number;
     lastClientY: number;
+    hasMoved: boolean;
   } | null>(null);
 
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>): void {
@@ -111,14 +118,19 @@ function CornerHandle({
       pointerId: e.pointerId,
       lastClientX: e.clientX,
       lastClientY: e.clientY,
+      hasMoved: false,
     };
   }
 
   function onPointerMove(e: React.PointerEvent<HTMLDivElement>): void {
     const drag = dragRef.current;
     if (drag === null || drag.pointerId !== e.pointerId) return;
-    const dx = (e.clientX - drag.lastClientX) * cssToFigX;
-    const dy = (e.clientY - drag.lastClientY) * cssToFigY;
+    const dxCss = e.clientX - drag.lastClientX;
+    const dyCss = e.clientY - drag.lastClientY;
+    if (!drag.hasMoved && !isDrag(dxCss, dyCss)) return;
+    drag.hasMoved = true;
+    const dx = dxCss * cssToFigX;
+    const dy = dyCss * cssToFigY;
     drag.lastClientX = e.clientX;
     drag.lastClientY = e.clientY;
     if (dx !== 0 || dy !== 0) {
@@ -154,6 +166,7 @@ function CornerHandle({
       ref={ref}
       data-testid={`corner-handle-${corner}`}
       data-interactive="true"
+      data-handle-of-panel={panelId}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

@@ -18,12 +18,13 @@ import {
   rectContains,
   type PanelRect,
 } from "../render/coords";
+import { mergeLetterStyle } from "../render/draw-annotations";
 import {
   isBarTooLong,
   placeScaleBar,
   visiblePicture,
 } from "../render/scalebar";
-import { lineHeight, textLines } from "../model/text-size";
+import { fontOf, lineHeight, textSize, textWidth } from "../model/text-size";
 import type { MenuHits, PanelMenuKind } from "./intents";
 
 /**
@@ -62,10 +63,11 @@ export interface GutterStrip {
   /** The boundary lies between this row or column and the next one. */
   index: number;
   rect: PanelRect;
-  /** The extent and the weight of both together, which a drag divides. */
-  pairStart: number;
+  /** The size of both without the gutter, and their weight, which a drag divides. */
   pairSize: number;
   pairWeight: number;
+  /** The first one's part of it. */
+  weight: number;
 }
 
 // The least size of an annotation's rect in figure px, and of the area it is
@@ -74,11 +76,6 @@ const MIN_HIT_PX = 8;
 
 // In figure px, however thin the gutter is, so that it can be grabbed.
 export const GUTTER_STRIP_PX = 12;
-
-// Text is not measured: a character is about 0.6 of the size wide.
-function textWidth(text: string, sizePx: number): number {
-  return text.length * sizePx * 0.6;
-}
 
 /**
  * The visible panel at a point. The panels of an old free layout can overlap,
@@ -205,13 +202,14 @@ function scaleBarHitRect(a: ResolvedBar, hit: HitFigure): PanelRect | null {
   if (ctx === null) return null;
   const { panel, panelRect, image } = ctx;
   const style = hit.figure.globalStyle.scalebar;
+  const measure = (text: string): number => textWidth(text, fontOf(style));
   const placed = placeScaleBar(
     a,
     style,
     panelRect,
     panel.transform,
     image,
-    (text) => textWidth(text, style.sizePt),
+    measure,
   );
   if (placed === null) return null;
 
@@ -220,7 +218,7 @@ function scaleBarHitRect(a: ResolvedBar, hit: HitFigure): PanelRect | null {
   let right = rect.x + rect.w;
   let bottom = rect.y + rect.h;
   if (label !== null) {
-    const half = textWidth(label.text, style.sizePt) / 2;
+    const half = measure(label.text) / 2;
     const labelTop = label.y - style.sizePt;
     left = Math.min(left, label.x - half);
     right = Math.max(right, label.x + half);
@@ -233,21 +231,14 @@ function scaleBarHitRect(a: ResolvedBar, hit: HitFigure): PanelRect | null {
 }
 
 /**
- * The rect an annotation is outlined and aligned by. A text's size is
- * an estimate; a symbol's rect ignores its rotation. Null for a scale bar that
- * isn't drawn.
+ * The rect an annotation is outlined and aligned by. A symbol's ignores its
+ * rotation. Null for a scale bar that isn't drawn.
  */
 export function annotationRect(a: UserAnno, hit: HitFigure): PanelRect | null {
   switch (a.kind) {
     case "text": {
-      const lines = textLines(a.text);
-      const widths = lines.map((line) => textWidth(line, a.sizePt));
-      return {
-        x: a.x,
-        y: a.y,
-        w: Math.max(MIN_HIT_PX, ...widths),
-        h: lines.length * lineHeight(a.sizePt),
-      };
+      const { w, h } = textSize(a);
+      return { x: a.x, y: a.y, w: Math.max(MIN_HIT_PX, w), h };
     }
     case "symbol": {
       const half = a.sizePx / 2;
@@ -260,21 +251,23 @@ export function annotationRect(a: UserAnno, hit: HitFigure): PanelRect | null {
 
 /**
  * The letters' rects, none while letters are off. The corner and the padding
- * match `drawLetter`; the size is the same estimate as for a text.
+ * match `drawLetter`.
  */
 export function letterRects({
   figure,
   panelRectsById,
 }: HitFigure): LetterRect[] {
-  const { enabled, corner, paddingPx, sizePt } = figure.globalStyle.letters;
+  const { letters } = figure.globalStyle;
+  const { enabled, corner, paddingPx } = letters;
   if (!enabled) return [];
   return figure.annotations.flatMap((a): LetterRect[] => {
     if (a.kind !== "letter") return [];
     const rect = panelRectsById.get(a.panelId);
     if (rect === undefined) return [];
-    const sizePx = figure.letterOverrides?.[a.panelId]?.style?.sizePt ?? sizePt;
-    const w = Math.max(MIN_HIT_PX, textWidth(a.text, sizePx));
-    const h = lineHeight(sizePx);
+    const own = figure.letterOverrides?.[a.panelId]?.style;
+    const style = mergeLetterStyle(letters, own);
+    const w = Math.max(MIN_HIT_PX, textWidth(a.text, fontOf(style)));
+    const h = lineHeight(style.sizePt);
     const atLeft = corner === "tl" || corner === "bl";
     const atTop = corner === "tl" || corner === "tr";
     return [
@@ -412,9 +405,9 @@ export function gutterStrips(
             axis === "col"
               ? { x: across, y: along, w: GUTTER_STRIP_PX, h: length }
               : { x: along, y: across, w: length, h: GUTTER_STRIP_PX },
-          pairStart: before.start,
-          pairSize: after.end - before.start,
+          pairSize: before.end - before.start + after.end - after.start,
           pairWeight: weights[index]! + weights[index + 1]!,
+          weight: weights[index]!,
         };
       });
     });

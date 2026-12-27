@@ -488,7 +488,8 @@ describe("AnnotationInteractionLayer: symbol creation + handles", () => {
     const { dispatch } = setupSelectedSymbol(sym);
     const handle = screen.getByTestId("anno-symbol-handle-rotate");
     fireEvent.pointerDown(handle, { button: 0, clientX: 100, clientY: 54 });
-    fireEvent.pointerMove(handle, { clientX: 100.1, clientY: 54 });
+    // Toward the middle: a drag, but no turn.
+    fireEvent.pointerMove(handle, { clientX: 100, clientY: 60 });
     const update = dispatch.mock.calls.find(
       ([a]) => (a as { type: string }).type === "UPDATE_ANNOTATION",
     );
@@ -573,12 +574,12 @@ describe("AnnotationInteractionLayer: multi-select gestures", () => {
     const { onSelectionChange } = setupSelectMode({
       selectedIds: new Set(["b1", "b2"]),
     });
-    fireEvent.pointerDown(screen.getByTestId("anno-hit-b1"), {
-      button: 0,
-      clientX: 25,
-      clientY: 25,
-      shiftKey: true,
-    });
+    const hit = screen.getByTestId("anno-hit-b1");
+    const press = { button: 0, clientX: 25, clientY: 25, shiftKey: true };
+    fireEvent.pointerDown(hit, press);
+    // It could still become a drag without snapping.
+    expect(onSelectionChange).not.toHaveBeenCalled();
+    fireEvent.pointerUp(hit, press);
     expect(onSelectionChange).toHaveBeenCalledWith(new Set(["b2"]));
   });
 

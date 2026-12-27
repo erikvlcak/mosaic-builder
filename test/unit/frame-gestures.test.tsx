@@ -60,6 +60,7 @@ function setup(target: FrameTarget | null = TARGET) {
   const dispatch = vi.fn<(a: FigureAction) => void>();
   const onCommit = vi.fn();
   const onExit = vi.fn();
+  const onClickBeside = vi.fn();
   const { result } = renderHook(() =>
     useFrameGestures({
       scrollRef: { current: scrollEl },
@@ -74,9 +75,17 @@ function setup(target: FrameTarget | null = TARGET) {
       dispatch,
       onCommit,
       onExit,
+      onClickBeside,
     }),
   );
-  return { scrollEl, dispatch, onCommit, onExit, frame: result.current };
+  return {
+    scrollEl,
+    dispatch,
+    onCommit,
+    onExit,
+    onClickBeside,
+    frame: result.current,
+  };
 }
 
 function lastTransform(dispatch: ReturnType<typeof vi.fn>): PanelTransform {
@@ -254,16 +263,16 @@ describe("useFrameGestures — drag", () => {
   });
 
   it("a sub-4px press is a click: inside the panel it stays framing, outside it exits", () => {
-    const { scrollEl, dispatch, onExit, onCommit } = setup();
+    const { scrollEl, dispatch, onExit, onClickBeside, onCommit } = setup();
     // Click inside the panel (50, 50): no exit, no pan.
     pointer(scrollEl, "pointerdown", 50, 50);
     pointer(scrollEl, "pointerup", 51, 50);
     expect(onExit).not.toHaveBeenCalled();
-    // Click outside (400, 300): exits (the click event then selects
-    // whatever was under the cursor via the untouched click handlers).
+    // Click outside (400, 300): exits, and hands the click on.
     pointer(scrollEl, "pointerdown", 400, 300);
     pointer(scrollEl, "pointerup", 401, 300);
     expect(onExit).toHaveBeenCalledOnce();
+    expect(onClickBeside.mock.calls).toEqual([[401, 300, false]]);
     expect(dispatch).not.toHaveBeenCalled();
     expect(onCommit).not.toHaveBeenCalled();
   });
@@ -300,6 +309,7 @@ describe("useFrameGestures — drag", () => {
         dispatch,
         onCommit: vi.fn(),
         onExit: vi.fn(),
+        onClickBeside: vi.fn(),
       }),
     );
     const down = new PointerEvent("pointerdown", {
