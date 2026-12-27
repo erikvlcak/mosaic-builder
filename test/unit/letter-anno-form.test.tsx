@@ -85,9 +85,11 @@ describe("LetterAnnoForm", () => {
         commit={COMMIT}
       />,
     );
-    await userEvent.click(
-      screen.getByRole("button", { name: /reset to global/i }),
+    const reset = screen.getByRole("button", { name: /reset to global/i });
+    expect(reset.title).toBe(
+      "Removes this letter's own text, font, size, style, color and background.",
     );
+    await userEvent.click(reset);
     const last = lastCall(dispatch);
     expect(last?.override).toBeNull();
   });

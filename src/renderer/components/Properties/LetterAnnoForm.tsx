@@ -238,6 +238,7 @@ export function LetterAnnoForm({
       <button
         type="button"
         className="btn"
+        title="Removes this letter's own text, font, size, style, color and background."
         onClick={resetToGlobal}
         style={{ marginTop: 4 }}
       >

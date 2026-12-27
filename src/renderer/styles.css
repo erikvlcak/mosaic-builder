@@ -1725,6 +1725,35 @@ body {
 .symbol-gallery-cell:hover {
   background: var(--c-surface-muted);
 }
+/* The symbols have the user's color, which the theme's own surface can hide. */
+.symbol-gallery-cell[data-ground="light"] {
+  background: #ffffff;
+}
+.symbol-gallery-cell[data-ground="dark"] {
+  background: #1e232b;
+}
+.symbol-gallery-cell[data-ground]:hover {
+  border-color: var(--c-accent);
+}
+
+/* The text of a new label, typed over the figure where it will stand. */
+.new-label {
+  position: absolute;
+  z-index: 5;
+  field-sizing: content;
+  min-width: 80px;
+  margin: 0;
+  padding: 1px 3px;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  background: rgb(255 255 255 / 95%);
+  border: 1px dashed var(--c-select-stroke);
+  outline: none;
+}
+.new-label[data-ground="dark"] {
+  background: rgb(30 35 43 / 95%);
+}
 .symbol-gallery-cell.is-active {
   border-color: var(--c-accent);
   box-shadow: 0 0 0 1px var(--c-accent) inset;

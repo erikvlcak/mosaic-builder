@@ -215,6 +215,13 @@ describe("drawSymbol", () => {
     expect(ctx.calls.some((c) => c.op === "stroke")).toBe(false);
   });
 
+  it("draws no line of a width of 0, which a canvas would ignore", () => {
+    const ctx = makeRecorder();
+    const symbol = arrow({ fillMode: "outlined", strokeWidthPx: 0 });
+    drawAnnotations(ctx, figWithSymbol([symbol]), EMPTY_DEPS);
+    expect(ctx.calls.some((c) => c.op === "stroke")).toBe(false);
+  });
+
   it("outlined symbol strokes the path and never fills", () => {
     const ctx = makeRecorder();
     const fig = figWithSymbol([

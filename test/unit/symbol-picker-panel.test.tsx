@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SymbolPickerPanel } from "../../src/renderer/components/Properties/SymbolPickerPanel";
+import { SymbolStyleControls } from "../../src/renderer/components/Properties/SymbolStyleControls";
 import {
   initialDefaultSymbolStyle,
   type DefaultSymbolStyle,
@@ -71,6 +72,25 @@ describe("<SymbolPickerPanel>", () => {
     expect(
       screen.getByTestId("symbol-stroke-width").hasAttribute("disabled"),
     ).toBe(true);
+  });
+
+  it("takes no outline so thin that nothing is left of the symbol", () => {
+    const onChange = vi.fn();
+    render(
+      <SymbolStyleControls
+        value={{
+          fillMode: "outlined",
+          strokeStyle: "solid",
+          strokeWidthPx: 2,
+          color: "#000000",
+        }}
+        canFill
+        onChange={onChange}
+      />,
+    );
+    const width = screen.getByLabelText("Stroke width (px)");
+    fireEvent.input(width, { target: { value: "0" } });
+    expect(onChange).toHaveBeenLastCalledWith({ strokeWidthPx: 0.5 });
   });
 
   it("stroke-style and stroke-width inputs are enabled when fillMode='outlined'", () => {

@@ -19,6 +19,9 @@ interface Props {
   onCommit?: () => void;
 }
 
+/** An outline of 0 would leave nothing of the symbol to see or to click. */
+const MIN_STROKE_WIDTH = 0.5;
+
 const STROKE_STYLES: { id: StrokeStyle; label: string }[] = [
   { id: "solid", label: "Solid" },
   { id: "dashed", label: "Dashed" },
@@ -91,7 +94,7 @@ export function SymbolStyleControls({
       <NumberField
         label="Stroke width (px)"
         value={value.strokeWidthPx}
-        min={0}
+        min={MIN_STROKE_WIDTH}
         max={32}
         disabled={!isOutlined}
         data-testid="symbol-stroke-width"
