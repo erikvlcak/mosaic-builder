@@ -126,6 +126,7 @@ it("offers a way out when the page hangs", async () => {
   let output = "";
   running().on("console", (message) => (output += message.text()));
   await answerQuestions(1);
+  const { pid: appPid } = running().process();
   const pagePid = await running().evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]!.webContents.getOSProcessId(),
   );
@@ -151,8 +152,9 @@ it("offers a way out when the page hangs", async () => {
   await expect.poll(() => isRunning(pagePid), { timeout: 10_000 }).toBe(false);
   // On a Mac the app stays without a window.
   if (process.platform !== "darwin") {
-    const { pid } = running().process();
-    await expect.poll(() => isRunning(pid!), { timeout: 10_000 }).toBe(false);
+    await expect
+      .poll(() => isRunning(appPid!), { timeout: 10_000 })
+      .toBe(false);
   }
 });
 

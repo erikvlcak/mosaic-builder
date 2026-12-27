@@ -25,6 +25,8 @@ export interface TestedApp {
 /** `userData` is asked for at each start, once the folder of the test is there. */
 export function testedApp(userData: () => string): TestedApp {
   let app: ElectronApplication | undefined;
+  // Kept, because Playwright gives none for an app that has ended.
+  let child: ChildProcess | undefined;
 
   const running = (): ElectronApplication => {
     if (app === undefined) throw new Error("The app isn't running");
@@ -34,8 +36,8 @@ export function testedApp(userData: () => string): TestedApp {
   // Where a test left it running, closing it could wait for ever for an answer
   // about unsaved changes.
   afterEach(async () => {
-    if (app !== undefined) await kill(app.process());
-    app = undefined;
+    if (child !== undefined) await kill(child);
+    app = child = undefined;
   });
 
   return {
@@ -46,6 +48,7 @@ export function testedApp(userData: () => string): TestedApp {
         executablePath: ELECTRON,
         args: [`--user-data-dir=${userData()}`, ROOT],
       });
+      child = app.process();
       const page = await app.firstWindow();
       await page.getByRole("tab").first().waitFor();
       return page;
