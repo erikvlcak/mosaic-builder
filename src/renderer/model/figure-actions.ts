@@ -54,7 +54,12 @@ export type FigureAction =
   | { type: "SWAP_PANELS"; aPanelId: string; bPanelId: string }
   | { type: "UNPLACE_PANELS"; panelIds: readonly string[] }
   | { type: "REMOVE_FROM_POOL"; imageIds: readonly string[] }
-  | { type: "RELINK_POOL_IMAGE"; imageId: string; file: OriginalFile }
+  | {
+      type: "RELINK_POOL_IMAGE";
+      imageId: string;
+      file: OriginalFile;
+      from?: ImagePoolItem | undefined;
+    }
   | { type: "REFRESH_FILES"; files: readonly OriginalFile[] }
   | { type: "RESIZE_GRID"; rows: number; cols: number }
   | { type: "SET_GUTTER_PX"; gutterPx: number }
@@ -143,10 +148,15 @@ export const removeFromPool = (imageIds: readonly string[]): FigureAction => ({
   type: "REMOVE_FROM_POOL",
   imageIds,
 });
+/**
+ * `from` is the image before the user located it, when they change their pick:
+ * what a wrong file did to its scale must not stay.
+ */
 export const relinkPoolImage = (
   imageId: string,
   file: OriginalFile,
-): FigureAction => ({ type: "RELINK_POOL_IMAGE", imageId, file });
+  from?: ImagePoolItem,
+): FigureAction => ({ type: "RELINK_POOL_IMAGE", imageId, file, from });
 /**
  * Tells the images of these files what the files hold now. Only for
  * `HistoryControls.refreshFiles`: dispatched, it would be an undo step.
@@ -529,9 +539,11 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
     }
 
     case "RELINK_POOL_IMAGE": {
-      return withPool(s, (item) =>
-        item.id === a.imageId ? withFile(item, a.file) : item,
-      );
+      return withPool(s, (item) => {
+        if (item.id !== a.imageId) return item;
+        const next = withFile(a.from ?? item, a.file);
+        return sameValue(next, item) ? item : next;
+      });
     }
 
     case "REFRESH_FILES": {

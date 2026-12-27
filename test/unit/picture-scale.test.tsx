@@ -240,12 +240,55 @@ describe("an image that is located again", () => {
     });
     fireEvent.click(screen.getByTestId("relink-locate-1"));
     await settled();
-    fireEvent.click(screen.getByTestId("relink-done"));
-    await settled();
     expect(messages("warning")).toEqual([
       "a.png isn't the same as before. Its size in pixels is different, so check the crop and the scale you typed.",
     ]);
     expect(badges()).toHaveLength(1);
+  });
+});
+
+describe("an image located at a wrong file first", () => {
+  it("has its scale unmarked once the right one is picked, without Done", async () => {
+    const item = typed();
+    const right = openedImage("/new/a.png");
+    const wrong = { ...openedImage("/new/b.png"), width: 100, height: 50 };
+    const picks = [wrong, right];
+    const disk = new Map([wrong, right].map((f) => [f.filePath, f]));
+    const { scales } = await start(figureOf(item), {
+      loadProject: () =>
+        Promise.resolve({
+          ...projectOf(figureOf(item)),
+          images: [],
+          missing: [
+            { imageId: "1", filename: "a.png", attemptedPaths: [PATH] },
+          ],
+        }),
+      openImages: () =>
+        Promise.resolve({
+          canceled: false,
+          files: [picks.shift()!],
+          refused: [],
+        }),
+      loadWorkingCopy: (path) => {
+        const file = disk.get(path);
+        return Promise.resolve(
+          file === undefined
+            ? { ok: false, reason: "missing", message: "gone" }
+            : copyWith(file),
+        );
+      },
+    });
+    fireEvent.click(screen.getByTestId("relink-locate-1"));
+    await settled();
+    expect(badges()).toHaveLength(1);
+    // Closing the tab asks now, instead of dropping what was located.
+    expect(undoButton().disabled).toBe(false);
+    fireEvent.click(screen.getByTestId("relink-locate-1"));
+    await settled();
+    expect(badges()).toHaveLength(0);
+    fireEvent.pointerDown(screen.getByTestId("relink-backdrop"));
+    expect(screen.queryByTestId("relink-modal")).toBeNull();
+    expect(await scales()).toEqual([scale(5)]);
   });
 });
 

@@ -292,7 +292,7 @@ function registerIpc(): void {
     void figureExports.cancel(exportId);
   });
 
-  ipcMain.handle(API_CHANNELS.openImages, async (event) => {
+  ipcMain.handle(API_CHANNELS.openImages, async (event, locate?: string) => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
     return pickAndProbeImages({
       parentWindow: senderWindow,
@@ -301,6 +301,7 @@ function registerIpc(): void {
           ? dialog.showOpenDialog(parent, options)
           : dialog.showOpenDialog(options),
       probe: imageHelper.probe,
+      locate,
     });
   });
 

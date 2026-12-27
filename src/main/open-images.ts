@@ -32,6 +32,8 @@ export interface PickAndProbeInput {
   parentWindow: BrowserWindow | null;
   showOpenDialog: ShowOpenDialog;
   probe: ProbeImage;
+  /** The file name of the one image to look for. */
+  locate?: string | undefined;
 }
 
 const FILTERS = [
@@ -41,10 +43,16 @@ const FILTERS = [
 export async function pickAndProbeImages(
   input: PickAndProbeInput,
 ): Promise<OpenImagesResult> {
+  const { locate } = input;
+  const title =
+    locate === undefined ? "Add images to figure" : `Locate ${locate}`;
   const r = await input.showOpenDialog(input.parentWindow, {
-    title: "Add images to figure",
+    title,
+    // A Mac shows only this one.
+    message: title,
     filters: FILTERS,
-    properties: ["openFile", "multiSelections"],
+    properties:
+      locate === undefined ? ["openFile", "multiSelections"] : ["openFile"],
   });
   if (r.canceled || r.filePaths.length === 0) return { canceled: true };
 

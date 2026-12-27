@@ -89,11 +89,18 @@ it("measures a scale on the zoomed picture, then places the bar with Enter", asy
       panelBox.y + panelBox.height - 5,
     );
   await page.getByTestId("anno-tool-scalebar").click();
-  await clickNearCorner();
+  // Until the picture is loaded, a click only says that it isn't.
+  const calibration = page.getByTestId("calibration-modal");
+  await expect
+    .poll(async () => {
+      if ((await calibration.count()) === 0) await clickNearCorner();
+      return calibration.count();
+    })
+    .toBe(1);
 
   const picture = page.getByTestId("calibration-canvas");
   // The window opens with an animation, which scales it.
-  await page.getByTestId("calibration-modal").evaluate(async (el) => {
+  await calibration.evaluate(async (el) => {
     await Promise.all(el.getAnimations().map((a) => a.finished));
   });
   const fitted = (await picture.boundingBox())!;
@@ -121,7 +128,7 @@ it("measures a scale on the zoomed picture, then places the bar with Enter", asy
   expect(Math.abs(parseFloat(result!) - 300)).toBeLessThan(3);
   await page.getByTestId("calibration-length").fill("30");
   await page.keyboard.press("Enter");
-  await page.getByTestId("calibration-modal").waitFor({ state: "detached" });
+  await calibration.waitFor({ state: "detached" });
   await page
     .locator("[data-testid^=anno-hit-]:not([data-testid*=letter])")
     .waitFor();

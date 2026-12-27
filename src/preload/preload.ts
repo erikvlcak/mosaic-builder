@@ -61,8 +61,11 @@ const api: MosaicApi = {
   },
   onExportProgress: (handler) =>
     subscribe<ExportProgress>(EXPORT_PROGRESS_CHANNEL, handler),
-  openImages: () =>
-    ipcRenderer.invoke(API_CHANNELS.openImages) as Promise<OpenImagesResult>,
+  openImages: (locate) =>
+    ipcRenderer.invoke(
+      API_CHANNELS.openImages,
+      locate,
+    ) as Promise<OpenImagesResult>,
   pickFolder: () =>
     ipcRenderer.invoke(API_CHANNELS.pickFolder) as Promise<string | null>,
   listFolder: (folder) =>
