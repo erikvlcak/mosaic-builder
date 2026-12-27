@@ -7,8 +7,9 @@ import {
 } from "../../src/main/leave-guard";
 import { APP_EVENTS } from "../../src/preload/api";
 
-const UNSAVED = [{ id: "a", title: "fig", dirty: true }];
-const SAVED = [{ id: "a", title: "fig", dirty: false }];
+const TAB = { id: "a", title: "fig", canUndo: false, canRedo: false };
+const UNSAVED = [{ ...TAB, dirty: true }];
+const SAVED = [{ ...TAB, dirty: false }];
 
 class FakePage extends EventEmitter {
   answers = true;

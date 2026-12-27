@@ -62,10 +62,10 @@ describe("chord", () => {
     expect(MAC_GLYPHS.chord(MAC_GLYPHS.shift, MAC_GLYPHS.mod, "Z")).toBe("⇧⌘Z");
   });
 
-  it("joins Windows/Linux key names with +", () => {
+  it("joins Windows/Linux key names with +, Ctrl first as in the menu bar", () => {
     expect(PC_GLYPHS.chord(PC_GLYPHS.mod, "Z")).toBe("Ctrl+Z");
     expect(PC_GLYPHS.chord(PC_GLYPHS.shift, PC_GLYPHS.mod, "Z")).toBe(
-      "Shift+Ctrl+Z",
+      "Ctrl+Shift+Z",
     );
   });
 

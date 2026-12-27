@@ -36,6 +36,7 @@ beforeEach(() => {
     syncRecentFolders: () => Promise.resolve([]),
     onOpenRecentFolder: () => () => {},
     syncTabs: vi.fn(),
+    setTheme: vi.fn(),
     confirmDiscard: vi.fn(() => Promise.resolve("cancel" as const)),
     loadProject: vi.fn(() =>
       Promise.resolve({ ok: false, reason: "canceled" } as const),

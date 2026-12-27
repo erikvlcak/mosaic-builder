@@ -28,6 +28,7 @@ export function App(): JSX.Element {
     effectiveTheme,
     setChoice: setThemeChoice,
   } = useTheme();
+  useEffect(() => window.api.setTheme(themeChoice), [themeChoice]);
   const toasts = useToasts(5000);
   useNoWheelSteps();
   useFocusOrigin();

@@ -3,11 +3,14 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  nativeTheme,
+  screen,
   shell,
   utilityProcess,
 } from "electron";
 import path from "node:path";
 import { resolveWindowConfig } from "./window";
+import { readPlace, savePlace, withinScreens } from "./window-place";
 import { installEditMenu } from "./edit-menu";
 import { createLeaveGuard, type LeaveGuard } from "./leave-guard";
 import { installMenu, installMenuWithoutWindow } from "./menu";
@@ -23,6 +26,7 @@ import {
   type ExportRequest,
   type MenuEvent,
   type TabSummary,
+  type ThemeChoice,
 } from "../preload/api";
 import {
   pickExportPath,
@@ -67,6 +71,8 @@ const DEV_URL =
     : undefined;
 
 let mainWindow: BrowserWindow | null = null;
+
+const PLACE_FILE = path.join(app.getPath("userData"), "window.json");
 
 /** `__dirname`, because the built helper lies next to this file's bundle. */
 function forkImageHelper(): HelperProcess {
@@ -222,18 +228,22 @@ async function promptScales(
 function createWindow(): void {
   const preloadPath = path.join(__dirname, "../preload/preload.js");
 
-  const cfg = resolveWindowConfig({
+  const place = readPlace(PLACE_FILE);
+  const main = screen.getPrimaryDisplay();
+  const others = screen.getAllDisplays().filter(({ id }) => id !== main.id);
+  const { loadTarget, ...options } = resolveWindowConfig({
     preloadPath,
     devServerUrl: DEV_URL,
+    place:
+      place === null
+        ? undefined
+        : withinScreens(
+            place,
+            [main, ...others].map((display) => display.workArea),
+          ),
   });
 
-  mainWindow = new BrowserWindow({
-    width: cfg.width,
-    height: cfg.height,
-    show: cfg.show,
-    backgroundColor: cfg.backgroundColor,
-    webPreferences: cfg.webPreferences,
-  });
+  mainWindow = new BrowserWindow(options);
 
   installMenu(mainWindow, { canReload: DEV_URL !== undefined });
   installEditMenu(mainWindow);
@@ -257,11 +267,19 @@ function createWindow(): void {
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
   mainWindow.once("ready-to-show", () => {
-    mainWindow?.show();
+    // It shows the window as well, so not before.
+    if (place?.isMaximized === true) window.maximize();
+    window.show();
+  });
+  window.on("close", () => {
+    savePlace(PLACE_FILE, {
+      ...window.getNormalBounds(),
+      isMaximized: window.isMaximized(),
+    });
   });
 
-  if (cfg.loadTarget.kind === "url") {
-    void mainWindow.loadURL(cfg.loadTarget.url);
+  if (loadTarget.kind === "url") {
+    void mainWindow.loadURL(loadTarget.url);
     mainWindow.webContents.openDevTools({ mode: "detach" });
   } else {
     const indexHtml = path.join(__dirname, "../../dist/renderer/index.html");
@@ -479,6 +497,11 @@ function registerIpc(): void {
       firstCommand = null;
     },
   );
+
+  // For what the system draws: the title bar, the menus and the file dialogs.
+  ipcMain.on(API_CHANNELS.setTheme, (_event, choice: ThemeChoice) => {
+    nativeTheme.themeSource = choice;
+  });
 
   ipcMain.on(API_CHANNELS.requestClose, (event) => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);

@@ -191,7 +191,7 @@ export function PropertiesPanel({
     // Show the style picker so the user configures font/size/colour BEFORE
     // clicking the canvas to place.
     title = "Text";
-    subtitle = "Set style — click canvas to place";
+    subtitle = "Set style — click the figure to place";
     body = (
       <TextStylePickerPanel
         value={defaultTextStyle}
@@ -204,7 +204,7 @@ export function PropertiesPanel({
     onDefaultSymbolStyleChange !== undefined
   ) {
     title = "Symbol";
-    subtitle = "Pick a symbol — click canvas to place";
+    subtitle = "Pick a symbol — click the figure to place";
     body = (
       <SymbolPickerPanel
         value={defaultSymbolStyle}
@@ -291,7 +291,7 @@ export function PropertiesPanel({
       );
       const override = state.letterOverrides[selectedLetterPanelId];
       title = "Letter";
-      subtitle = `Subpanel ${override?.text ?? derivedText}`;
+      subtitle = `Panel ${override?.text ?? derivedText}`;
       body = (
         <LetterAnnoForm
           panelId={selectedLetterPanelId}
@@ -335,7 +335,7 @@ export function PropertiesPanel({
     const letterOverrideText = letterOverride?.text;
     const where =
       letterOverrideText !== undefined
-        ? `Subpanel ${letterOverrideText}`
+        ? `Panel ${letterOverrideText}`
         : `Row ${focusedPanel.row + 1}, col ${focusedPanel.col + 1}`;
     // Double-click-to-frame is otherwise undiscoverable; teach it while a panel
     // is merely selected.

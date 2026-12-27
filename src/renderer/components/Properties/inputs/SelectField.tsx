@@ -15,6 +15,8 @@ interface Props<V extends string> {
   value: V | null;
   options: ReadonlyArray<Option<V>>;
   onChange: (v: V) => void;
+  disabled?: boolean;
+  "data-testid"?: string;
 }
 
 export function SelectField<V extends string>({
@@ -22,6 +24,7 @@ export function SelectField<V extends string>({
   value,
   options,
   onChange,
+  ...rest
 }: Props<V>): JSX.Element {
   const id = useId();
   const isListed = options.some((o) => o.value === value);
@@ -32,6 +35,7 @@ export function SelectField<V extends string>({
         id={id}
         aria-label={label}
         className="input"
+        {...rest}
         value={value ?? ""}
         onChange={(e) => onChange(e.currentTarget.value as V)}
       >

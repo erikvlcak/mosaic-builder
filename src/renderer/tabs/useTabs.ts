@@ -33,6 +33,9 @@ export interface DocumentMeta {
   path: string | null;
   dirty: boolean;
   untouched: boolean;
+  /** For the Edit menu. */
+  canUndo: boolean;
+  canRedo: boolean;
 }
 
 /** What the shell may ask of a mounted document. */
@@ -108,6 +111,8 @@ function freshMeta(entry: TabEntry): DocumentMeta {
     path: entry.initialLoad?.filePath ?? null,
     dirty: false,
     untouched: entry.initialLoad === null,
+    canUndo: false,
+    canRedo: false,
   };
 }
 
@@ -165,7 +170,13 @@ export function useTabs({
 
   useEffect(() => {
     api.syncTabs(
-      infos.map((t) => ({ id: t.id, title: tabTitle(t), dirty: t.dirty })),
+      infos.map((t) => ({
+        id: t.id,
+        title: tabTitle(t),
+        dirty: t.dirty,
+        canUndo: t.canUndo,
+        canRedo: t.canRedo,
+      })),
       state.activeId,
     );
   }, [api, infos, state.activeId]);
@@ -185,7 +196,9 @@ export function useTabs({
         cur !== undefined &&
         cur.path === meta.path &&
         cur.dirty === meta.dirty &&
-        cur.untouched === meta.untouched
+        cur.untouched === meta.untouched &&
+        cur.canUndo === meta.canUndo &&
+        cur.canRedo === meta.canRedo
       ) {
         return prev;
       }

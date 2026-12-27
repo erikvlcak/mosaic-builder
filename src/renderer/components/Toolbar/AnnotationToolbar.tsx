@@ -17,7 +17,7 @@ const TOOLS: ReadonlyArray<{ id: Tool; label: string; title: string }> = [
   {
     id: "symbol",
     label: "Symbol",
-    title: "Pick a symbol — click canvas to place",
+    title: "Pick a symbol — click the figure to place",
   },
   { id: "scalebar", label: "Scale", title: "Add scale bar — click a panel" },
 ];

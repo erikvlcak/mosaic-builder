@@ -29,7 +29,20 @@ beforeEach(async () => {
   await import("../../src/preload/preload");
 });
 
+const TAB = {
+  id: "tab-2",
+  title: "Untitled 2",
+  dirty: true,
+  canUndo: true,
+  canRedo: false,
+};
+
 describe("preload bridge", () => {
+  it("tells main which theme was chosen", () => {
+    exposed!.setTheme("dark");
+    expect(send).toHaveBeenCalledWith("mosaic:set-theme", "dark");
+  });
+
   it("delivers the before-close event by name, though main sends no payload (B14)", () => {
     const handler = vi.fn();
     exposed!.onAppEvent(handler);
@@ -43,15 +56,8 @@ describe("preload bridge", () => {
     exposed!.onSelectTab(onSelect);
     listeners.get("menu:select-tab")!({}, "tab-2");
     expect(onSelect).toHaveBeenCalledWith("tab-2");
-    exposed!.syncTabs(
-      [{ id: "tab-2", title: "Untitled 2", dirty: true }],
-      "tab-2",
-    );
-    expect(send).toHaveBeenCalledWith(
-      "mosaic:sync-tabs",
-      [{ id: "tab-2", title: "Untitled 2", dirty: true }],
-      "tab-2",
-    );
+    exposed!.syncTabs([TAB], "tab-2");
+    expect(send).toHaveBeenCalledWith("mosaic:sync-tabs", [TAB], "tab-2");
   });
 
   it("passes an export's progress on until unsubscribed", () => {

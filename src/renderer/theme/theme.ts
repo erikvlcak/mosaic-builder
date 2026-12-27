@@ -1,4 +1,6 @@
-export type ThemeChoice = "system" | "light" | "dark";
+import type { ThemeChoice } from "../../preload/api";
+
+export type { ThemeChoice };
 export type EffectiveTheme = "light" | "dark";
 
 export const THEME_STORAGE_KEY = "mosaic-theme";

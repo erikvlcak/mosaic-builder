@@ -507,9 +507,19 @@ export const DocumentView = memo(function DocumentView({
     cleanRef.current = state;
     setCleanState(state);
   }, [state]);
+  // As `onUndo` and `onRedo` below: a window and an open field take them too.
+  const isTyping = isModalOpen || openFields.hasOpen;
+  const canUndo = isTyping || history.canUndo;
+  const canRedo = isTyping || history.canRedo;
   useEffect(() => {
-    onMetaChange(tabId, { path: projectPath, dirty, untouched });
-  }, [onMetaChange, tabId, projectPath, dirty, untouched]);
+    onMetaChange(tabId, {
+      path: projectPath,
+      dirty,
+      untouched,
+      canUndo,
+      canRedo,
+    });
+  }, [onMetaChange, tabId, projectPath, dirty, untouched, canUndo, canRedo]);
 
   const selection = useMergeSelection(state.panels);
 

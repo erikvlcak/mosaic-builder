@@ -319,6 +319,7 @@ export function stubApi(
     onAppEvent: () => () => {},
     onSelectTab: () => () => {},
     syncTabs: () => {},
+    setTheme: () => {},
     loadWorkingCopy: (filePath) =>
       Promise.resolve(copyWith(openedImage(filePath))),
     ...more,

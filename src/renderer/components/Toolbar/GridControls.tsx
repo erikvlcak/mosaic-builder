@@ -107,7 +107,7 @@ export function GridControls({
           fontSize: 11,
           color: "var(--c-text-muted)",
         }}
-        title="When off, panels reach the canvas edge and the gutter only appears between them."
+        title="When off, panels reach the edge of the figure and the gutter only appears between them."
       >
         <input
           type="checkbox"
@@ -121,7 +121,7 @@ export function GridControls({
       {layoutKind === "free" && onResetUniform !== undefined && (
         <button
           type="button"
-          className="btn-secondary"
+          className="btn"
           data-testid="reset-uniform-grid"
           onClick={onResetUniform}
           title="Restore equal-width columns and equal-height rows"

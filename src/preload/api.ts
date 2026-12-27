@@ -31,6 +31,7 @@ export const API_CHANNELS = {
   confirmReload: "mosaic:confirm-reload",
   confirmScales: "mosaic:confirm-scales",
   syncTabs: "mosaic:sync-tabs",
+  setTheme: "mosaic:set-theme",
   requestClose: "mosaic:request-close",
 } as const;
 
@@ -80,14 +81,18 @@ export const FOLDER_CHANGED_CHANNEL = "folders:changed";
 export const EXPORT_PROGRESS_CHANNEL = "export:progress";
 
 /**
- * What main knows about each open tab: enough to build the Window menu and
- * to tell whether closing the window would lose work (design D14, D17).
+ * What main knows about each open tab: enough to build the Window and the Edit
+ * menu and to tell whether closing the window would lose work (design D14, D17).
  */
 export interface TabSummary {
   id: string;
   title: string;
   dirty: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
 }
+
+export type ThemeChoice = "system" | "light" | "dark";
 
 /**
  * Main→renderer push events not tied to a menu item. `beforeClose` fires when
@@ -488,6 +493,8 @@ export interface MosaicApi {
   confirmScales(filenames: string[]): Promise<boolean>;
   /** Push the open tabs to main for the Window menu and the close guard. */
   syncTabs(tabs: TabSummary[], activeId: string): void;
+  /** For what the system draws of the window, such as its title bar. */
+  setTheme(choice: ThemeChoice): void;
   /** Ask main to close the window once every unsaved tab is resolved. */
   requestClose(): void;
   /** Subscribe to main→renderer app events (e.g. save-then-close). */

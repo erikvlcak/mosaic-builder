@@ -23,6 +23,7 @@ import {
   type SaveProjectResult,
   type StartExportResult,
   type TabSummary,
+  type ThemeChoice,
   type WorkingCopyResult,
 } from "./api";
 
@@ -141,6 +142,9 @@ const api: MosaicApi = {
     ) as Promise<boolean>,
   syncTabs: (tabs: TabSummary[], activeId: string) => {
     ipcRenderer.send(API_CHANNELS.syncTabs, tabs, activeId);
+  },
+  setTheme: (choice: ThemeChoice) => {
+    ipcRenderer.send(API_CHANNELS.setTheme, choice);
   },
   requestClose: () => {
     ipcRenderer.send(API_CHANNELS.requestClose);

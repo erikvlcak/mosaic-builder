@@ -41,7 +41,7 @@ describe("PanelPropertiesForm", () => {
     // <TextField> is controlled — userEvent.type fights the static value prop.
     // Use fireEvent.change for a single-shot value change.
     const { fireEvent } = await import("@testing-library/react");
-    fireEvent.change(screen.getByLabelText("Subpanel letter"), {
+    fireEvent.change(screen.getByLabelText("Panel letter"), {
       target: { value: "A" },
     });
     expect(dispatch).toHaveBeenCalledWith({
@@ -65,7 +65,7 @@ describe("PanelPropertiesForm", () => {
       />,
     );
     const { fireEvent } = await import("@testing-library/react");
-    fireEvent.change(screen.getByLabelText("Subpanel letter"), {
+    fireEvent.change(screen.getByLabelText("Panel letter"), {
       target: { value: "A1" },
     });
     expect(dispatch).toHaveBeenCalledWith({
@@ -89,7 +89,7 @@ describe("PanelPropertiesForm", () => {
       />,
     );
     const { fireEvent } = await import("@testing-library/react");
-    fireEvent.change(screen.getByLabelText("Subpanel letter"), {
+    fireEvent.change(screen.getByLabelText("Panel letter"), {
       target: { value: "" },
     });
     expect(dispatch).toHaveBeenCalledWith({

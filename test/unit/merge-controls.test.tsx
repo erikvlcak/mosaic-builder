@@ -30,7 +30,7 @@ describe("MergeControls hints", () => {
   it("shows the 'form a rectangle' hint when cells are selected but not mergeable", () => {
     renderMerge({ selectedCount: 2, canMerge: false });
     expect(screen.getByTestId("merge-hint").textContent).toMatch(
-      /adjacent cells forming a rectangle/i,
+      /adjacent panels forming a rectangle/i,
     );
   });
 

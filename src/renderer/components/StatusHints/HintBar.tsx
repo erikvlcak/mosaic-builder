@@ -53,10 +53,10 @@ export function hintFor(
     return `Drag to position · ${zoomChord} to zoom · Arrows nudge · 0 reset · Right-click for actions · Esc done`;
   }
   if (ctx.selection === "placed-panel") {
-    return `Drag image to another panel to move or swap · ${FRAMING_HINTS[ctx.framing]}Right-click for actions · Delete removes · Shift-click cells to merge`;
+    return `Drag image to another panel to move or swap · ${FRAMING_HINTS[ctx.framing]}Right-click for actions · Delete removes · Shift-click panels to merge`;
   }
   if (ctx.selection === "empty-panel") {
-    return "Drag an image from the left panel here · Click the centre to browse · Right-click for actions · Shift-click cells to merge";
+    return "Drag an image from the left panel here · Click the center to browse · Right-click for actions · Shift-click panels to merge";
   }
   if (ctx.selection === "hidden-panel") {
     return "Drag an image from the left panel here · Right-click to show or delete the panel";
@@ -65,9 +65,16 @@ export function hintFor(
 }
 
 export function HintBar({ context }: { context: HintContext }): JSX.Element {
+  const hint = hintFor(context);
   return (
-    <div className="hint-bar" data-testid="hint-bar" aria-live="polite">
-      {hintFor(context)}
+    <div
+      className="hint-bar"
+      data-testid="hint-bar"
+      aria-live="polite"
+      // A narrow window cuts it short.
+      title={hint}
+    >
+      {hint}
     </div>
   );
 }

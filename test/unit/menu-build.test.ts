@@ -31,6 +31,14 @@ function click(item: MenuItemConstructorOptions | undefined): void {
   (item?.click as (() => void) | undefined)?.();
 }
 
+const TAB = {
+  id: "a",
+  title: "Untitled",
+  dirty: false,
+  canUndo: false,
+  canRedo: false,
+};
+
 describe("buildMenuTemplate", () => {
   it("includes File submenu with New/Open/Save/Save As/Export and accelerators", () => {
     const send = vi.fn();
@@ -81,6 +89,34 @@ describe("buildMenuTemplate", () => {
     redo?.click?.();
     expect(send).toHaveBeenCalledWith("menu:undo");
     expect(send).toHaveBeenCalledWith("menu:redo");
+  });
+
+  it("grays Undo and Redo while the active tab has nothing for them", () => {
+    const enabled = (activeTabId: string): unknown[] => {
+      const tpl = buildMenuTemplate({
+        isMac: false,
+        send: vi.fn(),
+        tabs: [
+          { ...TAB, id: "a", canUndo: true },
+          { ...TAB, id: "b", canRedo: true },
+        ],
+        activeTabId,
+      });
+      const edit = itemsOf(itemNamed(tpl, "Edit"));
+      return ["Undo", "Redo"].map((name) => itemNamed(edit, name)?.enabled);
+    };
+    expect(enabled("a")).toEqual([true, false]);
+    expect(enabled("b")).toEqual([false, true]);
+  });
+
+  it("names the app as its window does, not as its package", () => {
+    const [appMenu] = buildMenuTemplate({ isMac: true, send: vi.fn() });
+    const named = itemsOf(appMenu).filter((item) => item.label !== undefined);
+    expect(named.map((item) => [item.role, item.label])).toEqual([
+      ["about", "About Mosaic Builder"],
+      ["hide", "Hide Mosaic Builder"],
+      ["quit", "Quit Mosaic Builder"],
+    ]);
   });
 
   it("View menu binds ⌘+/⌘−/⌘0/⌘1 to canvas zoom events, not webpage-zoom roles", () => {
@@ -147,8 +183,8 @@ describe("buildMenuTemplate", () => {
       isMac: true,
       send,
       tabs: [
-        { id: "a", title: "cells.mosaic", dirty: false },
-        { id: "b", title: "Untitled 2", dirty: true },
+        { ...TAB, id: "a", title: "A&B.mosaic" },
+        { ...TAB, id: "b", title: "Untitled 2", dirty: true },
       ],
       activeTabId: "b",
       selectTab,
@@ -161,7 +197,7 @@ describe("buildMenuTemplate", () => {
       accelerator?: string;
       click?: () => void;
     }[];
-    const a = items.find((x) => x.label === "cells.mosaic");
+    const a = items.find((x) => x.label === "A&&B.mosaic");
     const b = items.find((x) => x.label === "Untitled 2");
     expect(a?.type).toBe("radio");
     expect(a?.checked).toBe(false);
@@ -302,8 +338,8 @@ describe("installMenu", () => {
   }
 
   const tabs = [
-    { id: "a", title: "cells.mosaic", dirty: false },
-    { id: "b", title: "Untitled 2", dirty: false },
+    { ...TAB, id: "a", title: "cells.mosaic" },
+    { ...TAB, id: "b", title: "Untitled 2" },
   ];
   const recentFolders = [{ path: "/lab/figure 1", label: "figure 1" }];
 

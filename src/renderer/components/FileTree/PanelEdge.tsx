@@ -1,5 +1,9 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
-import { MAX_PANEL_WIDTH, MIN_PANEL_WIDTH } from "../../hooks/usePanelWidth";
+import {
+  MAX_PANEL_WIDTH,
+  MIN_PANEL_WIDTH,
+  widestPanel,
+} from "../../hooks/usePanelWidth";
 import { isMenuPress } from "../../interaction/hit-test";
 import { clamp } from "../../render/coords";
 
@@ -30,7 +34,7 @@ export function PanelEdge({ width, onDrag, onDone }: Props): JSX.Element {
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = {
       pointerId: e.pointerId,
-      offset: width - e.clientX,
+      offset: limited(width) - e.clientX,
       width,
     };
   }
@@ -55,7 +59,7 @@ export function PanelEdge({ width, onDrag, onDone }: Props): JSX.Element {
     // In Frame mode the arrow keys also move the image.
     e.stopPropagation();
     const step = e.key === "ArrowLeft" ? -KEY_STEP_PX : KEY_STEP_PX;
-    onDone(limited(width + step));
+    onDone(limited(limited(width) + step));
   }
 
   return (
@@ -78,5 +82,6 @@ export function PanelEdge({ width, onDrag, onDone }: Props): JSX.Element {
 }
 
 function limited(width: number): number {
-  return clamp(Math.round(width), MIN_PANEL_WIDTH, MAX_PANEL_WIDTH);
+  const widest = widestPanel(window.innerWidth);
+  return clamp(Math.round(width), MIN_PANEL_WIDTH, widest);
 }
