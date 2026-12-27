@@ -27,6 +27,7 @@ export const API_CHANNELS = {
   projectSave: "mosaic:project-save",
   projectLoad: "mosaic:project-load",
   confirmDiscard: "mosaic:confirm-discard",
+  confirmReload: "mosaic:confirm-reload",
   syncTabs: "mosaic:sync-tabs",
   requestClose: "mosaic:request-close",
 } as const;
@@ -331,10 +332,17 @@ export interface SaveProjectInput {
    * shows no dialog. Omitted for an untitled tab and for Save As (design D14).
    */
   filePath?: string;
+  /**
+   * What `filePath` held when the tab last read or wrote it. Main asks before
+   * it overwrites anything else.
+   */
+  version?: string;
+  /** The files of the other tabs, which this one must not take over. */
+  openElsewhere?: string[];
 }
 
 export type SaveProjectResult =
-  | { ok: true; filePath: string }
+  | { ok: true; filePath: string; version: string }
   | { ok: false; reason: "canceled" | "write-failed"; message?: string };
 
 export interface MissingImageDto {
@@ -361,6 +369,8 @@ export type LoadProjectResult =
   | {
       ok: true;
       filePath: string;
+      /** Differs for any other content of the file. */
+      version: string;
       file: MosaicFile;
       images: ResolvedImageDto[];
       missing: MissingImageDto[];
@@ -428,6 +438,8 @@ export interface MosaicApi {
   onMenuEvent(handler: (event: MenuEvent) => void): () => void;
   /** Native Save / Don't Save / Cancel prompt naming the document. */
   confirmDiscard(docName: string): Promise<DiscardChoice>;
+  /** The open project `docName` is newer on disk: whether to load that. */
+  confirmReload(docName: string, hasUnsaved: boolean): Promise<boolean>;
   /** Push the open tabs to main for the Window menu and the close guard. */
   syncTabs(tabs: TabSummary[], activeId: string): void;
   /** Ask main to close the window once every unsaved tab is resolved. */

@@ -82,6 +82,7 @@ export function projectOf(
   return {
     ok: true,
     filePath,
+    version: "v1",
     file: toMosaicFile({ state, canvas: CANVAS, appVersion: "0.0.0" }),
     images: state.pool.map(({ id, filePath, mime }) => ({
       imageId: id,

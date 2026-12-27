@@ -48,6 +48,8 @@ interface HistoryControls {
    * they may be about to be written anew.
    */
   commitPause: (this: void) => void;
+  /** The newest state, which the last render can be behind. */
+  current: (this: void) => FigureState;
   /**
    * The folders of the document's file tree. From then on, their files are in
    * the project only while a panel shows them (file tree, design D13). Never an
@@ -229,6 +231,7 @@ export function useHistoryReducer(
   const commitPause = useCallback((): void => {
     dispatchCombined({ kind: "commit", isPause: true });
   }, [dispatchCombined]);
+  const current = useCallback(() => latestRef.current.state, []);
   const setOpenFolders = useCallback(
     (open: readonly string[]): void => {
       dispatchCombined({ kind: "openFolders", open });
@@ -243,6 +246,7 @@ export function useHistoryReducer(
     redo,
     commit,
     commitPause,
+    current,
     setOpenFolders,
     canUndo:
       combined.history.past.length > 0 ||

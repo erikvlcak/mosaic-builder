@@ -174,6 +174,7 @@ export function App(): JSX.Element {
           barRight={barRight}
           onRegister={tabs.register}
           onMetaChange={tabs.reportMeta}
+          pathsOfOthers={tabs.pathsOfOthers}
         />
       ))}
       {tabMenu !== null && (

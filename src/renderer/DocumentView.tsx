@@ -158,6 +158,13 @@ const CANVAS_BG = "#FFFFFF";
 const FIGURE_PX_W = 800;
 const FIGURE_PX_H = 600;
 
+/** The tab's project file as the last save or load left it. */
+interface ProjectFile {
+  path: string;
+  version: string;
+  createdAt: string;
+}
+
 export interface DocumentViewProps {
   tabId: string;
   untitledN: number;
@@ -181,6 +188,8 @@ export interface DocumentViewProps {
   barRight: HTMLElement | null;
   onRegister: (tabId: string, handle: DocumentHandle | null) => void;
   onMetaChange: (tabId: string, meta: DocumentMeta) => void;
+  /** The project files that the other tabs have. */
+  pathsOfOthers: (tabId: string) => string[];
 }
 
 /**
@@ -206,6 +215,7 @@ export const DocumentView = memo(function DocumentView({
   barRight,
   onRegister,
   onMetaChange,
+  pathsOfOthers,
 }: DocumentViewProps): JSX.Element {
   const [state, dispatch, history] = useHistoryReducer(
     initialFigureState(),
@@ -380,12 +390,17 @@ export const DocumentView = memo(function DocumentView({
   // right signal. It is state, not a ref, so a save that changes nothing
   // else still re-renders the dirty dot away.
   const [cleanState, setCleanState] = useState<FigureState>(state);
+  // These say the same without waiting for a render: a save that waited for
+  // another one goes on at once, and so does the question before a close.
+  const cleanRef = useRef(state);
+  const fileRef = useRef<ProjectFile | null>(null);
   // Load dispatches a reducer action, so the clean state lands on the *next*
   // render — `state` in this closure is still stale. This flag defers the
   // clean-marking to the effect below, which runs after that render settles.
   const markCleanNextRef = useRef(false);
   // Those in the file. A figure without a file has nothing to save them in.
   const [savedFolders, setSavedFolders] = useState<readonly string[]>([]);
+  const savedFoldersRef = useRef<readonly string[]>([]);
   const dirty =
     isDirty(state, cleanState) ||
     (projectPath !== null && !sameFolders(openFolders, savedFolders));
@@ -401,6 +416,7 @@ export const DocumentView = memo(function DocumentView({
     // StrictMode then runs this once more before the loaded state renders.
     if (!markCleanNextRef.current || state === createdStateRef.current) return;
     markCleanNextRef.current = false;
+    cleanRef.current = state;
     setCleanState(state);
   }, [state]);
   useEffect(() => {
@@ -965,7 +981,7 @@ export const DocumentView = memo(function DocumentView({
   });
 
   // `history` is a new object on every render.
-  const { commit: commitHistory } = history;
+  const { commit: commitHistory, current: currentState } = history;
   /** Ends what is being edited, and gives the state without open edits. */
   const settleEdits = useCallback((): FigureState => {
     flushFieldCommit();
@@ -1127,7 +1143,7 @@ export const DocumentView = memo(function DocumentView({
 
   // Save writes to the tab's own file; Save As (and an untitled tab) asks
   // main for a path. The tab keeps its path until a save succeeds (D12, D14).
-  const saveTo = useCallback(
+  const writeProject = useCallback(
     async (asNew: boolean): Promise<boolean> => {
       // The caret can still be in a field: ⌘S doesn't take it away, nor does
       // the dialog that asks for a path or about unsaved changes.
@@ -1141,12 +1157,17 @@ export const DocumentView = memo(function DocumentView({
         },
         appVersion: APP_VERSION,
         folders: folders.folders,
+        createdAt: fileRef.current?.createdAt,
       });
+      const known = fileRef.current;
       const r = await window.api.saveProject({
         file,
         defaultName:
-          projectPath !== null ? basename(projectPath) : `${docName}.mosaic`,
-        ...(projectPath !== null && !asNew ? { filePath: projectPath } : {}),
+          known !== null ? basename(known.path) : `${docName}.mosaic`,
+        openElsewhere: pathsOfOthers(tabId),
+        ...(known !== null && !asNew
+          ? { filePath: known.path, version: known.version }
+          : {}),
       });
       if (!r.ok) {
         if (r.reason !== "canceled") {
@@ -1157,15 +1178,32 @@ export const DocumentView = memo(function DocumentView({
         }
         return false;
       }
+      fileRef.current = {
+        path: r.filePath,
+        version: r.version,
+        createdAt: file.createdAt,
+      };
       setProjectPath(r.filePath);
       // Not the state of now: the user can have gone on during the write.
+      cleanRef.current = written;
       setCleanState(written);
+      savedFoldersRef.current = folders.folders.open;
       setSavedFolders(folders.folders.open);
       pushToast({ kind: "success", message: "Project saved" });
       return true;
     },
-    [settleEdits, projectPath, docName, folders.folders, pushToast],
+    [settleEdits, docName, folders.folders, pushToast, pathsOfOthers, tabId],
   );
+  // One after the other: Save right after Save As belongs to the new file,
+  // which the tab gets only when that has been written.
+  const lastSave = useRef<Promise<unknown>>(Promise.resolve());
+  const saveTo = useCallback((asNew: boolean): Promise<boolean> => {
+    const save = lastSave.current.then(() =>
+      latest.current.writeProject(asNew),
+    );
+    lastSave.current = save.catch(() => undefined);
+    return save;
+  }, []);
   const onSaveProject = useCallback(() => saveTo(false), [saveTo]);
 
   // New and Open never replace a document (design D13): the shell opens a
@@ -1178,9 +1216,15 @@ export const DocumentView = memo(function DocumentView({
       closeMenu();
       dispatch(resetToState(project.state));
       replaceFolders(saved);
+      savedFoldersRef.current = saved.open;
       setSavedFolders(saved.open);
       setPanelInteraction(null);
       zoom.setView({ zoom: 1, mode: "fit" });
+      fileRef.current = {
+        path: r.filePath,
+        version: r.version,
+        createdAt: r.file.createdAt,
+      };
       setProjectPath(r.filePath);
       setMissingImages(r.missing);
       // The loaded project is the new clean baseline (RESET_TO_STATE lands next
@@ -1229,17 +1273,26 @@ export const DocumentView = memo(function DocumentView({
     });
   // The handle the shell holds is registered once; it reads the latest
   // closures through this ref.
-  const latest = useRef({ onMenuEvent, onSaveProject, applyLoaded, folders });
-  latest.current = { onMenuEvent, onSaveProject, applyLoaded, folders };
+  const now = { onMenuEvent, writeProject, applyLoaded, folders };
+  const latest = useRef(now);
+  latest.current = now;
   useEffect(() => {
     onRegister(tabId, {
       handleMenuEvent: (ev) => latest.current.onMenuEvent(ev),
-      save: () => latest.current.onSaveProject(),
+      save: () => saveTo(false),
+      isDirty: () =>
+        isDirty(currentState(), cleanRef.current) ||
+        (fileRef.current !== null &&
+          !sameFolders(
+            latest.current.folders.folders.open,
+            savedFoldersRef.current,
+          )),
+      fileVersion: () => fileRef.current?.version ?? null,
       applyLoaded: (r) => latest.current.applyLoaded(r),
       openFolder: (folder) => latest.current.folders.open(folder),
     });
     return () => onRegister(tabId, null);
-  }, [onRegister, tabId]);
+  }, [onRegister, tabId, saveTo, currentState]);
 
   // StrictMode runs effects twice; the ref keeps the load to one.
   const appliedLoadRef = useRef<LoadedProject | null>(null);

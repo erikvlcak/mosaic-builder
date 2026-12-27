@@ -40,6 +40,10 @@ export interface DocumentHandle {
   handleMenuEvent: (ev: MenuEvent) => void;
   /** Resolves false when the save was cancelled or failed. */
   save: () => Promise<boolean>;
+  /** Now. What `reportMeta` brings is one render behind. */
+  isDirty: () => boolean;
+  /** What the tab's file held when it was last read or written. */
+  fileVersion: () => string | null;
   applyLoaded: (r: LoadedProject) => void;
   openFolder: (folder: string) => void;
 }
@@ -47,7 +51,11 @@ export interface DocumentHandle {
 export interface UseTabsDeps {
   api: Pick<
     MosaicApi,
-    "confirmDiscard" | "loadProject" | "syncTabs" | "requestClose"
+    | "confirmDiscard"
+    | "confirmReload"
+    | "loadProject"
+    | "syncTabs"
+    | "requestClose"
   >;
   pushToast: (t: Omit<Toast, "id">) => void;
   /**
@@ -67,6 +75,8 @@ export interface Tabs {
   reportMeta: (id: string, meta: DocumentMeta) => void;
   activeHandle: () => DocumentHandle | undefined;
   handleOf: (id: string) => DocumentHandle | undefined;
+  /** The project files that the other tabs have. */
+  pathsOfOthers: (id: string) => string[];
   newTab: () => void;
   select: (id: string) => void;
   cycle: (dir: 1 | -1) => void;
@@ -181,6 +191,14 @@ export function useTabs({
 
   const handleOf = useCallback((id: string) => handles.current.get(id), []);
 
+  const pathsOfOthers = useCallback(
+    (id: string) =>
+      live.current.infos.flatMap((t) =>
+        t.id === id || t.path === null ? [] : [t.path],
+      ),
+    [],
+  );
+
   const addTab = useCallback(
     (initialLoad: LoadedProject | null, initialFolders: FolderSet): void => {
       const id = newId();
@@ -221,16 +239,37 @@ export function useTabs({
     });
   }, []);
 
-  /** Save / Don't Save / Cancel for one tab; true when it may go. */
+  const hasUnsaved = useCallback(
+    (info: TabInfo) => handles.current.get(info.id)?.isDirty() ?? info.dirty,
+    [],
+  );
+
+  /**
+   * Save / Don't Save / Cancel for each unsaved tab of `ids` in turn; true when
+   * they may all go. The user can edit a tab while one is being written, so it
+   * looks again after each save.
+   */
   const resolveUnsaved = useCallback(
-    async (info: TabInfo): Promise<boolean> => {
-      if (!info.dirty) return true;
-      const choice = await api.confirmDiscard(tabTitle(info));
-      if (choice === "cancel") return false;
-      if (choice === "discard") return true;
-      return (await handles.current.get(info.id)?.save()) === true;
+    async (
+      ids: readonly string[],
+      onAsk: (id: string) => void = () => {},
+    ): Promise<boolean> => {
+      const discarded = new Set<string>();
+      for (;;) {
+        const info = live.current.infos.find(
+          (t) => ids.includes(t.id) && !discarded.has(t.id) && hasUnsaved(t),
+        );
+        if (info === undefined) return true;
+        onAsk(info.id);
+        const choice = await api.confirmDiscard(tabTitle(info));
+        if (choice === "cancel") return false;
+        if (choice === "discard") discarded.add(info.id);
+        else if ((await handles.current.get(info.id)?.save()) !== true) {
+          return false;
+        }
+      }
     },
-    [api],
+    [api, hasUnsaved],
   );
 
   const closeTab = useCallback(
@@ -240,7 +279,7 @@ export function useTabs({
       if (prompting.current) return false;
       prompting.current = true;
       try {
-        if (!(await resolveUnsaved(info))) return false;
+        if (!(await resolveUnsaved([id]))) return false;
       } finally {
         prompting.current = false;
       }
@@ -303,6 +342,12 @@ export function useTabs({
     const target = resolveOpenTarget(cur, activeId, r.filePath);
     if (target.kind === "switch") {
       select(target.tabId);
+      const info = cur.find((t) => t.id === target.tabId)!;
+      const handle = handles.current.get(target.tabId);
+      if (handle === undefined || handle.fileVersion() === r.version) return;
+      if (await api.confirmReload(tabTitle(info), handle.isDirty())) {
+        handle.applyLoaded(r);
+      }
       return;
     }
     if (target.kind === "into-active") {
@@ -316,12 +361,9 @@ export function useTabs({
     if (prompting.current) return;
     prompting.current = true;
     try {
-      for (const info of live.current.infos) {
-        if (!info.dirty) continue;
-        // Show the tab being asked about.
-        select(info.id);
-        if (!(await resolveUnsaved(info))) return;
-      }
+      const all = live.current.infos.map((t) => t.id);
+      // Show the tab being asked about.
+      if (!(await resolveUnsaved(all, select))) return;
     } finally {
       prompting.current = false;
     }
@@ -338,6 +380,7 @@ export function useTabs({
     reportMeta,
     activeHandle,
     handleOf,
+    pathsOfOthers,
     newTab,
     select,
     cycle,

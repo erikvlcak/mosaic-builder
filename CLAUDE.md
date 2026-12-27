@@ -76,8 +76,10 @@ Quit, the end of a Windows session, a page that hangs or crashed, and another
 address. The page asks about unsaved tabs, the guard only when the page can't.
 Reload is in the menu for development only, because it asks nothing. The page's
 content policy (`index.html`) allows no `fetch`: loaded from a file, `'self'`
-would mean the whole disk. Replace a user's file with `replace-file.ts`, not
-`rename`, which Windows refuses while a virus scanner holds the file.
+would mean the whole disk. Replace a user's file with `replace-file.ts`
+(`findDestination`, then `replaceFile`), not `rename`: Windows refuses that while
+a virus scanner holds the file, and it would replace a link or a write-protected
+file.
 
 ### Renderer architecture
 
@@ -329,6 +331,13 @@ into `FigureState`.
 - `main/project-io.ts` owns disk I/O. Loader returns `images` (where each
   file is now, with its header), `folders` (where each one is now) and `missing`
   (paths to relink); the renderer's `RelinkModal` resolves stragglers.
+- Every load and save gives the file's `version`, a hash of its content. The tab
+  sends it with the next save, and main asks before it overwrites anything else.
+  A tab's saves run one after the other (`saveTo` in `DocumentView`), and a
+  waiting one reads the path only when its turn comes. No two tabs may have the
+  same file.
+- Outside a render, ask a document's handle whether it is dirty (`isDirty()`),
+  because the tab list learns of an edit one render later.
 
 ## Testing conventions
 

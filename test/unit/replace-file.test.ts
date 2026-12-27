@@ -19,7 +19,7 @@ describe("replaceFile", () => {
   it("puts the new file in the place of the old one", async () => {
     await writeFile(at("new"), "new");
     await writeFile(at("old"), "old");
-    await replaceFile(at("new"), at("old"));
+    await replaceFile(at("new"), { path: at("old") });
     expect(await readFile(at("old"), "utf8")).toBe("new");
   });
 
@@ -27,23 +27,25 @@ describe("replaceFile", () => {
     "tries again after %s, which can pass in a moment",
     async (code) => {
       const rename = heldFor(2, code);
-      await replaceFile("new", "old", rename);
+      await replaceFile("new", { path: "old" }, rename);
       expect(rename).toHaveBeenCalledTimes(3);
     },
   );
 
   it("gives up after about a second", async () => {
     const start = Date.now();
-    await expect(replaceFile("new", "old", heldFor(100))).rejects.toThrow(
-      "EBUSY",
-    );
+    await expect(
+      replaceFile("new", { path: "old" }, heldFor(100)),
+    ).rejects.toThrow("EBUSY");
     expect(Date.now() - start).toBeGreaterThan(500);
     expect(Date.now() - start).toBeLessThan(2500);
   });
 
   it("gives up at once when waiting can't help", async () => {
     const rename = heldFor(1, "ENOENT");
-    await expect(replaceFile("new", "old", rename)).rejects.toThrow("ENOENT");
+    await expect(replaceFile("new", { path: "old" }, rename)).rejects.toThrow(
+      "ENOENT",
+    );
     expect(rename).toHaveBeenCalledOnce();
   });
 });

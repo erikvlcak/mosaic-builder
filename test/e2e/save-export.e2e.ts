@@ -6,17 +6,16 @@
 
 import { mkdir, readFile, readdir, rename } from "node:fs/promises";
 import path from "node:path";
-import type { Page } from "playwright-core";
 import sharp from "sharp";
 import { beforeAll, expect, it } from "vitest";
 import { tempDir } from "../helpers/temp-dir";
-import { testedApp } from "../helpers/tested-app";
+import { message, testedApp } from "../helpers/tested-app";
 
 const at = tempDir("e2e");
 // A space and an accent, as real folders have them.
 const inFigure = (name: string): string => at(path.join("Pokus č. 1", name));
 
-const { start, running, quit, chooseFromMenu } = testedApp(() =>
+const { start, quit, chooseFromMenu, answerDialogs } = testedApp(() =>
   at("user-data"),
 );
 
@@ -29,26 +28,8 @@ beforeAll(async () => {
     .toFile(inFigure("cells.png"));
 });
 
-/** The system's dialogs can't be clicked, so the next ones answer with this. */
-async function answerDialogs(filePath: string): Promise<void> {
-  await running().evaluate(({ dialog }, answer) => {
-    dialog.showOpenDialog = () =>
-      Promise.resolve({ canceled: false, filePaths: [answer] });
-    dialog.showSaveDialog = () =>
-      Promise.resolve({ canceled: false, filePath: answer });
-  }, filePath);
-}
-
 const chooseFromFileMenu = (label: string): Promise<void> =>
   chooseFromMenu("File", label);
-
-/** Closes the message too, because the next step may show the same one. */
-async function message(page: Page, text: string): Promise<void> {
-  const shown = page.getByText(text, { exact: true });
-  await shown.waitFor();
-  await page.getByRole("button", { name: "Dismiss notification" }).click();
-  await shown.waitFor({ state: "detached" });
-}
 
 async function middleOf(file: string): Promise<number[]> {
   const { width, height } = await sharp(file).metadata();

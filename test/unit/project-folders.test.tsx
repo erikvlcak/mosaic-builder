@@ -34,7 +34,9 @@ stubBrowser();
 const saveProject = vi.fn<MosaicApi["saveProject"]>();
 const loadProject = vi.fn<MosaicApi["loadProject"]>();
 beforeEach(() => {
-  saveProject.mockReset().mockResolvedValue({ ok: true, filePath: "/a" });
+  saveProject
+    .mockReset()
+    .mockResolvedValue({ ok: true, filePath: "/a", version: "v1" });
   loadProject.mockReset();
 });
 
@@ -219,7 +221,7 @@ describe("a saved project", () => {
     await chooseInMenu("menu:save");
     await disk.open("/figs/may");
     await act(async () => {
-      finish({ ok: true, filePath: "/a.mosaic" });
+      finish({ ok: true, filePath: "/a.mosaic", version: "v1" });
       await settled();
     });
     expect(lastSaved()).toMatchObject({ folders: [{ path: "/pics" }] });

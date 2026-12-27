@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   chmod,
+  lstat,
   mkdir,
   readdir,
   readFile,
   rm,
   stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
@@ -307,6 +309,25 @@ describe("createExports", () => {
     expect(await readFile(target(), "utf8")).toBe("before");
     expect(await files()).toEqual([["figure.png"], []]);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "writes to the file behind a link, and keeps its permissions",
+    async () => {
+      const { figureExports } = setUp();
+      const real = path.join(temp, "real.png");
+      await writeFile(real, "before", { mode: 0o600 });
+      await symlink(real, target());
+      const id = await started(figureExports);
+      expect(await figureExports.finish(id)).toMatchObject({
+        ok: true,
+        filePath: target(),
+      });
+      expect((await lstat(target())).isSymbolicLink()).toBe(true);
+      expect(await readFile(real, "utf8")).toBe("finished");
+      expect((await stat(real)).mode & 0o777).toBe(0o600);
+      expect(await files()).toEqual([["figure.png"], ["real.png"]]);
+    },
+  );
 
   it("says at once that the file that is there can't be replaced", async () => {
     const { fork, figureExports } = setUp();

@@ -44,6 +44,18 @@ describe("toMosaicFile", () => {
     expect(f.state.rows).toBe(2);
   });
 
+  it("keeps the time a figure was first saved", () => {
+    const f = toMosaicFile({
+      state: initialFigureState(),
+      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
+      appVersion: "0.1.0",
+      createdAt: "2026-05-02T10:00:00Z",
+      now: () => "2026-12-27T10:00:00Z",
+    });
+    expect(f.createdAt).toBe("2026-05-02T10:00:00Z");
+    expect(f.modifiedAt).toBe("2026-12-27T10:00:00Z");
+  });
+
   it("computes posix relPath relative to .mosaic dir", () => {
     const state = { ...initialFigureState(), pool: [SAMPLE_IMG] };
     const f = withRelPathsFor(

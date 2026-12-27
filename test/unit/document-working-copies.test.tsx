@@ -183,6 +183,7 @@ async function openProject(
   project = {
     ok: true,
     filePath,
+    version: "v1",
     file: toMosaicFile({
       state: { ...blank, pool, panels },
       canvas: { widthPx: 100, heightPx: 100, background: "#FFFFFF" },
