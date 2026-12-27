@@ -52,7 +52,7 @@ export function SymbolAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
 
       <NumberField
         label="Size (px)"
-        value={anno.sizePx}
+        value={Math.round(anno.sizePx)}
         min={4}
         max={2000}
         onChange={(sizePx) => patch({ sizePx })}

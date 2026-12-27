@@ -21,8 +21,10 @@ export interface BaseAnnotation {
   /** crypto.randomUUID() */
   id: string;
   /**
-   * Omit for figure-global text/symbols/boxes. Scale bars REQUIRE panelId
-   * (calibration is per-image-on-panel); letters are always per-panel.
+   * Omit for text and symbols outside all panels, which belong to the figure.
+   * With a panelId but no imageId, one lies in the panel beside its image, and
+   * keeps its place in the panel. Scale bars REQUIRE panelId (calibration is
+   * per-image-on-panel); letters are always per-panel.
    */
   panelId?: string;
   /**
@@ -59,9 +61,9 @@ export interface TextAnnotation extends BaseAnnotation {
   x: number;
   y: number;
   /**
-   * Image-anchor for the text's top-left, in 0..1 source-image space.
-   * Present iff `imageId` is set; the relocator uses it to reproject `x/y`
-   * when the image moves to a new panel.
+   * The spot of the image that the text goes along with: the one below its
+   * middle, or below its top-left where the middle lies beside the image
+   * (`tiePoints`). Present iff `imageId` is set.
    */
   anchor?: ImageAnchor;
   text: string;
@@ -100,6 +102,11 @@ export interface SymbolAnnotation extends BaseAnnotation {
   sizePx: number;
   /** Degrees clockwise. 0 = library default orientation. */
   rotationDeg: number;
+  /**
+   * Drawn mirrored left to right, before it is turned, because its picture was
+   * flipped. Only a symbol without `symmetry` needs it (symbols/library.ts).
+   */
+  mirrored?: boolean;
   color: string;
   /** Contrasting outline around the shape; see `TextAnnotation.halo`. */
   halo?: boolean;

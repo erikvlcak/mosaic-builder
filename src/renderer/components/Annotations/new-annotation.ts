@@ -8,6 +8,7 @@ import {
   anchorFromFigure,
   imageContextAt,
   imageContextOf,
+  panelAt,
   type HitFigure,
   type UserAnno,
 } from "../../interaction/figure-hit";
@@ -23,6 +24,7 @@ import type { DefaultScalebarStyle } from "../../model/default-scalebar-style";
 import type { DefaultSymbolStyle } from "../../model/default-symbol-style";
 import type { DefaultTextStyle } from "../../model/default-text-style";
 import type { Corner } from "../../model/global-style";
+import { tiePoints } from "../../model/relocate-anno";
 import { fittingLength, isBarTooLong } from "../../render/scalebar";
 
 type PointAnnotation = TextAnnotation | SymbolAnnotation;
@@ -51,20 +53,33 @@ export function newAnnoId(): string {
   return crypto.randomUUID();
 }
 
+interface Binding {
+  panelId?: string;
+  imageId?: string;
+  anchor?: ImageAnchor;
+}
+
 /**
- * What binds a new annotation to the image at its point, so that it follows
- * the image to another panel. Null beside an image.
+ * What a label belongs to where it stands: the image below it, or else the
+ * panel, or else the figure. It then goes along with that.
  */
-function imageBinding(
-  fx: number,
-  fy: number,
-  hit: HitFigure,
-): { imageId: string; panelId: string; anchor: ImageAnchor } | null {
-  const ctx = imageContextAt(fx, fy, hit);
-  if (ctx?.panel.panelId === undefined) return null;
-  const anchor = anchorFromFigure(fx, fy, ctx);
-  if (anchor === null) return null;
-  return { imageId: ctx.imageId, panelId: ctx.panel.panelId, anchor };
+function bindingOf(a: PointAnnotation, hit: HitFigure): Binding {
+  const points = tiePoints(a);
+  for (const { x, y } of points) {
+    const ctx = imageContextAt(x, y, hit);
+    const anchor = ctx === null ? null : anchorFromFigure(x, y, ctx);
+    if (ctx?.panel.panelId === undefined || anchor === null) continue;
+    return { imageId: ctx.imageId, panelId: ctx.panel.panelId, anchor };
+  }
+  for (const { x, y } of points) {
+    const panelId = panelAt(hit.panelRectsById, x, y);
+    if (panelId !== null) return { panelId };
+  }
+  return {};
+}
+
+function bound<A extends PointAnnotation>(a: A, hit: HitFigure): A {
+  return { ...a, ...bindingOf(a, hit) };
 }
 
 export function newText(
@@ -74,7 +89,7 @@ export function newText(
   style: DefaultTextStyle,
   hit: HitFigure,
 ): TextAnnotation {
-  return {
+  const label: TextAnnotation = {
     id: newAnnoId(),
     kind: "text",
     z: Z_TEXT,
@@ -88,8 +103,8 @@ export function newText(
     color: style.color,
     ...(style.bgColor !== undefined ? { bgColor: style.bgColor } : {}),
     ...(style.halo === true ? { halo: true } : {}),
-    ...imageBinding(fx, fy, hit),
   };
+  return bound(label, hit);
 }
 
 export function newSymbol(
@@ -98,7 +113,7 @@ export function newSymbol(
   style: DefaultSymbolStyle,
   hit: HitFigure,
 ): SymbolAnnotation {
-  return {
+  const symbol: SymbolAnnotation = {
     id: newAnnoId(),
     kind: "symbol",
     z: Z_SYMBOL,
@@ -112,8 +127,8 @@ export function newSymbol(
     fillMode: style.fillMode,
     strokeStyle: style.strokeStyle,
     ...(style.halo === true ? { halo: true } : {}),
-    ...imageBinding(fx, fy, hit),
   };
+  return bound(symbol, hit);
 }
 
 /**
@@ -194,9 +209,8 @@ export function newScaleBar(
 
 /**
  * The patch that moves an annotation by `(dx, dy)` figure px, and binds it to
- * the image it is now on, or to none. Bound to an image it isn't on, it would
- * jump there as soon as that image is drawn differently. Null for a scale bar,
- * which has a corner instead of a point (`nearestCorner`).
+ * what it is now on. Null for a scale bar, which has a corner instead of a point
+ * (`nearestCorner`).
  */
 export function movePatch(
   a: UserAnno,
@@ -213,7 +227,8 @@ export function movePatch(
   return {
     x,
     y,
-    ...(imageBinding(x, y, hit) ?? none),
+    ...none,
+    ...bindingOf({ ...a, x, y }, hit),
   } as Partial<PointAnnotation>;
 }
 
@@ -223,9 +238,7 @@ function movedCopy(
   hit: HitFigure,
 ): PointAnnotation {
   const { imageId: _image, panelId: _panel, anchor: _anchor, ...rest } = a;
-  const x = a.x + dx;
-  const y = a.y + dy;
-  return { ...rest, x, y, ...imageBinding(x, y, hit) };
+  return bound({ ...rest, x: a.x + dx, y: a.y + dy }, hit);
 }
 
 /**

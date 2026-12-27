@@ -128,14 +128,19 @@ Key modules (all under `src/renderer/`):
 - **`model/figure-derivations.ts`** — `deriveFigure(state, opts)` produces
   the immutable `Figure` shape consumed by render code: turns panels into
   `HardCodedPanel` (image | placeholder), synthesises auto letter
-  annotations in row-major order, filters dangling annotations.
+  annotations in row-major order, filters dangling annotations and those whose
+  spot is out of view.
 
 - **`model/panel-geometry.ts`** — where a panel lies in the figure and where
   a point of its image is drawn (`computePanelRectMap`, `placedScale`,
   `sourceToFigure` and its inverse `figureToSource`). In `model/`, because
-  **`model/relocate-anno.ts`** needs it: after every action the reducer moves
-  the annotations of each image that is now drawn differently (`followImages`).
-  No action does that itself.
+  **`model/relocate-anno.ts`** needs it: after every action the reducer runs
+  `followLabels`, so no action moves an annotation itself. A label belongs to the
+  image below it (`imageId` and `anchor`), or else to its panel (`panelId`
+  alone), or else to the figure. On an image it stays on its spot: a text by its
+  middle and at its size, a symbol growing, turning and flipping along. A new
+  symbol needs its `symmetry` (`symbols/library.ts`). A label whose spot is out
+  of view (`labelsOutOfView`) isn't in the derived `Figure` at all.
 
 - **`render/coords.ts`** — `computePanelRects(figure)` is the canonical
   layout math (gutter, remainders absorbed by the right/bottom edge,

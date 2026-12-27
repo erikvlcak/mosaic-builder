@@ -192,6 +192,31 @@ describe("validateMosaicFile", () => {
     }
   });
 
+  it("rejects a symbol whose mirrored is not a boolean", () => {
+    const symbol = {
+      id: "s1",
+      kind: "symbol",
+      z: 0,
+      symbolId: "shape-heart",
+      x: 10,
+      y: 10,
+      sizePx: 20,
+      rotationDeg: 0,
+      color: "#000000",
+      strokeWidthPx: 2,
+      fillMode: "filled",
+      strokeStyle: "solid",
+    };
+    const check = (mirrored: unknown) =>
+      validateMosaicFile({
+        ...MIN_VALID,
+        state: { ...MIN_VALID.state, annotations: [{ ...symbol, mirrored }] },
+      });
+    expect(check(true).ok).toBe(true);
+    const bad = check("yes");
+    expect(bad.ok ? "" : bad.error).toMatch(/mirrored/);
+  });
+
   it("rejects schemaVersion 4 with a clear error", () => {
     const r = validateMosaicFile({ ...MIN_VALID, schemaVersion: 4 });
     expect(r.ok).toBe(false);

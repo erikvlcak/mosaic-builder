@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ResolvedImageDto } from "../../src/preload/api";
+import type { SymbolAnnotation } from "../../src/renderer/model/annotations";
 import { initialFigureState } from "../../src/renderer/model/figure-state";
+import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { toMosaicFile } from "../../src/renderer/model/serialize";
 import { projectStateFrom } from "../../src/renderer/state/load-project";
@@ -114,4 +116,73 @@ describe("projectStateFrom", () => {
   it("leaves an image whose file wasn't found as it was saved", () => {
     expect(open([])).toEqual({ pool: [SAVED], notes: [] });
   });
+});
+
+it("keeps a label on its spot of a picture whose file got another shape", () => {
+  const blank = initialFigureState();
+  const mark: SymbolAnnotation = {
+    id: "mark",
+    kind: "symbol",
+    z: 1,
+    symbolId: "arrow-filled-right",
+    // At the top of the picture, which is as high as the figure.
+    x: 400,
+    y: 30,
+    sizePx: 60,
+    rotationDeg: 0,
+    color: "#000000",
+    strokeWidthPx: 2,
+    fillMode: "filled",
+    strokeStyle: "solid",
+    imageId: "a",
+    panelId: "p",
+    anchor: { imgU: 0.5, imgV: 0.05 },
+  };
+  const { state } = projectStateFrom({
+    ok: true,
+    filePath: "/new/fig.mosaic",
+    version: "v1",
+    file: toMosaicFile({
+      state: {
+        ...blank,
+        rows: 1,
+        cols: 1,
+        gutterPx: 0,
+        layout: { kind: "uniform", colWeights: [1], rowWeights: [1] },
+        pool: [{ ...SAVED, width: 600, height: 600 }],
+        panels: [
+          {
+            id: "p",
+            row: 0,
+            col: 0,
+            rowSpan: 1,
+            colSpan: 1,
+            imageId: "a",
+            transform: DEFAULT_TRANSFORM,
+          },
+        ],
+        annotations: [mark],
+      },
+      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
+      appVersion: "0.1.0",
+    }),
+    images: [
+      {
+        ...FOUND,
+        header: {
+          width: 1200,
+          height: 600,
+          bitDepth: 8,
+          pages: 1,
+          stamp: STAMP,
+        },
+      },
+    ],
+    missing: [],
+    folders: [],
+  });
+  // Drawn from y = 100 to 500 now.
+  const [moved] = state.annotations as SymbolAnnotation[];
+  expect(moved!.x).toBeCloseTo(400, 6);
+  expect(moved!.y).toBeCloseTo(120, 6);
 });

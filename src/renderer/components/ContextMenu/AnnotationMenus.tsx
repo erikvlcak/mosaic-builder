@@ -112,7 +112,7 @@ export function SymbolMenu({
       </MenuFields>
       <MenuStepper
         label="Size"
-        value={anno.sizePx}
+        value={Math.round(anno.sizePx)}
         step={4}
         min={4}
         max={2000}

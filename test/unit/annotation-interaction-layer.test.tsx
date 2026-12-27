@@ -1186,7 +1186,6 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
             y: 40,
             imageId: "img-1",
             panelId: "p-1",
-            anchor: { imgU: 0.25, imgV: 0.2 },
           }) as TextAnnotation,
         },
       ],

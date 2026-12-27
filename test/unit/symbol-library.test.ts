@@ -112,3 +112,31 @@ describe("symbol library", () => {
     expect(typeof DEFAULT_SYMBOL_STROKE).toBe("number");
   });
 });
+
+describe("the symmetry of a symbol", () => {
+  /** The corners of a path. The arcs' and curves' own points are symmetric too. */
+  function corners(pathD: string): [number, number][] {
+    return [...pathD.matchAll(/[MLACQ][^MLACQZ]*/g)].map(([part]) => {
+      const numbers = part.slice(1).trim().split(/\s+/).map(Number);
+      return numbers.slice(-2) as [number, number];
+    });
+  }
+  const setOf = (points: [number, number][]): string[] =>
+    [...new Set(points.map(String))].sort();
+
+  it.each(SYMBOL_LIBRARY.map((s) => [s.id, s] as const))(
+    "%s",
+    (_id, { pathD, symmetry }) => {
+      const points = corners(pathD);
+      const own = setOf(points);
+      const looksSame = {
+        upDown:
+          String(setOf(points.map(([x, y]) => [x, 100 - y]))) === String(own),
+        leftRight:
+          String(setOf(points.map(([x, y]) => [100 - x, y]))) === String(own),
+      };
+      if (symmetry !== undefined) expect(looksSame[symmetry]).toBe(true);
+      else expect(looksSame).toEqual({ upDown: false, leftRight: false });
+    },
+  );
+});

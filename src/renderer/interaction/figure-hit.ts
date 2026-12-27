@@ -23,7 +23,7 @@ import {
   placeScaleBar,
   visiblePicture,
 } from "../render/scalebar";
-import { lineHeight, textLines } from "../render/text-lines";
+import { lineHeight, textLines } from "../model/text-size";
 import type { MenuHits, PanelMenuKind } from "./intents";
 
 /**

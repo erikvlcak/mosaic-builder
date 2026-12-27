@@ -216,8 +216,8 @@ export function imageAnchorAt(
  * Forward of `figureToSource`: given a point in source-image px, return
  * its position in figure-canvas px under the panel's current transform.
  * The point may legally land outside `panelRect` — Cover-mode pan or zoom
- * pushes parts of the image past the panel edge. Annotations are not clipped
- * to their panel, so one that is bound to such a part is drawn there too.
+ * pushes parts of the image past the panel edge. An annotation that is bound to
+ * such a part isn't drawn (`labelsOutOfView`).
  *
  * Mirrors the forward chain in `drawPanelImage`:
  *     translate(rect.cx, rect.cy);

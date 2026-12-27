@@ -29,6 +29,7 @@ import {
 } from "../../src/renderer/model/figure-state";
 import { uniformLayoutFor } from "../../src/renderer/model/grid-layout";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
+import { textSize } from "../../src/renderer/model/text-size";
 import { hitFigure } from "../helpers/figures";
 
 /**
@@ -87,6 +88,15 @@ function textAt(x: number, y: number): TextAnnotation {
   return newText(x, y, "a", TEXT_STYLE, HIT);
 }
 
+/** Of a text of one letter that starts at (x, y): the point it is tied by. */
+function anchorAt(x: number, y: number): { imgU: number; imgV: number } {
+  const { w, h } = textSize(textAt(x, y));
+  return {
+    imgU: expect.closeTo((x + w / 2) / 400, 9) as number,
+    imgV: expect.closeTo((y + h / 2 - 150) / 300, 9) as number,
+  };
+}
+
 function points(annotations: readonly Annotation[]): number[][] {
   return annotations.map((a) => (a.kind === "scalebar" ? [] : [a.x, a.y]));
 }
@@ -100,8 +110,17 @@ describe("new annotations", () => {
       panelId: "left",
       anchor: { imgU: 0.25, imgV: 0.5 },
     };
-    const text = newText(100, 300, "Cell", TEXT_STYLE, HIT);
-    expect(text).toMatchObject({ ...TEXT_STYLE, ...bound, text: "Cell", z: 5 });
+    // Tied by its middle, not by the corner it is placed with.
+    const { w, h } = textSize({ ...TEXT_STYLE, text: "Cell" });
+    const text = newText(100 - w / 2, 300 - h / 2, "Cell", TEXT_STYLE, HIT);
+    expect(text).toMatchObject({
+      ...TEXT_STYLE,
+      ...bound,
+      x: 100 - w / 2,
+      y: 300 - h / 2,
+      text: "Cell",
+      z: 5,
+    });
     expect(newSymbol(100, 300, SYMBOL_STYLE, HIT)).toMatchObject({
       ...SYMBOL_STYLE,
       ...bound,
@@ -111,10 +130,21 @@ describe("new annotations", () => {
     });
   });
 
-  it("binds nothing on an empty panel or beside the image", () => {
+  it("binds to the panel on an empty one and beside the image", () => {
+    expect(textAt(500, 300)).toMatchObject({ panelId: "right" });
     expect(textAt(500, 300)).not.toHaveProperty("imageId");
-    expect(textAt(100, 100)).not.toHaveProperty("panelId");
-    expect(newSymbol(500, 300, SYMBOL_STYLE, HIT)).not.toHaveProperty("anchor");
+    expect(textAt(100, 100)).toMatchObject({ panelId: "left" });
+    expect(textAt(100, 100)).not.toHaveProperty("imageId");
+    const symbol = newSymbol(500, 300, SYMBOL_STYLE, HIT);
+    expect(symbol).toMatchObject({ panelId: "right" });
+    expect(symbol).not.toHaveProperty("anchor");
+  });
+
+  it("binds nothing outside the panels", () => {
+    const margin = hitFigure({ ...STATE, gutterPx: 40, outerGutter: true });
+    const symbol = newSymbol(5, 5, SYMBOL_STYLE, margin);
+    expect(symbol).not.toHaveProperty("panelId");
+    expect(symbol).not.toHaveProperty("imageId");
   });
 
   describe("a scale bar", () => {
@@ -202,16 +232,17 @@ describe("movePatch", () => {
       y: 375,
       imageId: "img",
       panelId: "left",
-      anchor: { imgU: 0.5, imgV: 0.75 },
+      anchor: anchorAt(200, 375),
     });
   });
 
   it("frees a label that leaves its image", () => {
-    const free = moved(textAt(100, 300), 400);
-    expect(free).toMatchObject({ x: 500, y: 300 });
-    for (const key of ["imageId", "panelId", "anchor"]) {
-      expect(free).not.toHaveProperty(key);
-    }
+    const beside = moved(textAt(100, 300), 400);
+    expect(beside).toMatchObject({ x: 500, y: 300, panelId: "right" });
+    expect(beside).not.toHaveProperty("imageId");
+    expect(beside).not.toHaveProperty("anchor");
+    const outside = moved(textAt(100, 300), 900);
+    expect(outside).not.toHaveProperty("panelId");
   });
 
   it("binds a label to the image it is dropped on", () => {
@@ -220,10 +251,10 @@ describe("movePatch", () => {
       y: 300,
       imageId: "other",
       panelId: "right",
-      anchor: { imgU: 0.25, imgV: 0.5 },
+      anchor: anchorAt(100, 300),
     };
     expect(moved(textAt(100, 300), 400, TWO_IMAGES)).toMatchObject(onOther);
-    const free = { ...textAt(790, 5), y: 300, x: 900 };
+    const free = textAt(900, 300);
     expect(moved(free, -400, TWO_IMAGES)).toMatchObject(onOther);
   });
 
@@ -246,7 +277,7 @@ describe("duplicateAnnotations", () => {
         id: copies[0]!.id,
         x: 112,
         y: 312,
-        anchor: { imgU: 0.28, imgV: 0.54 },
+        anchor: anchorAt(112, 312),
       },
       { ...symbol, id: copies[1]!.id, x: 512, y: 312 },
     ]);

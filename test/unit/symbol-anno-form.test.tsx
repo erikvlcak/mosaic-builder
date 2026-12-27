@@ -36,6 +36,20 @@ describe("<SymbolAnnoForm>", () => {
     expect(screen.queryByTestId(/symbol-gallery-group-/)).toBeNull();
   });
 
+  it("shows whole numbers for what grew and turned with its picture", () => {
+    render(
+      <SymbolAnnoForm
+        anno={ann({ sizePx: 29.743589743, rotationDeg: 330.2 })}
+        dispatch={vi.fn()}
+        commit={COMMIT}
+      />,
+    );
+    const valueOf = (label: string): string =>
+      screen.getByLabelText<HTMLInputElement>(label).value;
+    expect(valueOf("Size (px)")).toBe("30");
+    expect(valueOf("Rotation (deg)")).toBe("330");
+  });
+
   it("clicking a shape dispatches UPDATE_ANNOTATION with new symbolId", async () => {
     const user = userEvent.setup();
     const dispatch = vi.fn();

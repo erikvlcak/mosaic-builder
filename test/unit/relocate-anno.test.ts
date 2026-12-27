@@ -15,6 +15,7 @@ import {
   addAnnotation,
   addAnnotations,
   addToPool,
+  deletePanel,
   flipPanelH,
   flipPanelV,
   mergeCells,
@@ -38,6 +39,7 @@ import {
   swapPanels,
   unmergePanelAction,
   unplacePanel,
+  updateAnnotation,
   type FigureAction,
 } from "../../src/renderer/model/figure-actions";
 import { deriveFigure } from "../../src/renderer/model/figure-derivations";
@@ -52,6 +54,8 @@ import {
   findPanelAt,
 } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
+import { labelsOutOfView } from "../../src/renderer/model/relocate-anno";
+import { textSize } from "../../src/renderer/model/text-size";
 import {
   drawFigure,
   type DrawCtx,
@@ -561,15 +565,31 @@ const SPOTS: Point[] = [
   [0.55, 0.6],
 ];
 
-/** A label and a symbol placed where the image shows the two spots. */
+/** A new text with its middle at this point of the figure. */
+function textAround(
+  [x, y]: Point,
+  text: string,
+  state: FigureState,
+): TextAnnotation {
+  const style = initialDefaultTextStyle();
+  const { w, h } = textSize({ ...style, text });
+  return newText(x - w / 2, y - h / 2, text, style, hitFigure(state));
+}
+
+function middleOf(a: TextAnnotation | SymbolAnnotation): Point {
+  if (a.kind === "symbol") return [a.x, a.y];
+  const { w, h } = textSize(a);
+  return [a.x + w / 2, a.y + h / 2];
+}
+
+/** A label and an arrow with their middles where the image shows the spots. */
 function withLabels(state: FigureState): FigureState {
   const [label, symbol] = SPOTS.map(([u, v]) => drawnAt(state, u, v));
-  const hit = hitFigure(state);
   return run(
     state,
     addAnnotations([
-      newText(...label!, "cell", initialDefaultTextStyle(), hit),
-      newSymbol(...symbol!, initialDefaultSymbolStyle(), hit),
+      textAround(label!, "cell", state),
+      newSymbol(...symbol!, initialDefaultSymbolStyle(), hitFigure(state)),
     ]),
   );
 }
@@ -580,8 +600,9 @@ function expectOnTheirSpots(state: FigureState): void {
   const host = state.panels.find((p) => p.imageId === IMG.id)!;
   annos.forEach((a, i) => {
     const [x, y] = drawnAt(state, ...SPOTS[i]!);
-    expect(a.x).toBeCloseTo(x, 6);
-    expect(a.y).toBeCloseTo(y, 6);
+    const middle = middleOf(a);
+    expect(middle[0]).toBeCloseTo(x, 6);
+    expect(middle[1]).toBeCloseTo(y, 6);
     expect(a.panelId).toBe(host.id);
   });
 }
@@ -591,6 +612,27 @@ function placed(): { state: FigureState; panelId: string; ids: string[] } {
   const ids = empty.panels.map((p) => p.id);
   const state = run(empty, addToPool(IMG), placeIntoPanel("img", ids[0]!));
   return { state, panelId: ids[0]!, ids };
+}
+
+function arrowIn(state: FigureState): SymbolAnnotation {
+  return state.annotations.find((a) => a.kind === "symbol")!;
+}
+
+/** `along` is in sizes of the arrow: its tip is 0.35 from its middle. */
+function pointOnArrow(a: SymbolAnnotation, along: number): Point {
+  const angle = (a.rotationDeg * Math.PI) / 180;
+  const length = along * a.sizePx;
+  return [a.x + length * Math.cos(angle), a.y + length * Math.sin(angle)];
+}
+
+/** The point (u, v) of the image that is drawn at a point of the figure. */
+function spotAt(state: FigureState, [x, y]: Point): Point {
+  const [e, f] = drawnAt(state, 0, 0);
+  const [ax, ay] = drawnAt(state, 1, 0);
+  const [bx, by] = drawnAt(state, 0, 1);
+  const [a, b, c, d] = [ax - e, ay - f, bx - e, by - f];
+  const det = a * d - b * c;
+  return [(d * (x - e) - c * (y - f)) / det, (a * (y - f) - b * (x - e)) / det];
 }
 
 const UNEVEN = [
@@ -662,6 +704,22 @@ describe("labels follow their image", () => {
     const { state, panelId, ids } = placed();
     const uneven = run(state, ...UNEVEN);
     expectOnTheirSpots(run(withLabels(uneven), ...actions(panelId, ids)));
+  });
+
+  it.each(CASES)("%s, with both ends of an arrow", (_name, actions) => {
+    const { state, panelId, ids } = placed();
+    const labelled = withLabels(state);
+    const start = run(
+      labelled,
+      updateAnnotation(arrowIn(labelled).id, { rotationDeg: 30 }),
+    );
+    const after = run(start, ...actions(panelId, ids));
+    for (const end of [0.35, -0.35]) {
+      const was = spotAt(start, pointOnArrow(arrowIn(start), end));
+      const is = spotAt(after, pointOnArrow(arrowIn(after), end));
+      expect(is[0]).toBeCloseTo(was[0], 6);
+      expect(is[1]).toBeCloseTo(was[1], 6);
+    }
   });
 
   it("in an old free layout, and out of it", () => {
@@ -746,37 +804,10 @@ describe("labels stay where they are", () => {
       addToPool(OTHER),
       placeIntoPanel("other", ids[1]!),
     );
-    // As in a file saved before labels followed every change.
-    const off: FigureState = {
-      ...labelled,
-      annotations: (labelled.annotations as TextAnnotation[]).map((a) => ({
-        ...a,
-        x: a.x - 15,
-      })),
-    };
-    expect(run(state, resetToState(off))).toBe(off);
-    expect(run(off, rotatePanel90(ids[1]!)).annotations).toBe(off.annotations);
-    expectOnTheirSpots(run(off, rotatePanel90(ids[0]!)));
-  });
-
-  // Files from before keep such a label bound to the image it was dragged off.
-  it.each<[string, Point]>([
-    ["onto another panel", [600, 450]],
-    ["into the margin", [5, 6]],
-    ["beside the image in its own panel", [200, 20]],
-  ])("in an old file, once dragged %s", (_name, [x, y]) => {
-    const { state, panelId } = placed();
-    const labelled = withLabels(state);
-    const old: FigureState = {
-      ...labelled,
-      annotations: labelled.annotations.map((a) => ({ ...a, x, y })),
-    };
-    const s = run(old, setGutterPx(13), rotatePanel90(panelId));
-    expect(s.annotations).toMatchObject([
-      { x, y },
-      { x, y },
-    ]);
-    expect(s.annotations[0]).not.toHaveProperty("imageId");
+    expect(run(state, resetToState(labelled))).toBe(labelled);
+    expect(run(labelled, rotatePanel90(ids[1]!)).annotations).toBe(
+      labelled.annotations,
+    );
   });
 
   it("but not a label whose part of the image is out of sight", () => {
@@ -788,18 +819,252 @@ describe("labels stay where they are", () => {
     expect((s.annotations[0] as TextAnnotation).x).toBeGreaterThan(400);
     expectOnTheirSpots(run(s, resetPanelTransform(panelId)));
   });
+});
 
-  it("on a stretched image, whose old files have another anchor", () => {
+describe("a text", () => {
+  it("stays inside its picture when that is flipped", () => {
     const { state, panelId } = placed();
-    const stretched = withLabels(run(state, setPanelFit(panelId, "stretch")));
-    const old: FigureState = {
-      ...stretched,
-      annotations: (stretched.annotations as TextAnnotation[]).map((a) => ({
-        ...a,
-        anchor: { imgU: a.anchor!.imgU, imgV: a.anchor!.imgV + 0.05 },
-      })),
-    };
-    expectOnTheirSpots(run(old, setGutterPx(20)));
-    expectOnTheirSpots(run(old, rotatePanel90(panelId), setGutterPx(20)));
+    const near = drawnAt(state, 0.02, 0.5);
+    const text = newText(
+      ...near,
+      "Mitochondria",
+      initialDefaultTextStyle(),
+      hitFigure(state),
+    );
+    const s = run(state, addAnnotation(text), flipPanelH(panelId));
+    const { x, sizePt } = s.annotations[0] as TextAnnotation;
+    const { w } = textSize(text);
+    expect(sizePt).toBe(text.sizePt);
+    expect(x + w).toBeCloseTo(drawnAt(s, 0.02, 0.5)[0], 6);
+  });
+
+  it("is tied by its new middle once it says something else", () => {
+    const { state, panelId } = placed();
+    const text = newText(
+      ...drawnAt(state, 0.1, 0.5),
+      "A",
+      initialDefaultTextStyle(),
+      hitFigure(state),
+    );
+    const longer = run(
+      state,
+      addAnnotation(text),
+      updateAnnotation(text.id, { text: "Mitochondria" }),
+    );
+    const [x] = middleOf(longer.annotations[0] as TextAnnotation);
+    const [u, v] = spotAt(
+      longer,
+      middleOf(longer.annotations[0] as TextAnnotation),
+    );
+    const flipped = run(longer, flipPanelH(panelId));
+    const after = middleOf(flipped.annotations[0] as TextAnnotation);
+    expect(after[0]).toBeCloseTo(drawnAt(flipped, u, v)[0], 6);
+    expect(after[0]).not.toBeCloseTo(x, 0);
+  });
+
+  it("that hangs over the edge of its picture stays at its spot", () => {
+    const { state, panelId } = placed();
+    const text = newText(
+      ...drawnAt(state, 0.99, 0.5),
+      "Mitochondria",
+      initialDefaultTextStyle(),
+      hitFigure(state),
+    );
+    expect(text.imageId).toBe("img");
+    const s = run(state, addAnnotation(text), rotatePanel90(panelId));
+    const { x, y } = s.annotations[0] as TextAnnotation;
+    const [toX, toY] = drawnAt(s, 0.99, 0.5);
+    expect(x).toBeCloseTo(toX, 6);
+    expect(y).toBeCloseTo(toY, 6);
+  });
+});
+
+describe("a shape", () => {
+  function shapeAfter(
+    symbolId: string,
+    actions: (id: string) => FigureAction[],
+    rotationDeg = 0,
+  ): SymbolAnnotation {
+    const { state, panelId } = placed();
+    const style = { ...initialDefaultSymbolStyle(), symbolId };
+    const symbol = newSymbol(
+      ...drawnAt(state, 0.5, 0.5),
+      style,
+      hitFigure(state),
+    );
+    return arrowIn(
+      run(
+        state,
+        addAnnotation({ ...symbol, rotationDeg }),
+        ...actions(panelId),
+      ),
+    );
+  }
+
+  it("grows and shrinks with the picture", () => {
+    const zoomed = shapeAfter("shape-circle", (id) => [
+      setPanelTransform(id, { ...DEFAULT_TRANSFORM, zoom: 1.5 }),
+    ]);
+    expect(zoomed.sizePx).toBeCloseTo(90, 6);
+    expect(zoomed.rotationDeg).toBe(0);
+  });
+
+  it.each<[string, number, number, boolean]>([
+    // Pointing right, then left.
+    ["arrow-filled-right", 0, 180, false],
+    ["shape-chevron", 30, 150, false],
+    // Upright shapes stay upright.
+    ["shape-heart", 0, 0, false],
+    ["shape-triangle", 20, 340, false],
+    // Its tail goes to the other side.
+    ["shape-speech-bubble", 0, 0, true],
+  ])("%s at %i° is at %i° after a flip", (id, before, after, mirrored) => {
+    const flipped = shapeAfter(id, (panelId) => [flipPanelH(panelId)], before);
+    expect(flipped.rotationDeg).toBeCloseTo(after, 6);
+    expect(flipped.mirrored ?? false).toBe(mirrored);
+    const back = shapeAfter(
+      id,
+      (panelId) => [flipPanelH(panelId), flipPanelH(panelId)],
+      before,
+    );
+    expect(back.rotationDeg).toBeCloseTo(before, 6);
+    expect(back).not.toHaveProperty("mirrored");
+  });
+
+  it("turns with the picture", () => {
+    const turned = shapeAfter("shape-heart", (id) => [rotatePanel90(id)]);
+    expect(turned.rotationDeg).toBe(90);
+  });
+});
+
+describe("a label beside its picture", () => {
+  /** In the white above the 2 : 1 picture, at a tenth of the panel's height. */
+  function withTitle(state: FigureState, panelId: string): FigureState {
+    const rect = hitFigure(state).panelRectsById.get(panelId)!;
+    const at: Point = [rect.x + rect.w / 2, rect.y + rect.h / 10];
+    const title = textAround(at, "Control", state);
+    expect(title.imageId).toBeUndefined();
+    expect(title.panelId).toBe(panelId);
+    return run(state, addAnnotation(title));
+  }
+
+  function expectTitleOf(state: FigureState, panelId: string): void {
+    const rect = hitFigure(state).panelRectsById.get(panelId)!;
+    const title = state.annotations[0] as TextAnnotation;
+    expect(title.panelId).toBe(panelId);
+    const [x, y] = middleOf(title);
+    expect(x).toBeCloseTo(rect.x + rect.w / 2, 6);
+    expect(y).toBeCloseTo(rect.y + rect.h / 10, 6);
+  }
+
+  it.each<[string, FigureAction[]]>([
+    ["more columns", [resizeGrid(2, 4)]],
+    ["dragged gutters", UNEVEN],
+    ["another gutter", [setGutterPx(30), setOuterGutter(false)]],
+  ])("keeps its place in the panel: %s", (_name, actions) => {
+    const { state, panelId } = placed();
+    expectTitleOf(run(withTitle(state, panelId), ...actions), panelId);
+  });
+
+  it("stays with its column when the pictures change places", () => {
+    const { state, panelId, ids } = placed();
+    const s = run(withTitle(state, panelId), swapPanels(panelId, ids[1]!));
+    expectTitleOf(s, panelId);
+  });
+
+  it("stays where it stands when its panel is merged or split", () => {
+    const { state, panelId } = placed();
+    const start = withTitle(state, panelId);
+    const at = middleOf(start.annotations[0] as TextAnnotation);
+    const merged = run(
+      start,
+      mergeCells([
+        { row: 0, col: 0 },
+        { row: 0, col: 1 },
+      ]),
+    );
+    const host = merged.panels.find((p) => p.imageId === IMG.id)!;
+    expect(merged.annotations[0]!.panelId).toBe(host.id);
+    expect(middleOf(merged.annotations[0] as TextAnnotation)).toEqual(at);
+    const split = run(merged, unmergePanelAction(host.id));
+    expect(split.annotations[0]!.panelId).toBe(panelIdAt(split, 0, 0));
+    expect(middleOf(split.annotations[0] as TextAnnotation)).toEqual(at);
+  });
+
+  it("goes with its panel", () => {
+    const { state, ids } = placed();
+    const last = withTitle(state, ids[1]!);
+    expect(run(last, resizeGrid(2, 1)).annotations).toEqual([]);
+    expect(run(last, deletePanel(ids[1]!)).annotations).toEqual([]);
+  });
+});
+
+describe("a label that was there first", () => {
+  it("belongs to the picture that arrives under it", () => {
+    const empty = run(initialFigureState(), addToPool(IMG));
+    const ids = empty.panels.map((p) => p.id);
+    const rect = hitFigure(empty).panelRectsById.get(ids[0]!)!;
+    const middle: Point = [rect.x + rect.w / 2, rect.y + rect.h / 2];
+    const above: Point = [middle[0], rect.y + 12];
+    const start = run(
+      empty,
+      addAnnotations([
+        textAround(middle, "Nucleus", empty),
+        textAround(above, "Control", empty),
+      ]),
+      placeIntoPanel("img", ids[0]!),
+    );
+    expect(start.annotations.map((a) => a.imageId)).toEqual(["img", undefined]);
+
+    const moved = run(start, swapPanels(ids[0]!, ids[3]!));
+    expect(moved.annotations.map((a) => a.panelId)).toEqual([ids[3], ids[0]]);
+    const [x, y] = drawnAt(moved, 0.5, 0.5);
+    const now = middleOf(moved.annotations[0] as TextAnnotation);
+    expect(now[0]).toBeCloseTo(x, 6);
+    expect(now[1]).toBeCloseTo(y, 6);
+  });
+});
+
+describe("labelsOutOfView", () => {
+  const outOfView = (s: FigureState): number => labelsOutOfView(s).size;
+
+  it("has the labels whose spot is cropped away", () => {
+    const { state, panelId } = placed();
+    const s = withLabels(state);
+    expect(outOfView(s)).toBe(0);
+    const cropped = run(s, setPanelCrop(panelId, { x: 0, y: 0, w: 0.5, h: 1 }));
+    expect([...labelsOutOfView(cropped)]).toEqual([arrowIn(s).id]);
+    expect(outOfView(run(cropped, resetPanelCrop(panelId)))).toBe(0);
+  });
+
+  it("has the labels whose spot is framed out of the panel", () => {
+    const { state, panelId } = placed();
+    const s = run(
+      withLabels(state),
+      setPanelTransform(panelId, { ...DEFAULT_TRANSFORM, zoom: 6, panX: 900 }),
+    );
+    expect(outOfView(s)).toBe(2);
+    expect(
+      deriveFigure(s, { canvas: CANVAS }).annotations.filter(
+        (a) => a.kind !== "letter",
+      ),
+    ).toEqual([]);
+  });
+
+  it("has none at the edge of the picture", () => {
+    const { state, panelId } = placed();
+    const [x, y] = drawnAt(state, 1, 1);
+    const corner = newSymbol(
+      x - 1e-9,
+      y - 1e-9,
+      initialDefaultSymbolStyle(),
+      hitFigure(state),
+    );
+    expect(corner.imageId).toBe("img");
+    let s = run(state, addAnnotation(corner));
+    for (let i = 0; i < 4; i++) {
+      s = run(s, rotatePanel90(panelId));
+      expect(outOfView(s)).toBe(0);
+    }
   });
 });

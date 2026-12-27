@@ -105,6 +105,7 @@ import {
 } from "./state/anno-selection";
 import type { ImagePoolItem } from "./model/pool";
 import { deriveFigure } from "./model/figure-derivations";
+import { labelsOutOfView } from "./model/relocate-anno";
 import { barsTooLong, gridHitAt, hitFigureOf } from "./interaction/figure-hit";
 import type { CanvasSelection } from "./interaction/menu-target";
 import {
@@ -604,6 +605,16 @@ export const DocumentView = memo(function DocumentView({
         : state.annotations.find((a) => a.id === singleSelectedAnnoId),
     [state.annotations, singleSelectedAnnoId],
   );
+  // Delete and the other edits must not reach a label that nobody can see.
+  useEffect(() => {
+    const outOfView = labelsOutOfView(state);
+    if (outOfView.size === 0) return;
+    setSelectedAnnotationIds((ids) => {
+      const seen = [...ids].filter((id) => !outOfView.has(id));
+      return seen.length === ids.size ? ids : new Set(seen);
+    });
+  }, [state]);
+
   // Annotations for the multi-select form. Computed only when the set has
   // > 1 entry; otherwise we leave it undefined so PropertiesPanel falls
   // through to the single-select / global routing.

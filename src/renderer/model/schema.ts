@@ -277,6 +277,9 @@ function validateAnnotations(
       if (a.anchor !== undefined && !isImageAnchor(a.anchor)) {
         return err(`${path}[${i}].anchor`);
       }
+      if (a.mirrored !== undefined && typeof a.mirrored !== "boolean") {
+        return err(`${path}[${i}].mirrored`);
+      }
       if (a.fillMode !== "filled" && a.fillMode !== "outlined") {
         return err(`${path}[${i}].fillMode: must be 'filled' or 'outlined'`);
       }
