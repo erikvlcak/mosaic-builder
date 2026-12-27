@@ -120,6 +120,44 @@ async function promptUnsavedChanges(
   return response === 0 ? "save" : response === 1 ? "discard" : "cancel";
 }
 
+/** Another program has changed the project file since the tab last saw it. */
+async function promptChangedOnDisk(
+  parent: BrowserWindow,
+  name: string,
+): Promise<"overwrite" | "save-as" | "cancel"> {
+  const { response } = await dialog.showMessageBox(parent, {
+    type: "warning",
+    buttons: ["Save As…", "Overwrite", "Cancel"],
+    defaultId: 0,
+    cancelId: 2,
+    title: "Changed on disk",
+    message: `"${name}" was changed on disk since you opened or saved it.`,
+    detail: "Overwriting it loses those changes.",
+    noLink: true,
+  });
+  return response === 0 ? "save-as" : response === 1 ? "overwrite" : "cancel";
+}
+
+async function promptReload(
+  parent: BrowserWindow,
+  docName: string,
+  hasUnsaved: boolean,
+): Promise<boolean> {
+  const { response } = await dialog.showMessageBox(parent, {
+    type: "question",
+    buttons: ["Load Newer Version", "Keep This One"],
+    defaultId: hasUnsaved ? 1 : 0,
+    cancelId: 1,
+    title: "Changed on disk",
+    message: `"${docName}" is already open, and was changed on disk since then.`,
+    detail: hasUnsaved
+      ? "Loading the newer version loses your unsaved changes."
+      : "Do you want to load the newer version?",
+    noLink: true,
+  });
+  return response === 0;
+}
+
 function createWindow(): void {
   const preloadPath = path.join(__dirname, "../preload/preload.js");
 
@@ -301,9 +339,14 @@ function registerIpc(): void {
 
   ipcMain.handle(API_CHANNELS.projectSave, (event, input: SaveProjectInput) => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
-    return saveProject(input, (defaultName) =>
-      pickMosaicSavePath({ parentWindow: senderWindow, defaultName }),
-    );
+    return saveProject(input, {
+      pick: (defaultName) =>
+        pickMosaicSavePath({ parentWindow: senderWindow, defaultName }),
+      askChanged: (name) =>
+        senderWindow === null
+          ? Promise.resolve("cancel")
+          : promptChangedOnDisk(senderWindow, name),
+    });
   });
 
   ipcMain.handle(
@@ -312,6 +355,15 @@ function registerIpc(): void {
       const senderWindow = BrowserWindow.fromWebContents(event.sender);
       if (senderWindow === null) return "discard" as DiscardChoice;
       return promptUnsavedChanges(senderWindow, docName);
+    },
+  );
+
+  ipcMain.handle(
+    API_CHANNELS.confirmReload,
+    (event, docName: string, hasUnsaved: boolean) => {
+      const senderWindow = BrowserWindow.fromWebContents(event.sender);
+      if (senderWindow === null) return false;
+      return promptReload(senderWindow, docName, hasUnsaved);
     },
   );
 
@@ -351,6 +403,7 @@ function registerIpc(): void {
     return {
       ok: true,
       filePath: picked.filePath,
+      version: r.version,
       file: r.file,
       images: r.images,
       missing: r.missing,
@@ -359,9 +412,23 @@ function registerIpc(): void {
   });
 }
 
+// Each start on Windows is a process of its own, and two of them could save
+// over each other. In development the app has the data folder of an installed
+// one, and has to start beside it.
+const isOnlyCopy = DEV_URL !== undefined || app.requestSingleInstanceLock();
+if (!isOnlyCopy) app.quit();
+
+app.on("second-instance", () => {
+  if (mainWindow === null) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+});
+
 app
   .whenReady()
   .then(() => {
+    if (!isOnlyCopy) return;
     registerIpc();
     createWindow();
 

@@ -14,6 +14,7 @@ function loaded(filePath: string): LoadedProject {
   return {
     ok: true,
     filePath,
+    version: "v1",
     file: {} as LoadedProject["file"],
     images: [],
     missing: [],
@@ -25,6 +26,7 @@ function setup(
   opts: {
     choices?: DiscardChoice[];
     load?: LoadProjectResult;
+    reload?: boolean;
     lastOpenFolders?: () => FolderSet;
   } = {},
 ) {
@@ -32,6 +34,9 @@ function setup(
   const api = {
     confirmDiscard: vi.fn((_name: string) =>
       Promise.resolve(choices.shift() ?? "cancel"),
+    ),
+    confirmReload: vi.fn((_name: string, _dirty: boolean) =>
+      Promise.resolve(opts.reload ?? false),
     ),
     loadProject: vi.fn(() =>
       Promise.resolve(
@@ -49,12 +54,22 @@ function setup(
     newId: () => `t${++n}`,
   };
   const hook = renderHook(() => useTabs(deps));
-  const handle = (save = true): DocumentHandle => ({
-    handleMenuEvent: vi.fn(),
-    save: vi.fn(() => Promise.resolve(save)),
-    applyLoaded: vi.fn(),
-    openFolder: vi.fn(),
-  });
+  /** With unsaved changes until `save` succeeds; `edit` makes new ones. */
+  const handle = (save = true) => {
+    let dirty = true;
+    return {
+      handleMenuEvent: vi.fn(),
+      save: vi.fn(() => {
+        dirty = !save;
+        return Promise.resolve(save);
+      }),
+      isDirty: () => dirty,
+      fileVersion: () => "v1",
+      applyLoaded: vi.fn(),
+      openFolder: vi.fn(),
+      edit: () => (dirty = true),
+    } satisfies DocumentHandle & { edit: () => void };
+  };
   return { api, hook, handle };
 }
 
@@ -200,6 +215,108 @@ describe("useTabs", () => {
     });
     await act(() => hook.result.current.closeWindow());
     expect(api.requestClose).toHaveBeenCalledTimes(1);
+  });
+
+  describe("an edit made while a tab is being saved", () => {
+    /** Two unsaved tabs. The first one is edited when `during` is saved. */
+    function editedWhileSaving(during: 1 | 2, choices: DiscardChoice[]) {
+      const all = setup({ choices });
+      const h1 = all.handle();
+      const h2 = all.handle();
+      const saved = during === 1 ? h1 : h2;
+      saved.save.mockImplementationOnce(async () => {
+        if (during === 2) h2.isDirty = () => false;
+        await Promise.resolve();
+        h1.edit();
+        return true;
+      });
+      const meta = { path: null, dirty: true, untouched: false };
+      act(() => {
+        all.hook.result.current.newTab();
+        all.hook.result.current.register("t1", h1);
+        all.hook.result.current.register("t2", h2);
+        all.hook.result.current.reportMeta("t1", meta);
+        all.hook.result.current.reportMeta("t2", meta);
+      });
+      return { ...all, h1 };
+    }
+
+    it("is asked about before the tab closes", async () => {
+      const { api, hook, h1 } = editedWhileSaving(1, ["save", "cancel"]);
+      expect(await act(() => hook.result.current.closeTab("t1"))).toBe(false);
+      expect(api.confirmDiscard).toHaveBeenCalledTimes(2);
+      expect(h1.save).toHaveBeenCalledOnce();
+      expect(hook.result.current.infos).toHaveLength(2);
+    });
+
+    it("is asked about before the window closes, in an earlier tab too", async () => {
+      const { api, hook, h1 } = editedWhileSaving(2, ["save", "save", "save"]);
+      await act(() => hook.result.current.closeWindow());
+      expect(api.confirmDiscard.mock.calls.map(([name]) => name)).toEqual([
+        "Untitled",
+        "Untitled 2",
+        "Untitled",
+      ]);
+      expect(h1.save).toHaveBeenCalledTimes(2);
+      expect(api.requestClose).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("opening a file that a tab already has", () => {
+    async function openAgain(version: string, reload: boolean) {
+      const all = setup({
+        load: { ...loaded("/figs/a.mosaic"), version },
+        reload,
+      });
+      const h1 = all.handle();
+      act(() => {
+        all.hook.result.current.register("t1", h1);
+        all.hook.result.current.reportMeta("t1", {
+          path: "/figs/a.mosaic",
+          dirty: true,
+          untouched: false,
+        });
+      });
+      await act(() => all.hook.result.current.open());
+      return { ...all, h1 };
+    }
+
+    it("asks nothing while the file is the one of the tab", async () => {
+      const { api, h1 } = await openAgain("v1", true);
+      expect(api.confirmReload).not.toHaveBeenCalled();
+      expect(h1.applyLoaded).not.toHaveBeenCalled();
+    });
+
+    it("offers a newer version, and loads it into the tab", async () => {
+      const { api, hook, h1 } = await openAgain("v2", true);
+      expect(api.confirmReload).toHaveBeenCalledWith("a.mosaic", true);
+      expect(h1.applyLoaded).toHaveBeenCalledOnce();
+      expect(hook.result.current.infos).toHaveLength(1);
+    });
+
+    it("keeps the tab as it is when the user says no", async () => {
+      const { h1 } = await openAgain("v2", false);
+      expect(h1.applyLoaded).not.toHaveBeenCalled();
+    });
+  });
+
+  it("lists the files of the other tabs", () => {
+    const { hook } = setup();
+    act(() => {
+      hook.result.current.newTab();
+      hook.result.current.newTab();
+      hook.result.current.reportMeta("t1", {
+        path: "/a.mosaic",
+        dirty: false,
+        untouched: false,
+      });
+      hook.result.current.reportMeta("t2", {
+        path: "/b.mosaic",
+        dirty: false,
+        untouched: false,
+      });
+    });
+    expect(hook.result.current.pathsOfOthers("t1")).toEqual(["/b.mosaic"]);
   });
 
   it("cycles through the tabs and keeps main's tab list current (B16)", () => {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, open, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   ExportFormat,
@@ -17,7 +17,11 @@ import {
   type ExportProcess,
   type RunningExport,
 } from "./export-host";
-import { replaceFile } from "../replace-file";
+import {
+  findDestination,
+  replaceFile,
+  type Destination,
+} from "../replace-file";
 
 export const EXPORT_EXTENSIONS: Record<ExportFormat, readonly string[]> = {
   png: ["png"],
@@ -54,7 +58,9 @@ interface Slot {
   id: string;
   canceled: boolean;
   target: string;
-  /** Beside the target, so that renaming it is one step on the same disk. */
+  /** Where the finished file goes: `target`, or the file behind that link. */
+  destination?: Destination;
+  /** Beside the destination, so that renaming it is one step on the same disk. */
   partial?: string;
   scratchDir?: string;
   running?: RunningExport;
@@ -105,7 +111,10 @@ export function createExports({ fork, probe, tempDir }: ExportsDeps): Exports {
       const message = `the file name must end in ${allowed.join(" or ")}`;
       return { ok: false, reason: "failed", message };
     }
-    await checkReplaceable(picked.filePath);
+    // Now, because a file that can't be replaced would only show at the end.
+    const destination = await findDestination(picked.filePath).catch(() => {
+      throw irreplaceable(picked.filePath!);
+    });
     // The dialog can stay open for as long as the user likes.
     const after = await checkOriginals(originals, probe);
     if (hasProblem(after)) return { ok: false, reason: "originals", ...after };
@@ -113,11 +122,16 @@ export function createExports({ fork, probe, tempDir }: ExportsDeps): Exports {
     if (s.canceled) return { ok: false, reason: "canceled" };
 
     s.target = picked.filePath;
-    const partial = `${picked.filePath}.${randomUUID()}.partial`;
+    s.destination = destination;
+    const partial = `${destination.path}.${randomUUID()}.partial`;
     s.partial = partial;
     // Now, because a folder that can't be written to would otherwise only
     // show when everything else is done.
-    await writeFile(partial, "", { flag: "wx" }).catch(() => {
+    const { mode } = destination;
+    await writeFile(partial, "", {
+      flag: "wx",
+      ...(mode === undefined ? {} : { mode }),
+    }).catch(() => {
       throw new Error("the folder can't be written to");
     });
     s.scratchDir = await mkdtemp(path.join(tempDir, "mosaic-export-"));
@@ -155,14 +169,20 @@ export function createExports({ fork, probe, tempDir }: ExportsDeps): Exports {
   }
 
   async function complete(s: Slot): Promise<ExportResult> {
-    const { partial, running, target } = s;
-    if (partial === undefined || running === undefined) return CANCELED;
+    const { partial, running, target, destination } = s;
+    if (
+      partial === undefined ||
+      running === undefined ||
+      destination === undefined
+    ) {
+      return CANCELED;
+    }
     await running.finish();
     // The process may still hold the file open, and Windows then refuses to
     // rename it.
     await running.stop();
     const { size } = await stat(partial);
-    await replaceFile(partial, target).catch(() => {
+    await replaceFile(partial, destination).catch(() => {
       throw irreplaceable(target);
     });
     return { ok: true, filePath: target, bytesWritten: size };
@@ -219,17 +239,6 @@ const CANCELED: ExportResult = { ok: false, reason: "canceled" };
 
 function hasProblem({ missing, changed }: OriginalsCheck): boolean {
   return missing.length > 0 || changed.length > 0;
-}
-
-/** Now, because a file that can't be replaced would only show at the end. */
-async function checkReplaceable(target: string): Promise<void> {
-  try {
-    await (await open(target, "r+")).close();
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
-      throw irreplaceable(target);
-    }
-  }
 }
 
 function irreplaceable(target: string): Error {

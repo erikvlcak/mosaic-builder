@@ -1,6 +1,6 @@
 /** Drives the built app in a real window, for the tests in `test/e2e`. */
 
-import { execFileSync, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -20,25 +20,40 @@ export interface TestedApp {
   running: () => ElectronApplication;
   quit: () => Promise<void>;
   chooseFromMenu: (menu: string, label: string) => Promise<void>;
+  /** Starts the program once more, and gives its exit code. */
+  startAgain: () => Promise<number | null>;
+  /** The system's file dialogs can't be clicked: from now on they give this. */
+  answerDialogs: (filePath: string) => Promise<void>;
+  /** The same for its questions, which are noted from now on. */
+  answerQuestions: (button: number) => Promise<void>;
+  questions: () => Promise<string[]>;
 }
 
 /** `userData` is asked for at each start, once the folder of the test is there. */
 export function testedApp(userData: () => string): TestedApp {
   let app: ElectronApplication | undefined;
   // Kept, because Playwright gives none for an app that has ended.
-  let child: ChildProcess | undefined;
+  let children: ChildProcess[] = [];
+  // Each test has a folder of its own. Windows can hold the lock file of a
+  // killed app for a moment, and the next one would take itself for a second
+  // copy and quit.
+  let test = 1;
 
   const running = (): ElectronApplication => {
     if (app === undefined) throw new Error("The app isn't running");
     return app;
   };
 
-  // Where a test left it running, closing it could wait for ever for an answer
+  // Where a test left one running, closing it could wait for ever for an answer
   // about unsaved changes.
   afterEach(async () => {
-    if (child !== undefined) await kill(child);
-    app = child = undefined;
+    await Promise.all(children.map(kill));
+    children = [];
+    app = undefined;
+    test++;
   });
+
+  const args = (): string[] => [`--user-data-dir=${userData()}-${test}`, ROOT];
 
   return {
     running,
@@ -46,9 +61,9 @@ export function testedApp(userData: () => string): TestedApp {
     async start() {
       app = await _electron.launch({
         executablePath: ELECTRON,
-        args: [`--user-data-dir=${userData()}`, ROOT],
+        args: args(),
       });
-      child = app.process();
+      children.push(app.process());
       const page = await app.firstWindow();
       await page.getByRole("tab").first().waitFor();
       return page;
@@ -58,6 +73,36 @@ export function testedApp(userData: () => string): TestedApp {
       await running().close();
       app = undefined;
     },
+
+    async startAgain() {
+      const child = spawn(ELECTRON, args(), { stdio: "ignore" });
+      children.push(child);
+      const [code] = (await once(child, "exit")) as [number | null];
+      return code;
+    },
+
+    answerDialogs: (filePath) =>
+      running().evaluate(({ dialog }, answer) => {
+        dialog.showOpenDialog = () =>
+          Promise.resolve({ canceled: false, filePaths: [answer] });
+        dialog.showSaveDialog = () =>
+          Promise.resolve({ canceled: false, filePath: answer });
+      }, filePath),
+
+    answerQuestions: (button) =>
+      running().evaluate(({ dialog }, response) => {
+        const asked: string[] = [];
+        Object.assign(globalThis, { asked });
+        dialog.showMessageBox = (...args: unknown[]) => {
+          asked.push((args.at(-1) as { message: string }).message);
+          return Promise.resolve({ response, checkboxChecked: false });
+        };
+      }, button),
+
+    questions: () =>
+      running().evaluate(
+        () => (globalThis as unknown as { asked: string[] }).asked,
+      ),
 
     chooseFromMenu: (menu, label) =>
       running().evaluate(
@@ -78,6 +123,14 @@ export function testedApp(userData: () => string): TestedApp {
         { menu, label },
       ),
   };
+}
+
+/** Waits for a message and closes it, because the next one can be the same. */
+export async function message(page: Page, text: string): Promise<void> {
+  const shown = page.getByText(text, { exact: true });
+  await shown.waitFor();
+  await page.getByRole("button", { name: "Dismiss notification" }).click();
+  await shown.waitFor({ state: "detached" });
 }
 
 /** With its helper processes: on Windows they would hold the test's folder. */

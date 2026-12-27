@@ -12,7 +12,11 @@ const STATE = {
   ...initialFigureState(),
   annotations: [label("t1", 100, 100), label("t2", 100, 200)],
 };
-const SAVED: SaveProjectResult = { ok: true, filePath: "/figs/a.mosaic" };
+const SAVED: SaveProjectResult = {
+  ok: true,
+  filePath: "/figs/a.mosaic",
+  version: "v1",
+};
 
 const saveProject = vi.fn<MosaicApi["saveProject"]>();
 let send: ReturnType<typeof stubApi>;

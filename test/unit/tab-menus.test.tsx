@@ -23,9 +23,11 @@ let send: ReturnType<typeof stubApi>;
 stubBrowser();
 
 beforeEach(() => {
-  saveProject
-    .mockReset()
-    .mockResolvedValue({ ok: true, filePath: "/figs/new.mosaic" });
+  saveProject.mockReset().mockResolvedValue({
+    ok: true,
+    filePath: "/figs/new.mosaic",
+    version: "v1",
+  });
   confirmDiscard.mockReset().mockResolvedValue("cancel");
   loadProject
     .mockReset()

@@ -26,6 +26,7 @@ function open(images: ResolvedImageDto[]) {
   const { state, changedSize } = projectStateFrom({
     ok: true,
     filePath: "/new/fig.mosaic",
+    version: "v1",
     file: toMosaicFile({
       state: { ...initialFigureState(), pool: [SAVED] },
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },

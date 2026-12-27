@@ -120,6 +120,12 @@ const api: MosaicApi = {
       API_CHANNELS.confirmDiscard,
       docName,
     ) as Promise<DiscardChoice>,
+  confirmReload: (docName: string, hasUnsaved: boolean) =>
+    ipcRenderer.invoke(
+      API_CHANNELS.confirmReload,
+      docName,
+      hasUnsaved,
+    ) as Promise<boolean>,
   syncTabs: (tabs: TabSummary[], activeId: string) => {
     ipcRenderer.send(API_CHANNELS.syncTabs, tabs, activeId);
   },

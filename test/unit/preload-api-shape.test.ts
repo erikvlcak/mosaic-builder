@@ -33,7 +33,12 @@ describe("preload API contract", () => {
       startExport: () => Promise.resolve({ ok: true }),
       addExportOverlay: () => Promise.resolve(true),
       finishExport: () =>
-        Promise.resolve({ ok: true, filePath: "/tmp/x.png", bytesWritten: 0 }),
+        Promise.resolve({
+          ok: true,
+          filePath: "/tmp/x.png",
+          version: "v1",
+          bytesWritten: 0,
+        }),
       cancelExport: () => {},
       onExportProgress: () => () => {},
       openImages: () => Promise.resolve({ canceled: true }),
@@ -52,10 +57,11 @@ describe("preload API contract", () => {
       loadPreview: () =>
         Promise.resolve({ ok: false, reason: "missing", message: "" }),
       saveProject: () =>
-        Promise.resolve({ ok: true, filePath: "/tmp/x.mosaic" }),
+        Promise.resolve({ ok: true, filePath: "/tmp/x.mosaic", version: "v1" }),
       loadProject: () => Promise.resolve({ ok: false, reason: "canceled" }),
       onMenuEvent: () => () => {},
       confirmDiscard: () => Promise.resolve("cancel"),
+      confirmReload: () => Promise.resolve(false),
       syncTabs: () => {},
       requestClose: () => {},
       onAppEvent: () => () => {},

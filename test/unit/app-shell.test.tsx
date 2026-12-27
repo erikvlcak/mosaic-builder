@@ -9,6 +9,7 @@ import type { LoadProjectResult, MosaicApi } from "../../src/preload/api";
 const PROJECT: LoadProjectResult = {
   ok: true,
   filePath: "/figs/a.mosaic",
+  version: "v1",
   file: toMosaicFile({
     state: initialFigureState(),
     canvas: { widthPx: 100, heightPx: 100, background: "#FFFFFF" },
@@ -128,7 +129,11 @@ describe("App shell", () => {
 
   it("Save writes to a saved tab's own path, and a cancelled Save As keeps the tab's path and title (D12, D14)", async () => {
     const saveProject = vi.fn<MosaicApi["saveProject"]>(() =>
-      Promise.resolve({ ok: true, filePath: "/figs/a.mosaic" } as const),
+      Promise.resolve({
+        ok: true,
+        filePath: "/figs/a.mosaic",
+        version: "v1",
+      } as const),
     );
     (globalThis as unknown as { api: Partial<MosaicApi> }).api.saveProject =
       saveProject;

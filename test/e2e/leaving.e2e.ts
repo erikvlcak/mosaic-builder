@@ -13,9 +13,8 @@ import { tempDir } from "../helpers/temp-dir";
 import { testedApp } from "../helpers/tested-app";
 
 const at = tempDir("leaving");
-const { start, running, quit, chooseFromMenu } = testedApp(() =>
-  at("user-data"),
-);
+const { start, running, quit, chooseFromMenu, answerQuestions, questions } =
+  testedApp(() => at("user-data"));
 
 const CANCEL = 2;
 
@@ -31,23 +30,6 @@ async function changeFigure(page: Page): Promise<void> {
   await rows.press("Enter");
   await page.locator(".tab-dirty").waitFor();
 }
-
-/** The system's questions can't be clicked, so each one gets this answer. */
-async function answerQuestions(button: number): Promise<void> {
-  await running().evaluate(({ dialog }, response) => {
-    const asked: string[] = [];
-    Object.assign(globalThis, { asked });
-    dialog.showMessageBox = (...args: unknown[]) => {
-      asked.push((args.at(-1) as { message: string }).message);
-      return Promise.resolve({ response, checkboxChecked: false });
-    };
-  }, button);
-}
-
-const questions = (): Promise<string[]> =>
-  running().evaluate(
-    () => (globalThis as unknown as { asked: string[] }).asked,
-  );
 
 /**
  * Asks the app whether the session may end, as Windows does before it shuts

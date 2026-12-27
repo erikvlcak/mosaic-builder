@@ -1,4 +1,5 @@
-import { writeFile, readFile, stat, rm } from "node:fs/promises";
+import { createHash, randomBytes } from "node:crypto";
+import { writeFile, readFile, realpath, stat, rm } from "node:fs/promises";
 import path from "node:path";
 import {
   validateMosaicFile,
@@ -16,13 +17,14 @@ import type {
 import { isFolder } from "./folders/list-folder";
 import type { ProbeImage } from "./images/helper-host";
 import { messageOf } from "../renderer/model/message-of";
-import { replaceFile } from "./replace-file";
+import { codeOf, findDestination, replaceFile } from "./replace-file";
 import { mimeFromExt } from "./mime";
 
 export type LoadProjectResult =
   | { ok: false; error: string }
   | {
       ok: true;
+      version: string;
       file: MosaicFile;
       images: ResolvedImageDto[];
       missing: MissingImageDto[];
@@ -31,10 +33,11 @@ export type LoadProjectResult =
 
 const ALLOWED_EXT = [".mosaic"];
 
+/** Gives the version of what it wrote. */
 export async function saveProjectToPath(
   target: string,
   file: MosaicFile,
-): Promise<void> {
+): Promise<string> {
   const ext = path.extname(target).toLowerCase();
   if (!ALLOWED_EXT.includes(ext)) {
     throw new Error(
@@ -42,18 +45,67 @@ export async function saveProjectToPath(
     );
   }
   const json = JSON.stringify(file, null, 2);
+  const destination = await findDestination(target).catch((e: unknown) => {
+    throw new Error(`${messageOf(e)}. ${SAVE_ELSEWHERE}`);
+  });
   // Atomic replace: write to a sibling temp file, then rename over the target.
   // rename is atomic on the same filesystem (POSIX and NTFS), so a crash or
   // power loss mid-write can never truncate the user's existing good file —
-  // the worst case is a leftover .tmp, which we clean up on failure.
-  const tmp = `${target}.tmp`;
+  // the worst case is a leftover .tmp, which we clean up on failure. Its name
+  // is its own, because two saves can run at the same time.
+  const tmp = `${destination.path}.${randomBytes(4).toString("hex")}.tmp`;
   try {
-    await writeFile(tmp, json, "utf8");
-    await replaceFile(tmp, target);
+    const { mode } = destination;
+    await writeFile(tmp, json, mode === undefined ? {} : { mode }).catch(
+      (e: unknown) => {
+        throw new Error(writeProblem(e));
+      },
+    );
+    await replaceFile(tmp, destination).catch(() => {
+      throw new Error(
+        `another program is using ${path.basename(target)}. Try again in a moment.`,
+      );
+    });
   } catch (e) {
     await rm(tmp, { force: true }).catch(() => undefined);
     throw e;
   }
+  return versionOf(json);
+}
+
+const SAVE_ELSEWHERE = "Save As… can write the project elsewhere.";
+
+/** In the user's words: the system's name a file that the user never made. */
+function writeProblem(err: unknown): string {
+  switch (codeOf(err)) {
+    case "ENOENT":
+    case "ENOTDIR":
+      return `its folder is gone. ${SAVE_ELSEWHERE}`;
+    case "EACCES":
+    case "EPERM":
+    case "EROFS":
+      return `its folder can't be written to. ${SAVE_ELSEWHERE}`;
+    case "ENOSPC":
+      return `the disk is full. ${SAVE_ELSEWHERE}`;
+    default:
+      return `the system reports ${codeOf(err) ?? messageOf(err)}.`;
+  }
+}
+
+/**
+ * By content: a sync folder or a network drive can give a file another time
+ * without another program having changed it.
+ */
+function versionOf(content: string): string {
+  return createHash("sha256").update(content).digest("hex");
+}
+
+export interface SaveProjectDeps {
+  pick: (
+    defaultName: string,
+  ) => Promise<{ canceled: boolean; filePath?: string | undefined }>;
+  /** The tab's file holds something that the tab has never seen. */
+  askChanged: (name: string) => Promise<"overwrite" | "save-as" | "cancel">;
 }
 
 /**
@@ -62,11 +114,14 @@ export async function saveProjectToPath(
  */
 export async function saveProject(
   input: SaveProjectInput,
-  pick: (
-    defaultName: string,
-  ) => Promise<{ canceled: boolean; filePath?: string | undefined }>,
+  { pick, askChanged }: SaveProjectDeps,
 ): Promise<SaveProjectResult> {
   let target = input.filePath;
+  if (target !== undefined && (await hasChanged(target, input.version))) {
+    const choice = await askChanged(path.basename(target));
+    if (choice === "cancel") return { ok: false, reason: "canceled" };
+    if (choice === "save-as") target = undefined;
+  }
   if (target === undefined) {
     const picked = await pick(input.defaultName);
     if (picked.canceled || picked.filePath === undefined) {
@@ -74,9 +129,19 @@ export async function saveProject(
     }
     target = picked.filePath;
   }
+  if (await isOneOf(input.openElsewhere ?? [], target)) {
+    return {
+      ok: false,
+      reason: "write-failed",
+      message: `${path.basename(target)} is open in another tab. Close that tab first, or choose another name.`,
+    };
+  }
   try {
-    await saveProjectToPath(target, withRelPathsFor(input.file, target));
-    return { ok: true, filePath: target };
+    const version = await saveProjectToPath(
+      target,
+      withRelPathsFor(input.file, target),
+    );
+    return { ok: true, filePath: target, version };
   } catch (e) {
     return {
       ok: false,
@@ -84,6 +149,30 @@ export async function saveProject(
       message: messageOf(e),
     };
   }
+}
+
+/** False for a file that is gone or can't be read: nothing to lose is known. */
+async function hasChanged(
+  filePath: string,
+  version: string | undefined,
+): Promise<boolean> {
+  if (version === undefined) return false;
+  try {
+    return versionOf(await readFile(filePath, "utf8")) !== version;
+  } catch {
+    return false;
+  }
+}
+
+/** Links and other spellings included. */
+async function isOneOf(
+  files: readonly string[],
+  target: string,
+): Promise<boolean> {
+  const real = (file: string) => realpath(file).catch(() => file);
+  const wanted = await real(target);
+  const others = await Promise.all(files.map(real));
+  return others.some((other) => samePath(other, wanted));
 }
 
 export async function loadProjectFromPath(
@@ -125,7 +214,14 @@ export async function loadProjectFromPath(
   const folders = await Promise.all(
     saved.map((f) => findFolder(f, baseDir, file.state.pool, images)),
   );
-  return { ok: true, file, images, missing, folders };
+  return {
+    ok: true,
+    version: versionOf(raw),
+    file,
+    images,
+    missing,
+    folders,
+  };
 }
 
 /**

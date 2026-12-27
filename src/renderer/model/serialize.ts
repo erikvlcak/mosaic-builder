@@ -27,6 +27,8 @@ export interface ToMosaicInput {
   canvas: { widthPx: number; heightPx: number; background: string };
   appVersion: string;
   folders?: FolderSet;
+  /** When the figure was first saved. Omitted for the first save. */
+  createdAt?: string | undefined;
   /** Defaults to `() => new Date().toISOString()`. Test seam. */
   now?: () => string;
 }
@@ -40,7 +42,7 @@ export function toMosaicFile(inp: ToMosaicInput): MosaicFileV5 {
     schemaVersion: 5,
     app: "mosaic-builder",
     appVersion: inp.appVersion,
-    createdAt: stamp,
+    createdAt: inp.createdAt ?? stamp,
     modifiedAt: stamp,
     canvas: inp.canvas,
     state: inp.state as MosaicFileV5["state"],

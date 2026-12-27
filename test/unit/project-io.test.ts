@@ -1,13 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
+  chmod,
   copyFile,
   cp,
+  lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rename,
   rm,
   stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,6 +23,7 @@ import {
   saveProjectToPath,
   loadProjectFromPath,
   saveProject,
+  type SaveProjectDeps,
 } from "../../src/main/project-io";
 import {
   initialFigureState,
@@ -36,6 +41,12 @@ import { projectStateFrom } from "../../src/renderer/state/load-project";
 
 const CANVAS = { widthPx: 800, heightPx: 600, background: "#FFFFFF" };
 const HEADER: ImageHeader = { width: 3, height: 2, bitDepth: 8, pages: 1 };
+
+// Windows has no permission bits.
+const itWithPermissions = it.skipIf(process.platform === "win32");
+
+/** For a save that asks nothing. */
+const UNASKED: SaveProjectDeps = { pick: vi.fn(), askChanged: vi.fn() };
 
 let dir: string;
 
@@ -65,27 +76,30 @@ describe("saveProjectToPath", () => {
     ).rejects.toThrow(/extension/);
   });
 
-  it("leaves the previous good file intact when the write fails (atomic replace)", async () => {
-    const target = path.join(dir, "fig.mosaic");
-    // A previous good save the user must not lose.
-    const original = '{"schemaVersion":5,"good":true}';
-    await writeFile(target, original, "utf8");
+  itWithPermissions(
+    "leaves the previous good file intact when the write fails (atomic replace)",
+    async () => {
+      const target = path.join(dir, "fig.mosaic");
+      // A previous good save the user must not lose.
+      const original = '{"schemaVersion":5,"good":true}';
+      await writeFile(target, original, "utf8");
 
-    // Force writeFile(`${target}.tmp`) to fail: make the temp path a directory,
-    // so the write hits EISDIR before any rename could touch the target.
-    await mkdir(`${target}.tmp`);
+      // A folder that nothing can be written to fails before any rename.
+      await chmod(dir, 0o500);
 
-    const file = toMosaicFile({
-      state: initialFigureState(),
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      appVersion: "0.1.0",
-      now: () => "2026-05-02T10:00:00Z",
-    });
-    await expect(saveProjectToPath(target, file)).rejects.toThrow();
+      const file = toMosaicFile({
+        state: initialFigureState(),
+        canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
+        appVersion: "0.1.0",
+        now: () => "2026-05-02T10:00:00Z",
+      });
+      await expect(saveProjectToPath(target, file)).rejects.toThrow();
+      await chmod(dir, 0o700);
 
-    // The original file is byte-for-byte untouched.
-    expect(await readFile(target, "utf8")).toBe(original);
-  });
+      // The original file is byte-for-byte untouched.
+      expect(await readFile(target, "utf8")).toBe(original);
+    },
+  );
 
   it("does not leave a stray .tmp behind on a successful save", async () => {
     const target = path.join(dir, "fig.mosaic");
@@ -96,7 +110,7 @@ describe("saveProjectToPath", () => {
       now: () => "2026-05-02T10:00:00Z",
     });
     await saveProjectToPath(target, file);
-    await expect(stat(`${target}.tmp`)).rejects.toThrow();
+    expect(await readdir(dir)).toEqual(["fig.mosaic"]);
   });
 });
 
@@ -140,7 +154,7 @@ describe("loadProjectFromPath", () => {
       appVersion: "0.1.0",
       folders,
     });
-    await saveProject({ file, defaultName: "fig.mosaic", filePath }, vi.fn());
+    await saveProject({ file, defaultName: "fig.mosaic", filePath }, UNASKED);
   }
 
   it("reads + validates the file and resolves images by relPath then filePath", async () => {
@@ -277,7 +291,7 @@ describe("loadProjectFromPath", () => {
       });
       return saveProject(
         { file, defaultName: "fig.mosaic", filePath },
-        vi.fn(),
+        UNASKED,
       );
     };
     await mkdir(before);
@@ -382,7 +396,7 @@ describe("loadProjectFromPath", () => {
     });
     await saveProject(
       { file, defaultName: "fig.mosaic", filePath: target },
-      vi.fn(),
+      UNASKED,
     );
   }
 
@@ -485,6 +499,12 @@ describe("saveProject", () => {
     });
   }
 
+  const askChanged = vi.fn<SaveProjectDeps["askChanged"]>();
+  const picks = (filePath: string) => () =>
+    Promise.resolve({ canceled: false, filePath });
+
+  beforeEach(() => void askChanged.mockReset().mockResolvedValue("cancel"));
+
   it("writes straight to a known filePath without asking for one (D14)", async () => {
     const target = path.join(dir, "fig.mosaic");
     const pick = vi.fn();
@@ -494,9 +514,9 @@ describe("saveProject", () => {
         defaultName: "fig.mosaic",
         filePath: target,
       },
-      pick,
+      { pick, askChanged },
     );
-    expect(r).toEqual({ ok: true, filePath: target });
+    expect(r).toMatchObject({ ok: true, filePath: target });
     expect(pick).not.toHaveBeenCalled();
     await stat(target);
   });
@@ -508,7 +528,7 @@ describe("saveProject", () => {
         file: fileWithImage("/x/img.png"),
         defaultName: "Untitled.mosaic",
       },
-      pick,
+      { pick, askChanged },
     );
     expect(pick).toHaveBeenCalledWith("Untitled.mosaic");
     expect(r).toEqual({ ok: false, reason: "canceled" });
@@ -523,9 +543,9 @@ describe("saveProject", () => {
         file: fileWithImage(path.join(dir, "img.png")),
         defaultName: "fig.mosaic",
       },
-      () => Promise.resolve({ canceled: false, filePath: picked }),
+      { pick: picks(picked), askChanged },
     );
-    expect(r).toEqual({ ok: true, filePath: picked });
+    expect(r).toMatchObject({ ok: true, filePath: picked });
     const written = JSON.parse(await readFile(picked, "utf8")) as {
       state: { pool: { relPath?: string }[] };
     };
@@ -539,10 +559,169 @@ describe("saveProject", () => {
         defaultName: "a.mosaic",
         filePath: path.join(dir, "fig.json"),
       },
-      vi.fn(),
+      UNASKED,
     );
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.reason).toBe("write-failed");
   });
+
+  describe("on a file that changed since the tab read or wrote it", () => {
+    const OTHERS = '{"by":"someone else"}';
+    const target = () => path.join(dir, "fig.mosaic");
+    const input = (version?: string) => ({
+      file: fileWithImage(path.join(dir, "img.png")),
+      defaultName: "fig.mosaic",
+      filePath: target(),
+      ...(version === undefined ? {} : { version }),
+    });
+    const save = (version?: string, pick: SaveProjectDeps["pick"] = vi.fn()) =>
+      saveProject(input(version), { pick, askChanged });
+
+    async function savedThenChanged(): Promise<string> {
+      const first = await save();
+      if (!first.ok) throw new Error(first.message);
+      await writeFile(target(), OTHERS);
+      return first.version;
+    }
+
+    it("asks, and Cancel leaves it alone", async () => {
+      const version = await savedThenChanged();
+      expect(await save(version)).toEqual({ ok: false, reason: "canceled" });
+      expect(askChanged).toHaveBeenCalledWith("fig.mosaic");
+      expect(await readFile(target(), "utf8")).toBe(OTHERS);
+    });
+
+    it("overwrites it on request", async () => {
+      const version = await savedThenChanged();
+      askChanged.mockResolvedValue("overwrite");
+      expect((await save(version)).ok).toBe(true);
+      expect(await readFile(target(), "utf8")).not.toBe(OTHERS);
+    });
+
+    it("saves elsewhere on request", async () => {
+      const version = await savedThenChanged();
+      askChanged.mockResolvedValue("save-as");
+      const copy = path.join(dir, "copy.mosaic");
+      expect(await save(version, picks(copy))).toMatchObject({
+        ok: true,
+        filePath: copy,
+      });
+      expect(await readFile(target(), "utf8")).toBe(OTHERS);
+    });
+
+    it("asks nothing when only its time changed, or it is gone", async () => {
+      const first = await save();
+      if (!first.ok) throw new Error(first.message);
+      await writeFile(target(), await readFile(target()));
+      const second = await save(first.version);
+      if (!second.ok) throw new Error(second.message);
+      await rm(target());
+      expect((await save(second.version)).ok).toBe(true);
+      expect(askChanged).not.toHaveBeenCalled();
+    });
+
+    it("knows the version of an opened file", async () => {
+      await save();
+      const opened = await loadProjectFromPath(target(), () =>
+        Promise.resolve(HEADER),
+      );
+      if (!opened.ok) throw new Error(opened.error);
+      expect((await save(opened.version)).ok).toBe(true);
+      expect(askChanged).not.toHaveBeenCalled();
+      await save();
+      await writeFile(target(), OTHERS);
+      await save(opened.version);
+      expect(askChanged).toHaveBeenCalledOnce();
+    });
+  });
+
+  it("refuses the file of another tab, in any spelling", async () => {
+    const taken = path.join(dir, "a.mosaic");
+    await writeFile(taken, "a");
+    const openElsewhere = [path.join(dir, ".", "a.mosaic")];
+    const r = await saveProject(
+      { file: fileWithImage("/x/i.png"), defaultName: "b", openElsewhere },
+      { pick: picks(taken), askChanged },
+    );
+    expect(r).toEqual({
+      ok: false,
+      reason: "write-failed",
+      message:
+        "a.mosaic is open in another tab. Close that tab first, or choose another name.",
+    });
+    expect(await readFile(taken, "utf8")).toBe("a");
+  });
+
+  it("lets two saves of one file run at the same time", async () => {
+    const target = path.join(dir, "fig.mosaic");
+    const save = () =>
+      saveProject(
+        {
+          file: fileWithImage("/x/i.png"),
+          defaultName: "",
+          filePath: target,
+        },
+        UNASKED,
+      );
+    const results = await Promise.all([save(), save(), save()]);
+    expect(results.map((r) => r.ok)).toEqual([true, true, true]);
+    expect(await readdir(dir)).toEqual(["fig.mosaic"]);
+  });
+
+  describe("a save that fails", () => {
+    const failing = async (filePath: string) => {
+      const r = await saveProject(
+        { file: fileWithImage("/x/i.png"), defaultName: "", filePath },
+        UNASKED,
+      );
+      return r.ok ? null : r.message;
+    };
+
+    it("says that the folder is gone", async () => {
+      expect(await failing(path.join(dir, "gone", "a.mosaic"))).toBe(
+        "its folder is gone. Save As… can write the project elsewhere.",
+      );
+    });
+
+    itWithPermissions("says that the folder can't be written to", async () => {
+      const locked = path.join(dir, "locked");
+      await mkdir(locked);
+      await chmod(locked, 0o500);
+      expect(await failing(path.join(locked, "a.mosaic"))).toBe(
+        "its folder can't be written to. Save As… can write the project elsewhere.",
+      );
+    });
+
+    it("leaves a write-protected file alone, and says so", async () => {
+      const target = path.join(dir, "fig.mosaic");
+      await writeFile(target, "protected");
+      await chmod(target, 0o444);
+      expect(await failing(target)).toBe(
+        "fig.mosaic is write-protected. Save As… can write the project elsewhere.",
+      );
+      expect(await readFile(target, "utf8")).toBe("protected");
+      await chmod(target, 0o666);
+    });
+  });
+
+  itWithPermissions(
+    "writes to the file behind a link, and keeps its permissions",
+    async () => {
+      await mkdir(path.join(dir, "real"));
+      const real = path.join(dir, "real", "fig.mosaic");
+      const link = path.join(dir, "link.mosaic");
+      await writeFile(real, "old", { mode: 0o600 });
+      await symlink(real, link);
+      const r = await saveProject(
+        { file: fileWithImage("/x/i.png"), defaultName: "", filePath: link },
+        UNASKED,
+      );
+      expect(r).toMatchObject({ ok: true, filePath: link });
+      expect((await lstat(link)).isSymbolicLink()).toBe(true);
+      expect(await readFile(real, "utf8")).toContain("schemaVersion");
+      expect((await stat(real)).mode & 0o777).toBe(0o600);
+      expect(await readdir(path.join(dir, "real"))).toEqual(["fig.mosaic"]);
+    },
+  );
 });
