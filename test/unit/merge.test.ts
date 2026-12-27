@@ -6,7 +6,10 @@ import {
   unmergePanel,
   type Rect,
 } from "../../src/renderer/model/merge";
-import { assertPanelsCoverGrid } from "../../src/renderer/model/panels";
+import {
+  assertPanelsCoverGrid,
+  DEFAULT_TRANSFORM,
+} from "../../src/renderer/model/panels";
 
 const def = (
   id: string,
@@ -78,6 +81,17 @@ describe("canMergeSelection", () => {
   });
 });
 
+describe("canMergeSelection and hidden panels", () => {
+  it("rejects a hidden one: the merged panel would show it", () => {
+    const ps = grid2x2.map((p) => (p.id === "b" ? { ...p, hidden: true } : p));
+    const cells = [
+      { row: 0, col: 0 },
+      { row: 0, col: 1 },
+    ];
+    expect(canMergeSelection(ps, cells).ok).toBe(false);
+  });
+});
+
 describe("mergePanels", () => {
   it("replaces 1x1 cells in a rect with one merged panel; keeps top-left's image", () => {
     const ps: Panel[] = [
@@ -110,9 +124,29 @@ describe("mergePanels", () => {
     // imgB no longer appears anywhere in the panels array.
     expect(out.some((p) => p.imageId === "imgB")).toBe(false);
   });
+
+  it("keeps the first image in reading order, as it is framed", () => {
+    const framed = { ...DEFAULT_TRANSFORM, zoom: 2 };
+    const ps: Panel[] = [
+      def("a", 0, 0),
+      def("b", 0, 1),
+      def("c", 1, 0, 1, 1, "imgC"),
+      { ...def("d", 1, 1, 1, 1, "imgD"), transform: framed },
+    ];
+    const all = { row: 0, col: 0, rowSpan: 2, colSpan: 2 };
+    expect(mergePanels(ps, all)[0]?.imageId).toBe("imgC");
+    const right = { row: 0, col: 1, rowSpan: 2, colSpan: 1 };
+    const merged = mergePanels(ps, right).find((p) => p.rowSpan === 2);
+    expect(merged).toMatchObject({ imageId: "imgD", transform: framed });
+  });
 });
 
 describe("unmergePanel", () => {
+  it("leaves the panels of a hidden one hidden", () => {
+    const ps: Panel[] = [{ ...def("h", 0, 0, 1, 2), hidden: true }];
+    expect(unmergePanel(ps, "h").map((p) => p.hidden)).toEqual([true, true]);
+  });
+
   it("splits a merged panel into 1x1s; top-left keeps the image", () => {
     const ps: Panel[] = [
       def("hero", 0, 0, 1, 2, "imgHero"),

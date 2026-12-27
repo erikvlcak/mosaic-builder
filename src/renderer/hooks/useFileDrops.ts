@@ -5,7 +5,12 @@ import {
   type PointerEventHandler,
   type RefObject,
 } from "react";
-import { dragKindOf, FILES_MIME, parseFiles } from "../dnd/drag-payload";
+import {
+  DRAG_MIME,
+  dragKindOf,
+  FILES_MIME,
+  parseFiles,
+} from "../dnd/drag-payload";
 import { panelAt, type HitFigure } from "../interaction/figure-hit";
 import { figurePoint } from "./useDocumentMenu";
 import type { RafHoverSetter } from "./useRafHover";
@@ -25,6 +30,7 @@ export interface FileDropsDeps {
 }
 
 export interface FileDropHandlers {
+  onDragEnter: DragEventHandler<HTMLElement>;
   onDragOver: DragEventHandler<HTMLElement>;
   onDragLeave: DragEventHandler<HTMLElement>;
   onDrop: DragEventHandler<HTMLElement>;
@@ -51,8 +57,18 @@ export function useFileDrops(deps: FileDropsDeps): FileDropHandlers {
     return panelAt(hit.panelRectsById, fx, fy);
   }
 
+  // The panels take an image of the figure themselves, but nothing else hears of
+  // it once it is beside them. At once, and with the `dragenter`, because a
+  // disabled button gets no events: this can be the last one.
+  function leavePanels(e: DragEvent): void {
+    const isImage = e.dataTransfer.types.includes(DRAG_MIME);
+    if (isImage && panelUnder(e) === null) setHoverPanel.clear();
+  }
+
   return {
+    onDragEnter: leavePanels,
     onDragOver: (e) => {
+      leavePanels(e);
       const kind = dragKindOf(e.dataTransfer.types);
       if (kind === null) return;
       e.preventDefault();
@@ -64,7 +80,8 @@ export function useFileDrops(deps: FileDropsDeps): FileDropHandlers {
       setHoverPanel(panelId);
     },
     onDragLeave: (e) => {
-      if (dragKindOf(e.dataTransfer.types) === null) return;
+      const { types } = e.dataTransfer;
+      if (dragKindOf(types) === null && !types.includes(DRAG_MIME)) return;
       const to = e.relatedTarget;
       const isInside = to instanceof Node && e.currentTarget.contains(to);
       if (!isInside) setHoverPanel.clear();

@@ -2086,6 +2086,67 @@ describe("layout housekeeping across grid mutations", () => {
   });
 });
 
+describe("the sizes of rows and columns", () => {
+  const layout: FigureState["layout"] = {
+    kind: "uniform",
+    colWeights: [0.7, 0.3],
+    rowWeights: [0.6, 0.4],
+  };
+  const uneven = (): FigureState => ({ ...initialFigureState(), layout });
+  const TOP = [
+    { row: 0, col: 0 },
+    { row: 0, col: 1 },
+  ];
+
+  it("stay when panels are merged and unmerged", () => {
+    const merged = figureReducer(uneven(), mergeCells(TOP));
+    expect(merged.layout).toBe(layout);
+    const id = panelIdAt(merged, 0, 0);
+    expect(figureReducer(merged, unmergePanelAction(id)).layout).toBe(layout);
+  });
+
+  it("stay for the columns when a row is added, and the other way round", () => {
+    expect(figureReducer(uneven(), resizeGrid(3, 2)).layout).toEqual({
+      kind: "uniform",
+      colWeights: [0.7, 0.3],
+      rowWeights: [1 / 3, 1 / 3, 1 / 3],
+    });
+    expect(figureReducer(uneven(), resizeGrid(2, 1)).layout).toEqual({
+      kind: "uniform",
+      colWeights: [1],
+      rowWeights: [0.6, 0.4],
+    });
+  });
+});
+
+describe("a drag of a panel's corner", () => {
+  const canvas = { widthPx: 800, heightPx: 600 };
+  const free: FigureState["layout"] = {
+    kind: "free",
+    rects: {
+      "panel-1": { x: 0, y: 0, w: 400, h: 600 },
+      "panel-2": { x: 400, y: 0, w: 400, h: 600 },
+    },
+  };
+
+  it.each([
+    ["a grid", undefined],
+    ["an old free layout", free],
+  ])("past the limit and back changes nothing in %s", (_, layout) => {
+    __resetPanelIdsForTests();
+    const s = { ...initialFigureState(), ...(layout && { layout }) };
+    const drag = (from: FigureState, dx: number): FigureState =>
+      figureReducer(
+        from,
+        resizePanelFreeformAction("panel-1", "br", dx, 0, canvas, s.layout),
+      );
+    const far = drag(drag(s, 300), 500);
+    expect(far.layout).toEqual(drag(s, 900).layout);
+    expect(far.layout).not.toEqual(s.layout);
+    expect(drag(far, 0).layout).toBe(s.layout);
+  });
+});
+
 describe("IMPORT_IMAGES — batch import as one undoable transition", () => {
   beforeEach(() => {
     __resetPanelIdsForTests();

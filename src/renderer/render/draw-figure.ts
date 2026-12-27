@@ -69,13 +69,19 @@ export const PLACEHOLDER_FILL = "#EEEEEE";
 export const PLACEHOLDER_STROKE = "#CCCCCC";
 const PLACEHOLDER_LABEL = "#666666";
 const PLACEHOLDER_CAPTION = "#9AA0A8";
-const DRAG_HINT_TEXT = "Drag an image here or click to browse";
-const DRAG_HINT_TEXT_SHORT = "Drag or click to add";
-const LOADING_TEXT = "Loading…";
-const UNREADABLE_TEXT = "Can't read this image";
-const CAPTION_MIN_W = 96;
-const CAPTION_MIN_H = 64;
-const CAPTION_FULL_MIN_W = 240;
+// Each in several lengths, the longest first: a panel shows the first that fits.
+const DRAG_HINTS = [
+  "Drag an image here or click to browse",
+  "Drag or click to add",
+];
+const LOADING_TEXTS = ["Loading…", "…"];
+const UNREADABLE_TEXTS = ["Can't read this image", "Can't read", "!"];
+const MISSING_TEXTS = ["(missing)", "!"];
+const LABEL_FONT = "bold 24px system-ui, sans-serif";
+const CAPTION_FONT = "13px system-ui, sans-serif";
+const DRAG_HINT_MIN_H = 64;
+/** What stays free on either side of such a text. */
+const TEXT_MARGIN = 8;
 
 // Dark-theme editor chrome for empty panels. Chrome only — never exported.
 // A lifted charcoal reads as an empty slot against the dark surround without
@@ -142,20 +148,18 @@ export function drawFigure(
         const original = pool.get(panel.imageId) ?? bitmap;
         drawPanelImage(ctx, bitmap, original, rect, panel.transform);
       } else {
-        const notice = pictureNotice(panel.imageId, opts);
-        drawPlaceholder(
-          ctx,
-          rect,
-          notice === null ? "(missing)" : "",
-          notice,
-          opts.theme,
-        );
+        const notices = pictureNotices(panel.imageId, opts);
+        const labels = notices.length === 0 ? MISSING_TEXTS : [];
+        drawPlaceholder(ctx, rect, labels, notices, opts.theme);
       }
     } else {
       // Empty panel: invite a drag whenever we're in the editor. Shown even
       // with an empty pool so the very first run tells the user what to do.
-      const caption = opts.editorHints === true ? captionFor(rect) : null;
-      drawPlaceholder(ctx, rect, panel.label, caption, opts.theme);
+      const hints =
+        opts.editorHints === true && rect.h >= DRAG_HINT_MIN_H
+          ? DRAG_HINTS
+          : [];
+      drawPlaceholder(ctx, rect, [panel.label], hints, opts.theme);
     }
   }
 
@@ -258,35 +262,37 @@ function drawPanelImage(
   ctx.restore();
 }
 
-/**
- * Tiers are ordered, not independent: a panel too small in EITHER axis is
- * rejected first, so a wide-but-short panel can't match on width alone and
- * then overflow its own height. 13px text needs roughly 240px to fit the
- * full string.
- */
-function captionFor(rect: PanelRect): string | null {
-  if (rect.w < CAPTION_MIN_W || rect.h < CAPTION_MIN_H) return null;
-  return rect.w >= CAPTION_FULL_MIN_W ? DRAG_HINT_TEXT : DRAG_HINT_TEXT_SHORT;
+/** The first of `texts` that fits a width in the font that is set. */
+function fittingText(
+  ctx: DrawCtx,
+  texts: readonly string[],
+  width: number,
+): string | undefined {
+  const free = width - 2 * TEXT_MARGIN;
+  return texts.find((text) => ctx.measureText(text).width <= free);
 }
 
-/** `null` stands for "(missing)". */
-function pictureNotice(imageId: string, opts: DrawFigureOpts): string | null {
-  if (opts.editorHints !== true) return null;
+/** Without any, the picture is "(missing)". */
+function pictureNotices(
+  imageId: string,
+  opts: DrawFigureOpts,
+): readonly string[] {
+  if (opts.editorHints !== true) return [];
   switch (opts.imageStatus?.get(imageId)) {
     case "loading":
-      return LOADING_TEXT;
+      return LOADING_TEXTS;
     case "unreadable":
-      return UNREADABLE_TEXT;
+      return UNREADABLE_TEXTS;
     default:
-      return null;
+      return [];
   }
 }
 
 function drawPlaceholder(
   ctx: DrawCtx,
   rect: PanelRect,
-  label: string,
-  caption: string | null,
+  labels: readonly string[],
+  captions: readonly string[],
   theme: "light" | "dark" = "light",
 ): void {
   const dark = theme === "dark";
@@ -303,16 +309,19 @@ function drawPlaceholder(
   // around the center would leave it hanging 14px low inside the browse zone.
   // Only offset the two when a label is genuinely present ("(missing)", or a
   // hand-built fixture).
-  const pairs = caption !== null && label !== "";
+  ctx.font = CAPTION_FONT;
+  const caption = fittingText(ctx, captions, rect.w);
+  ctx.font = LABEL_FONT;
+  const label = fittingText(ctx, labels, rect.w) ?? "";
+  const pairs = caption !== undefined && label !== "";
   ctx.fillStyle = dark ? PLACEHOLDER_LABEL_DARK : PLACEHOLDER_LABEL;
-  ctx.font = "bold 24px system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(label, cx, pairs ? cy - 14 : cy);
 
-  if (caption !== null) {
+  if (caption !== undefined) {
     ctx.fillStyle = dark ? PLACEHOLDER_CAPTION_DARK : PLACEHOLDER_CAPTION;
-    ctx.font = "13px system-ui, sans-serif";
+    ctx.font = CAPTION_FONT;
     ctx.fillText(caption, cx, pairs ? cy + 14 : cy);
   }
 }

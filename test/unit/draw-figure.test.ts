@@ -239,7 +239,7 @@ describe("drawFigure", () => {
       const ctx = makeRecorder();
       drawFigure(
         ctx,
-        { ...FIG, panels: FIG.panels.slice(0, 1) },
+        { ...onePanelFig(200, 100), panels: FIG.panels.slice(0, 1) },
         new Map(),
         new Map(),
         { editorHints, imageStatus: new Map([["sample", status]]) },
@@ -305,10 +305,46 @@ describe("drawFigure", () => {
 
   it("falls back to the short caption on a mid-width panel", () => {
     const ctx = makeRecorder();
-    drawFigure(ctx, onePanelFig(160, 120), new Map(), new Map(), {
+    drawFigure(ctx, onePanelFig(200, 120), new Map(), new Map(), {
       editorHints: true,
     });
     expect(captionsDrawn(ctx)).toEqual([SHORT_CAPTION]);
+  });
+
+  // In this recorder a character is 7.8 px wide at 13 px, and 14.4 at 24 px.
+  it.each([
+    ["loading", 100, "Loading…"],
+    ["loading", 40, "…"],
+    ["unreadable", 200, "Can't read this image"],
+    ["unreadable", 100, "Can't read"],
+    ["unreadable", 60, "!"],
+    ["missing", 160, "(missing)"],
+    ["missing", 60, "!"],
+  ] as const)(
+    "with an image %s, a panel %i px wide says what fits",
+    (status, width, text) => {
+      const ctx = makeRecorder();
+      const fig = onePanelFig(width, 200);
+      drawFigure(
+        ctx,
+        { ...fig, panels: FIG.panels.slice(0, 1) },
+        new Map(),
+        new Map(),
+        { editorHints: true, imageStatus: new Map([["sample", status]]) },
+      );
+      const texts = ctx.calls
+        .filter((c) => c.op === "fillText" && c.args[0] !== "")
+        .map((c) => c.args[0]);
+      expect(texts).toEqual([text]);
+    },
+  );
+
+  it("draws no caption that is wider than its panel", () => {
+    const ctx = makeRecorder();
+    drawFigure(ctx, onePanelFig(150, 200), new Map(), new Map(), {
+      editorHints: true,
+    });
+    expect(captionsDrawn(ctx)).toEqual([]);
   });
 
   it("draws no caption when the panel is too narrow", () => {

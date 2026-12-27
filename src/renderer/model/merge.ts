@@ -16,10 +16,16 @@ export type MergeCheck =
   | { ok: true; rect: Rect }
   | { ok: false; reason: string };
 
+/** A merged panel can't be merged again, and merging a hidden one would show it. */
+export function canBeMarked(p: Panel): boolean {
+  return p.rowSpan === 1 && p.colSpan === 1 && p.hidden !== true;
+}
+
 /**
  * Validates that a selection of cell coords (a) contains at least 2 cells,
  * (b) forms a contiguous rectangle, (c) every cell maps to a 1×1 panel
- * (no merged panels inside the selection — user must unmerge first).
+ * (no merged panels inside the selection — user must unmerge first), and to
+ * none that is hidden: merging would show it.
  */
 export function canMergeSelection(
   panels: readonly Panel[],
@@ -55,6 +61,7 @@ export function canMergeSelection(
     if (p.rowSpan !== 1 || p.colSpan !== 1) {
       return { ok: false, reason: "cell already in a merged panel" };
     }
+    if (p.hidden === true) return { ok: false, reason: "panel is hidden" };
   }
   return {
     ok: true,
@@ -62,22 +69,31 @@ export function canMergeSelection(
   };
 }
 
+function isInside(p: Panel, rect: Rect): boolean {
+  return (
+    p.row >= rect.row &&
+    p.col >= rect.col &&
+    p.row + p.rowSpan <= rect.row + rect.rowSpan &&
+    p.col + p.colSpan <= rect.col + rect.colSpan
+  );
+}
+
+/** The panels in `rect` with an image, row by row. A merge keeps the first's. */
+export function imagePanelsIn(panels: readonly Panel[], rect: Rect): Panel[] {
+  return panels
+    .filter((p) => p.imageId !== undefined && isInside(p, rect))
+    .sort(byPlace);
+}
+
 /**
- * Replace every panel inside `rect` with one merged panel. The new panel's
- * imageId is the imageId of the panel currently at `rect.row,rect.col`
- * (top-left); other cells' images are dropped. Which of them stay in the pool
- * is for `figureReducer` to decide.
+ * Replace every panel inside `rect` with one merged panel, which gets the first
+ * image in there; the others are dropped. Which of them stay in the pool is for
+ * `figureReducer` to decide.
  *
  * Pure: returns a new array; does not mutate input.
  */
 export function mergePanels(panels: readonly Panel[], rect: Rect): Panel[] {
-  const inside = (p: Panel): boolean =>
-    p.row >= rect.row &&
-    p.col >= rect.col &&
-    p.row + p.rowSpan <= rect.row + rect.rowSpan &&
-    p.col + p.colSpan <= rect.col + rect.colSpan;
-
-  const tl = findPanelAt(panels, rect.row, rect.col);
+  const [first] = imagePanelsIn(panels, rect);
   const merged: Panel = {
     id: newPanelId(),
     row: rect.row,
@@ -85,12 +101,12 @@ export function mergePanels(panels: readonly Panel[], rect: Rect): Panel[] {
     rowSpan: rect.rowSpan,
     colSpan: rect.colSpan,
   };
-  if (tl?.imageId !== undefined) {
-    merged.imageId = tl.imageId;
-    if (tl.transform !== undefined) merged.transform = tl.transform;
+  if (first?.imageId !== undefined) {
+    merged.imageId = first.imageId;
+    if (first.transform !== undefined) merged.transform = first.transform;
   }
 
-  const out = panels.filter((p) => !inside(p));
+  const out = panels.filter((p) => !isInside(p, rect));
   out.push(merged);
   out.sort(byPlace);
   return out;
@@ -98,7 +114,8 @@ export function mergePanels(panels: readonly Panel[], rect: Rect): Panel[] {
 
 /**
  * Replace one merged panel with rowSpan*colSpan 1x1 panels. The merged
- * panel's imageId (if any) goes to the top-left cell. No-op on a 1x1.
+ * panel's imageId (if any) goes to the top-left cell, and all of them stay
+ * hidden if it was. No-op on a 1x1.
  */
 export function unmergePanel(
   panels: readonly Panel[],
@@ -126,6 +143,7 @@ export function unmergePanel(
         p.imageId = target.imageId;
         if (target.transform !== undefined) p.transform = target.transform;
       }
+      if (target.hidden === true) p.hidden = true;
       out.push(p);
     }
   }

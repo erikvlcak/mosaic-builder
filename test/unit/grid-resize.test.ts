@@ -91,3 +91,33 @@ describe("resizePanels", () => {
     expect(r.releasedImageIds).toEqual(["imgHero"]);
   });
 });
+
+describe("resizePanels keeps what the user took out", () => {
+  const at = (panels: readonly Panel[], row: number, col: number) =>
+    panels.find((p) => p.row === row && p.col === col);
+
+  it.each([
+    ["fewer rows", 2, 2],
+    ["more rows", 4, 2],
+    ["more columns", 3, 3],
+  ])("a deleted panel stays deleted with %s", (_, rows, cols) => {
+    const ps = [
+      def("a", 0, 0),
+      def("b", 0, 1),
+      def("c", 1, 0),
+      def("e", 2, 0),
+      def("f", 2, 1),
+    ];
+    const { panels } = resizePanels(ps, 3, 2, rows, cols);
+    expect(at(panels, 1, 1)).toBeUndefined();
+    expect(panels).toHaveLength(rows * cols - 1);
+  });
+
+  it("a cut hidden panel stays hidden, and new panels are visible", () => {
+    const hidden: Panel = { ...def("h", 0, 1, 1, 2), hidden: true };
+    const ps = [def("a", 0, 0), hidden];
+    const { panels } = resizePanels(ps, 1, 3, 2, 2);
+    expect(at(panels, 0, 1)).toMatchObject({ colSpan: 1, hidden: true });
+    expect(at(panels, 1, 1)?.hidden).toBeUndefined();
+  });
+});

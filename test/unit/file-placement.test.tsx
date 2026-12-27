@@ -352,6 +352,7 @@ describe("placing files without a drag (B11)", () => {
     const disk = await start(["a.png"], figureOf(), { openImages });
     fireEvent.click(browseZone("0-0"));
     expect(openImages).toHaveBeenCalledTimes(1);
+    await settled();
 
     const row = fileRow("a.png");
     fireEvent.keyDown(row, { key: " " });

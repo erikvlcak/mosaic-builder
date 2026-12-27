@@ -79,7 +79,7 @@ export function computeGridLayout(
  * Compute the rect for a region spanning `(row, col)` through
  * `(row+rowSpan-1, col+colSpan-1)` against a cached `GridLayout`.
  * Width remainders are absorbed when the right/bottom edge of the rect
- * sits on the last column/row of the grid — same rule as `computePanelRects`.
+ * sits on the last column/row of the grid.
  */
 export function computeCellRect(
   layout: GridLayout,

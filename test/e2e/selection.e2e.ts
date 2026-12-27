@@ -149,9 +149,9 @@ it("a press over the gap between two rows is for the label on it", async () => {
   await page.mouse.click(...p(300, 304));
   expect(await canUndo(page)).toBe(false);
   await drag(page, p(300, 304), p(300, 324));
-  expect(await canUndo(page)).toBe(true);
+  await expect.poll(() => canUndo(page)).toBe(true);
   await page.keyboard.press("ControlOrMeta+z");
-  expect(await canUndo(page)).toBe(false);
+  await expect.poll(() => canUndo(page)).toBe(false);
 
   const before = (await hitOf(page, "on-gap").boundingBox())!;
   await drag(page, p(105, 301), p(145, 301));

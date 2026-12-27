@@ -201,6 +201,7 @@ describe("a right-click on the canvas", () => {
     expect(selected()).toEqual(["0-1"]);
     menuClick(backdrop(), [100, 450]);
     expect(marked()).toEqual([]);
+    fireEvent.keyDown(window, { key: "Escape" });
     mark("0-0");
     menuClick(panel("0-0"), IMAGE);
     expect(marked()).toEqual([]);

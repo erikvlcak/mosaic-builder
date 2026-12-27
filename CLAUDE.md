@@ -320,6 +320,10 @@ element (`data-handle-of`). One DOM owner per global gesture:
   Object-local `pointerdown` handlers early-return when Space is held so
   the hand tool always wins.
 
+A drag computes from where it began, never from the last move: step by step, the
+way past a limit would be lost. An image drag gets no event over a disabled
+button, so what ends its preview is in `useFileDrops`, for the whole document.
+
 A press is a drag only once `isDrag` says so (`interaction/hit-test.ts`), so a
 click moves nothing. The dividers lie below the annotation layer, which lets the
 press through (`dividerRects`) except on a label and while a tool is armed: a new

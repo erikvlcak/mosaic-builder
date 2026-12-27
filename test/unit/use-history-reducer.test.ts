@@ -463,13 +463,6 @@ describe("open folders", () => {
   it.each<[string, FigureAction]>([
     ["removed", unplacePanel("panel-2")],
     ["replaced", placeImages([image("other")], "panel-2")],
-    [
-      "merged away",
-      mergeCells([
-        { row: 0, col: 0 },
-        { row: 0, col: 1 },
-      ]),
-    ],
     ["lost with its column", resizeGrid(2, 1)],
   ])(
     "an image leaves when %s, and one Undo brings all back",
@@ -503,6 +496,25 @@ describe("open folders", () => {
       expect(h.state()).toBe(before);
     },
   );
+
+  it("an image leaves when merged away, and one Undo brings it back", () => {
+    const h = setup();
+    h.open("/open");
+    h.dispatch(
+      placeImages([inFolder("a")], "panel-1"),
+      placeImages([inFolder("b")], "panel-2"),
+    );
+    const before = h.state();
+    h.dispatch(
+      mergeCells([
+        { row: 0, col: 0 },
+        { row: 0, col: 1 },
+      ]),
+    );
+    expect(ids(h.state())).toEqual(["a"]);
+    h.undo();
+    expect(h.state()).toBe(before);
+  });
 
   it("several placed images are one step", () => {
     const h = setup();

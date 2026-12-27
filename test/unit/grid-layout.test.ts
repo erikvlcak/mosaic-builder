@@ -133,6 +133,45 @@ describe("rectsFromUniform", () => {
     expect(rects.merged!.h).toBe(400);
     expect(rects.c!.y).toBe(400);
   });
+
+  it.each([
+    [10, 12, true],
+    [10, 31, true],
+    [7, 12, true],
+    [3, 5, false],
+  ])(
+    "makes %i equal rows and columns the same size to 1 px (gutter %i)",
+    (n, gutterPx, outerGutter) => {
+      const weights = Array.from({ length: n }, () => 1 / n);
+      const panels = weights.map((_, i) => P(`p${i}`, i, i));
+      const rects = Object.values(
+        rectsFromUniform({
+          widthPx: 800,
+          heightPx: 600,
+          rows: n,
+          cols: n,
+          gutterPx,
+          outerGutter,
+          colWeights: weights,
+          rowWeights: weights,
+          panels,
+        }),
+      );
+      for (const sizes of [rects.map((r) => r.w), rects.map((r) => r.h)]) {
+        expect(sizes.every(Number.isInteger)).toBe(true);
+        expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
+      }
+      const outer = outerGutter ? gutterPx : 0;
+      const last = rects.at(-1)!;
+      expect([last.x + last.w, last.y + last.h]).toEqual([
+        800 - outer,
+        600 - outer,
+      ]);
+      rects.slice(1).forEach((r, i) => {
+        expect(r.x - (rects[i]!.x + rects[i]!.w)).toBe(gutterPx);
+      });
+    },
+  );
 });
 
 describe("resizePanelFreeform", () => {
