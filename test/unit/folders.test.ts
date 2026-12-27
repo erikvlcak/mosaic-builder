@@ -51,6 +51,31 @@ describe("openFolder", () => {
   });
 });
 
+describe("a hidden folder inside an open one", () => {
+  it("is a folder of its own, because the other one doesn't list it", () => {
+    const both = {
+      open: ["/data", "/data/.raw"],
+      expanded: ["/data", "/data/.raw"],
+    };
+    expect(opened("/data", "/data/.raw")).toEqual(both);
+    expect(new Set(opened("/data/.raw", "/data").open)).toEqual(
+      new Set(both.open),
+    );
+    const inner = openFolder(both, "/data/.raw/may");
+    expect(inner.open).toEqual(both.open);
+    expect(inner.expanded).toEqual([...both.expanded, "/data/.raw/may"]);
+  });
+
+  it("stays when the other one is closed, and the other way round", () => {
+    const set = openFolder(opened("/data", "/data/.raw"), "/data/.raw/may");
+    expect(closeFolder(set, "/data")).toEqual({
+      open: ["/data/.raw"],
+      expanded: ["/data/.raw", "/data/.raw/may"],
+    });
+    expect(closeFolder(set, "/data/.raw")).toEqual(opened("/data"));
+  });
+});
+
 describe("closeFolder", () => {
   it("forgets what is expanded in it, and nothing else", () => {
     const set = openFolder(opened("/figs", "/figs 2"), "/figs/a/b");

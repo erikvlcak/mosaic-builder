@@ -67,6 +67,8 @@ function setup(
       fileVersion: () => "v1",
       applyLoaded: vi.fn(),
       openFolder: vi.fn(),
+      takesFiles: () => true,
+      dropFiles: vi.fn(),
       pictures: () => [],
       edit: () => (dirty = true),
     } satisfies DocumentHandle & { edit: () => void };

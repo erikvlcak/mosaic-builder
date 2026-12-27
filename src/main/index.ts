@@ -37,6 +37,7 @@ import {
   type DiskProcess,
 } from "./disk/disk-host";
 import { isSilent } from "./disk/silent";
+import { showInFolder } from "./show-in-folder";
 import type { ExportProcess } from "./export/export-host";
 import { createExports } from "./export/exports";
 import { recentFolders } from "./folders/recent-folders";
@@ -394,9 +395,13 @@ function registerIpc(): void {
     readPaths(paths, imageHelper.probe, servers.refused, disk),
   );
 
-  ipcMain.on(API_CHANNELS.showInFolder, (_event, filePath: string) => {
-    if (servers.refused(filePath) === null) shell.showItemInFolder(filePath);
-  });
+  ipcMain.handle(API_CHANNELS.showInFolder, (_event, filePath: string) =>
+    showInFolder(filePath, {
+      refused: servers.refused,
+      disk,
+      showItem: (shown) => shell.showItemInFolder(shown),
+    }),
+  );
 
   ipcMain.handle(
     API_CHANNELS.syncRecentFolders,

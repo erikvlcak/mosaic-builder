@@ -581,6 +581,35 @@ describe("undo steps", () => {
     expect(log.at(-1)).toBe("close");
   });
 
+  it("presses on the same + are one step, and the next − another", () => {
+    const log = openLogged((l) => (
+      <>
+        <MenuStepper
+          label="Size"
+          value={8}
+          step={1}
+          min={1}
+          max={20}
+          onChange={(n) => l.push(String(n))}
+        />
+        <MenuButton label="Rotate 90°" onPress={() => l.push("rotate")} />
+      </>
+    ));
+    const more = button("Increase size");
+    for (let i = 0; i < 3; i++) fireEvent.click(more);
+    fireEvent.click(button("Decrease size"));
+    fireEvent.click(button("Rotate 90°"));
+    fireEvent.click(more);
+    expect(log).toEqual([
+      ...["settle", "9", "9", "9"],
+      ...["settle", "7"],
+      ...["settle", "rotate", "settle"],
+      ...["settle", "9"],
+    ]);
+    fireEvent.keyDown(theMenu(), { key: "Escape" });
+    expect(log.slice(-2)).toEqual(["settle", "close"]);
+  });
+
   it("a visit to the color picker is saved when the picker closes", () => {
     const log = openLogged((l) => (
       <MenuFields>

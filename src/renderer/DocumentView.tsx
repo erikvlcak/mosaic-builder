@@ -26,7 +26,10 @@ import {
   AnnotationToolbar,
   type Tool,
 } from "./components/Toolbar/AnnotationToolbar";
-import { DocumentMenu } from "./components/ContextMenu/DocumentMenu";
+import {
+  DocumentMenu,
+  type MenuEnv,
+} from "./components/ContextMenu/DocumentMenu";
 import { menuCommands } from "./components/ContextMenu/menu-commands";
 import {
   AnnotationInteractionLayer,
@@ -55,7 +58,13 @@ import { sameFolders, type FolderSet } from "./model/folders";
 import { otherImages } from "./model/other-images";
 import { messageOf } from "./model/message-of";
 import { isEmptyPanel } from "./model/panels";
-import { usedFiles, usedFolders } from "./model/used-files";
+import { foldersTo, pathKey, samePath } from "./model/paths";
+import {
+  imagesOf,
+  panelsShowing,
+  usedFiles,
+  usedFolders,
+} from "./model/used-files";
 import {
   initialFigureState,
   figureReducer,
@@ -94,6 +103,7 @@ import {
   resetToState,
   addAnnotation,
   unplacePanel,
+  unplacePanels,
 } from "./model/figure-actions";
 import { useHistoryReducer } from "./state/use-history-reducer";
 import { isDirty } from "./state/dirty";
@@ -303,10 +313,25 @@ export const DocumentView = memo(function DocumentView({
   const panelImages = useSameValue(
     state.panels.map(({ imageId }) => ({ imageId })),
   );
+  const { rows: treeRows, canShow } = folders;
+  // The status is new with every picture that loads.
+  const goneImages = useSameValue(
+    [...imageStatus].flatMap(([id, is]) => (is === "missing" ? [id] : [])),
+  );
+  const isInTree = useCallback(
+    (path: string, { id }: ImagePoolItem): boolean =>
+      canShow(path, goneImages.includes(id)),
+    [canShow, goneImages],
+  );
   const used = useMemo(() => {
     const shown = { pool: state.pool, panels: panelImages };
-    return { files: usedFiles(shown), folders: usedFolders(shown) };
-  }, [state.pool, panelImages]);
+    const foldersOf = (path: string, item: ImagePoolItem): string[] =>
+      isInTree(path, item) ? foldersTo(openFolders, path) : [];
+    return {
+      files: usedFiles(shown),
+      folders: usedFolders(shown, foldersOf),
+    };
+  }, [state.pool, panelImages, isInTree, openFolders]);
   // Drag-and-drop preview state (UI-only — not in FigureState, not undoable).
   // Held here so the GridCells outline and the DropGhostLayer share truth.
   const [dragSource, setDragSource] = useState<DragPayload | null>(null);
@@ -363,21 +388,21 @@ export const DocumentView = memo(function DocumentView({
   // deep handlers via InteractionProvider.
   const spaceHeld = useSpaceHeldState(hasKeys);
   const [annotationEditing, setAnnotationEditing] = useState<boolean>(false);
-  const { place, placePicked, drop, addOpened } = useFilePlacement({
-    api: window.api,
-    current: history.current,
-    insert: history.insert,
-    openFolder: folders.open,
-    reveal: folders.reveal,
-    noteFound: folders.noteFound,
-    noteRead,
-    typedScales: originals.typedScales,
-    pushToast,
-  });
-  const { rows: treeRows, canShow } = folders;
+  const { place, placePicked, drop, addOpened, isPlacing, forgetWaiting } =
+    useFilePlacement({
+      api: window.api,
+      current: history.current,
+      insert: history.insert,
+      openFolder: folders.open,
+      reveal: folders.reveal,
+      noteFound: folders.noteFound,
+      noteRead,
+      typedScales: originals.typedScales,
+      pushToast,
+    });
   const others = useMemo(
-    () => otherImages(state.pool, canShow),
-    [state.pool, canShow],
+    () => otherImages(state.pool, isInTree),
+    [state.pool, isInTree],
   );
   const {
     placeable,
@@ -468,6 +493,7 @@ export const DocumentView = memo(function DocumentView({
     initialLoad === null &&
     projectPath === null &&
     !openFields.hasUnsaved &&
+    !isPlacing &&
     state === createdStateRef.current;
   const docName = tabTitle({ untitledN, path: projectPath });
   useEffect(() => {
@@ -1210,6 +1236,40 @@ export const DocumentView = memo(function DocumentView({
     keysEnabled: hasKeys,
   });
   const closeMenu = documentMenu.close;
+  const menuTarget = documentMenu.menu?.target;
+  const menuFile =
+    menuTarget?.kind === "file" || menuTarget?.kind === "other-image"
+      ? menuTarget.path
+      : null;
+  // The menu's files look selected while it is open, and no longer: a later
+  // click on an empty panel would place them there.
+  const shownFiles = useMemo(() => {
+    if (menuFile === null) return placeable;
+    const files = placeable.actions.filesOfMenu(menuFile);
+    return {
+      ...placeable,
+      selected: new Set(files.map((file) => pathKey(file.path))),
+    };
+  }, [menuFile, placeable]);
+  const removeFiles: MenuEnv["onRemoveFiles"] = (files, from) => {
+    dispatch(
+      from === "figure"
+        ? unplacePanels(files.flatMap((file) => panelsShowing(state, file)))
+        : removeFromPool(files.flatMap((file) => imagesOf(state, file))),
+    );
+    clearSelectedFiles();
+  };
+  const showOnDisk: (paths: readonly string[]) => Promise<void> = async (
+    paths,
+  ) => {
+    const answers = await Promise.all(
+      paths.map((path) => window.api.showInFolder(path)),
+    );
+    const problems = answers.filter((answer) => answer !== null);
+    if (problems.length > 0) {
+      pushToast({ kind: "error", message: oneMessage(problems) });
+    }
+  };
 
   // Hint bar context — a pure projection of the interaction state.
   const hintContext: HintContext = {
@@ -1312,7 +1372,10 @@ export const DocumentView = memo(function DocumentView({
     focusedPanelId,
     setPanelInteraction,
     selectAnnotations: setSelectedAnnotationIds,
-    clearCells: selection.clear,
+    clearCellsAndFiles: () => {
+      clearCells();
+      clearSelectedFiles();
+    },
     addScaleBar,
     scaleBarUnit: defaultScalebarStyle.lengthUnit,
     calibrateForScaleBar: onRequestCalibration,
@@ -1394,15 +1457,24 @@ export const DocumentView = memo(function DocumentView({
 
   // New and Open never replace a document (design D13): the shell opens a
   // tab, or hands an untouched tab the project it picked.
-  const { replaceAll: replaceFolders } = folders;
+  const { replaceAll: replaceFolders, noteFound: noteFoundFiles } = folders;
   const applyLoaded = useCallback(
     (r: LoadedProject): void => {
       const project = projectStateFrom(r);
       const saved = foldersFrom(r.folders);
       closeMenu();
       forgetScales();
+      // They were meant for the figure that goes now. In the project, which can
+      // have the same panels, they would replace pictures.
+      forgetWaiting();
       dispatch(resetToState(project.state));
       replaceFolders(saved);
+      const missing = new Set(r.missing.map(({ imageId }) => imageId));
+      noteFoundFiles(
+        r.images.flatMap(({ imageId, filePath }) =>
+          missing.has(imageId) ? [] : [filePath],
+        ),
+      );
       savedFoldersRef.current = saved.open;
       setSavedFolders(saved.open);
       setPanelInteraction(null);
@@ -1433,6 +1505,8 @@ export const DocumentView = memo(function DocumentView({
       zoom,
       closeMenu,
       forgetScales,
+      forgetWaiting,
+      noteFoundFiles,
       clearCells,
     ],
   );
@@ -1468,7 +1542,15 @@ export const DocumentView = memo(function DocumentView({
     });
   // The handle the shell holds is registered once; it reads the latest
   // closures through this ref.
-  const now = { onMenuEvent, writeProject, applyLoaded, folders, figureExport };
+  const now = {
+    onMenuEvent,
+    writeProject,
+    applyLoaded,
+    folders,
+    figureExport,
+    isModalOpen,
+    drop,
+  };
   const latest = useRef(now);
   latest.current = now;
   // In the step that makes the tab the active one: a menu command that comes
@@ -1488,6 +1570,8 @@ export const DocumentView = memo(function DocumentView({
       fileVersion: () => fileRef.current?.version ?? null,
       applyLoaded: (r) => latest.current.applyLoaded(r),
       openFolder: (folder) => latest.current.folders.open(folder),
+      takesFiles: () => !latest.current.isModalOpen,
+      dropFiles: (files) => void latest.current.drop(files, null),
       pictures: () => currentState().pool.map((item) => item.filePath),
     });
     return () => onRegister(tabId, null);
@@ -1708,7 +1792,7 @@ export const DocumentView = memo(function DocumentView({
                 usedFolders={used.folders}
                 others={others}
                 currentFile={currentFile ?? null}
-                files={placeable}
+                files={shownFiles}
                 previews={previews}
                 progress={progress}
                 width={panelWidth}
@@ -1972,7 +2056,11 @@ export const DocumentView = memo(function DocumentView({
                   onOpenStyle: setOpenStylePopover,
                   canPlaceFile: placeable.actions.canPlace,
                   onPlaceFile: placeable.actions.place,
-                  onShowOnDisk: (path) => window.api.showInFolder(path),
+                  filesOfMenu: placeable.actions.filesOfMenu,
+                  isOtherFile: (path) =>
+                    others.some((other) => samePath(other.path, path)),
+                  onRemoveFiles: removeFiles,
+                  onShowOnDisk: (paths) => void showOnDisk(paths),
                   onCloseFolder: folders.close,
                 }}
                 onClose={closeMenu}

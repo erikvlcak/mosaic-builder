@@ -151,16 +151,17 @@ export function MenuStepper({
   const menu = useMenu();
 
   function stepButton(name: string, sign: string, by: number): JSX.Element {
+    const button = `${name} ${label.toLowerCase()}`;
     const next = clamp(value + by, min, max);
     const atEnd = next === value;
     return (
       <button
         type="button"
         className="btn btn-icon"
-        aria-label={`${name} ${label.toLowerCase()}`}
+        aria-label={button}
         aria-disabled={atEnd}
         onClick={() => {
-          if (!atEnd) menu.run(() => onChange(next));
+          if (!atEnd) menu.step(button, () => onChange(next));
         }}
       >
         {sign}

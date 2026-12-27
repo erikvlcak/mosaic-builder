@@ -253,6 +253,23 @@ const readPaths: MosaicApi["readPaths"] = (paths) => {
   });
 };
 
+/** `readPaths` that waits until the test answers it. */
+export function slowReads() {
+  const waiting: (() => void)[] = [];
+  const slowly: MosaicApi["readPaths"] = (paths) =>
+    new Promise((resolve) => {
+      waiting.push(() => void readPaths(paths).then(resolve));
+    });
+  return {
+    readPaths: slowly,
+    /** Answers all that wait, in order. */
+    answer: async (): Promise<void> => {
+      waiting.splice(0).forEach((send) => send());
+      await settled();
+    },
+  };
+}
+
 export const openedImage = (filePath: string): OpenedImageDto => ({
   filePath,
   mime: "image/png",

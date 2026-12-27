@@ -201,6 +201,22 @@ describe("canShow", () => {
     expect(canShow(["/o", "/p"], listings(read), path)).toBe(expected);
   });
 
+  it("has no file that is known to be missing, until its folder lists it", () => {
+    const shows = (read: Parameters<typeof listings>[0]) =>
+      canShow(["/p"], listings(read), "/p/s/a.png", true);
+    expect(shows({})).toBe(false);
+    expect(shows({ "/p": top })).toBe(false);
+    expect(shows({ "/p": top, "/p/s": inSub })).toBe(true);
+  });
+
+  it("finds the file of a hidden folder that is open too", () => {
+    const read = listings({
+      "/p": top,
+      "/p/.h": [file("/p/.h/a.png", "a.png")],
+    });
+    expect(canShow(["/p", "/p/.h"], read, "/p/.h/a.png")).toBe(true);
+  });
+
   it("knows a file by both spellings of an accent", () => {
     const read = listings({
       "/p": [sub("/p/Zla\u0301", "Zla\u0301")],

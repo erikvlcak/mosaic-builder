@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type {
   MosaicApi,
   OpenedImageDto,
@@ -16,7 +16,13 @@ import {
 } from "../model/figure-actions";
 import type { FigureState } from "../model/figure-state";
 import { messageOf } from "../model/message-of";
-import { firstEmptyPanel, isEmptyPanel, panelsToFill } from "../model/panels";
+import {
+  findPanelAt,
+  firstEmptyPanel,
+  isEmptyPanel,
+  panelsToFill,
+  type Panel,
+} from "../model/panels";
 import { fileKey } from "../model/paths";
 import type { TypedScales } from "../model/typed-scales";
 import { waitingImages } from "../model/used-files";
@@ -30,8 +36,8 @@ export interface FilePlacementDeps {
   insert: (action: FigureAction) => void;
   /** From its return on, `dispatch` leaves the files in the folder to the tree. */
   openFolder: (folder: string) => void;
-  /** Highlights the file where the left panel lists it. */
-  reveal: (path: string) => void;
+  /** Shows the files where the left panel lists them. */
+  reveal: (paths: readonly string[]) => void;
   /** Tells the tree of files that were just read. */
   noteFound: (paths: readonly string[]) => void;
   /** Tells the images that are there what their files hold now. */
@@ -72,7 +78,17 @@ export interface FilePlacement {
    * tree already, and stays out of the project (file tree, design D16).
    */
   addOpened: (this: void, files: readonly OpenedImageDto[]) => void;
+  /**
+   * Files are still being read for this figure. It counts as work: a project
+   * that is opened meanwhile must not take the figure's place.
+   */
+  isPlacing: boolean;
+  /** Before another figure takes the place of this one. */
+  forgetWaiting: (this: void) => void;
 }
+
+/** Why files can't go where they were meant to. */
+type Refusal = "The panel is gone" | "The panel is hidden now";
 
 export function useFilePlacement({
   api,
@@ -85,38 +101,104 @@ export function useFilePlacement({
   typedScales,
   pushToast,
 }: FilePlacementDeps): FilePlacement {
+  /** The panel that each image was last placed in from here, by its id. */
+  const placedIn = useRef(new Map<string, string>());
   /** Gives what to say about those that don't fit. */
   const placeOpened = useCallback(
-    (files: readonly OpenedImageDto[], panelId: string | null): string[] => {
+    (files: readonly OpenedImageDto[], start: Panel | undefined): string[] => {
       noteRead(files);
       // Not the state last drawn: two placements can come between two renders.
       const state = current();
-      // The panel can go away while the files are read.
-      const target = state.panels.find((p) => p.id === panelId);
-      const start = (target ?? firstEmptyPanel(state.panels))?.id;
-      const room =
-        start === undefined ? 0 : panelsToFill(state.panels, start).length;
+      const targets =
+        start === undefined ? [] : panelsToFill(state.panels, start.id);
       if (start !== undefined) {
         noteFound(files.map((file) => file.filePath));
-        insert(placeImages(itemsToPlace(files, state, typedScales()), start));
+        const items = itemsToPlace(files, state, typedScales());
+        insert(placeImages(items, start.id));
+        for (const panel of current().panels) {
+          if (panel.imageId === undefined || !targets.includes(panel.id)) {
+            continue;
+          }
+          placedIn.current.set(panel.imageId, panel.id);
+        }
       }
-      const left = files.slice(room);
-      return left.length > 0 ? [noRoomFor(left, current())] : [];
+      const left = files.slice(targets.length);
+      if (left.length === 0) return [];
+      return [notPlaced(noRoomIn(current()), left, current())];
     },
     [current, insert, noteFound, noteRead, typedScales],
   );
 
+  /**
+   * The panel that takes files which were dropped on `meant`, as that panel was
+   * then. The figure can have changed while they were read, and what the user
+   * did last wins. Undefined when there is no room.
+   */
+  const panelFor = useCallback(
+    (meant: Panel): Panel | Refusal | undefined => {
+      const { panels } = current();
+      const same = panels.find((p) => p.id === meant.id);
+      // Merged panels have a new id.
+      const now = same ?? findPanelAt(panels, meant.row, meant.col);
+      if (now === null) return "The panel is gone";
+      if (now.hidden === true && meant.hidden !== true) {
+        return "The panel is hidden now";
+      }
+      const { imageId } = now;
+      const isMeantToReplace =
+        imageId === undefined ||
+        imageId === meant.imageId ||
+        (same !== undefined && meant.imageId !== undefined) ||
+        // A later drop on the same panel wins.
+        placedIn.current.get(imageId) === now.id;
+      if (isMeantToReplace) return now;
+      const next = panelsToFill(panels, now.id)[1];
+      return panels.find((p) => p.id === next);
+    },
+    [current],
+  );
+  const panelOf = useCallback(
+    (panelId: string | null): Panel | undefined =>
+      current().panels.find((p) => p.id === panelId),
+    [current],
+  );
+
+  const [waiting, setWaiting] = useState(0);
+  /** Up to `forgotten`, they are for a figure that is gone. */
+  const turns = useRef({ last: 0, forgotten: 0, done: 0 });
   const lastPlaced = useRef<Promise<void>>(Promise.resolve());
-  const inTurn = useCallback((takeIn: () => Promise<void> | void) => {
+  /**
+   * `read` can take long, so whether its figure is still there is asked after
+   * it.
+   */
+  const inTurn = useCallback(<T>(read: Promise<T>, takeIn: (r: T) => void) => {
     const before = lastPlaced.current;
+    const turn = ++turns.current.last;
+    setWaiting((n) => n + 1);
     async function takeInTurn(): Promise<void> {
       // A file that is quicker to read must not overtake an earlier one.
       await before;
-      await takeIn();
+      try {
+        const result = await read;
+        if (turn > turns.current.forgotten) takeIn(result);
+      } finally {
+        turns.current.done = turn;
+        setWaiting((n) => n - 1);
+      }
     }
     lastPlaced.current = takeInTurn();
     return lastPlaced.current;
   }, []);
+  const forgetWaiting = useCallback((): void => {
+    const { last, done, forgotten } = turns.current;
+    if (last === Math.max(done, forgotten)) return;
+    turns.current.forgotten = last;
+    pushToast({
+      kind: "info",
+      message:
+        "The project was loaded while images were still being read. They were not placed.",
+    });
+  }, [pushToast]);
 
   /** `takeIn` gets what lies at the paths, and gives what there is to say. */
   const readInTurn = useCallback(
@@ -129,8 +211,7 @@ export function useFilePlacement({
         pushToast({ kind: "error", message: messageOf(err) });
         return null;
       });
-      return inTurn(async () => {
-        const read = await reading;
+      return inTurn(reading, (read) => {
         if (read === null) return;
         const all = { ...read, refused: [...refused, ...read.refused] };
         const notices = importNotices(all, takeIn(read));
@@ -141,40 +222,51 @@ export function useFilePlacement({
   );
 
   const place = useCallback(
-    (paths: readonly string[], panelId: string | null): Promise<void> =>
-      readInTurn(paths, (read) => placeOpened(read.files, panelId)),
-    [readInTurn, placeOpened],
+    (paths: readonly string[], panelId: string | null): Promise<void> => {
+      const meant = panelOf(panelId);
+      return readInTurn(paths, ({ files }) => {
+        const start =
+          meant === undefined
+            ? firstEmptyPanel(current().panels)
+            : panelFor(meant);
+        if (typeof start !== "string") return placeOpened(files, start);
+        noteRead(files);
+        return files.length > 0 ? [notPlaced(start, files, current())] : [];
+      });
+    },
+    [current, noteRead, panelFor, panelOf, placeOpened, readInTurn],
   );
 
   const placePicked = useCallback(
     (files: readonly OpenedImageDto[], panelId: string): Promise<void> =>
-      inTurn(() => {
+      inTurn(Promise.resolve(), () => {
         // The panel can be filled, hidden or gone since it was clicked. It was
         // picked for being empty, so nothing in it may be replaced.
-        const panel = current().panels.find((p) => p.id === panelId);
+        const panel = panelOf(panelId);
         const isEmpty = panel !== undefined && isEmptyPanel(panel);
-        const messages = placeOpened(files, isEmpty ? panelId : null);
+        const start = isEmpty ? panel : firstEmptyPanel(current().panels);
+        const messages = placeOpened(files, start);
         for (const message of messages) pushToast({ kind: "info", message });
       }),
-    [inTurn, current, placeOpened, pushToast],
+    [inTurn, current, panelOf, placeOpened, pushToast],
   );
 
   const addOpened = useCallback(
     (files: readonly OpenedImageDto[]): void => {
-      const [first] = files;
-      if (first === undefined) return;
+      if (files.length === 0) return;
       noteRead(files);
       const { pool } = current();
       const listed = new Set(pool.map(keyOf));
       const added = files.filter((file) => !listed.has(keyOf(file)));
       insert(importImages(poolItemsFrom(added, typedScales())));
-      reveal(first.filePath);
+      reveal(files.map((file) => file.filePath));
     },
     [current, insert, reveal, noteRead, typedScales],
   );
 
   const drop = useCallback(
     (files: readonly File[], panelId: string | null): Promise<void> => {
+      const meant = panelOf(panelId);
       const paths = files.map((file) => api.pathOfFile(file));
       // Such as a picture out of a browser or a mail.
       const notOnDisk = files
@@ -185,11 +277,14 @@ export function useFilePlacement({
         );
       function takeIn(read: ReadPathsResult): string[] {
         for (const folder of read.folders) openFolder(folder);
-        // The panel can go away while the files are read.
-        const isThere = current().panels.some((p) => p.id === panelId);
-        if (isThere) return placeOpened(read.files, panelId);
+        const start = meant === undefined ? null : panelFor(meant);
+        if (typeof start === "object" && start !== null) {
+          return placeOpened(read.files, start);
+        }
         addOpened(read.files);
-        return [];
+        if (start === null || read.files.length === 0) return [];
+        const why = start ?? noRoomIn(current());
+        return [notPlaced(why, read.files, current())];
       }
       return readInTurn(
         paths.filter((path) => path !== ""),
@@ -197,12 +292,28 @@ export function useFilePlacement({
         notOnDisk,
       );
     },
-    [api, current, readInTurn, openFolder, placeOpened, addOpened],
+    [
+      api,
+      current,
+      panelFor,
+      panelOf,
+      readInTurn,
+      openFolder,
+      placeOpened,
+      addOpened,
+    ],
   );
 
   return useMemo(
-    () => ({ place, placePicked, drop, addOpened }),
-    [place, placePicked, drop, addOpened],
+    () => ({
+      place,
+      placePicked,
+      drop,
+      addOpened,
+      isPlacing: waiting > 0,
+      forgetWaiting,
+    }),
+    [place, placePicked, drop, addOpened, waiting, forgetWaiting],
   );
 }
 
@@ -210,11 +321,19 @@ function keyOf(file: Pick<OpenedImageDto, "filePath" | "realPath">): string {
   return fileKey(file.filePath, file.realPath);
 }
 
+/** Files only go to panels after the first one, so earlier ones can be empty. */
+function noRoomIn({ panels }: Pick<FigureState, "panels">): string {
+  return firstEmptyPanel(panels) === undefined
+    ? "Not enough empty panels"
+    : "No empty panels after this one";
+}
+
 /**
  * Those that joined the project all the same are in "Other images". Any others
  * stay where they came from, which is then the one thing true of all.
  */
-function noRoomFor(
+function notPlaced(
+  why: string,
   files: readonly OpenedImageDto[],
   state: Pick<FigureState, "pool" | "panels">,
 ): string {
@@ -225,5 +344,5 @@ function noRoomFor(
   const where = areListed
     ? `${one ? "is" : "are"} in Other images`
     : `${one ? "was" : "were"} not placed`;
-  return `Not enough empty panels: ${images} ${where}.`;
+  return `${why}: ${images} ${where}.`;
 }

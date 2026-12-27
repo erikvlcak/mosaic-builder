@@ -92,9 +92,10 @@ const api: MosaicApi = {
     if (path !== "") ipcRenderer.send(API_CHANNELS.trustPath, path);
     return path;
   },
-  showInFolder: (path) => {
-    ipcRenderer.send(API_CHANNELS.showInFolder, path);
-  },
+  showInFolder: (path) =>
+    ipcRenderer.invoke(API_CHANNELS.showInFolder, path) as Promise<
+      string | null
+    >,
   syncRecentFolders: (folders) =>
     ipcRenderer.invoke(API_CHANNELS.syncRecentFolders, folders) as Promise<
       RecentFolder[]

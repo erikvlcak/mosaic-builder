@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { MosaicApi } from "../../src/preload/api";
+import { App } from "../../src/renderer/App";
 import {
   initialFigureState,
   type FigureState,
@@ -11,6 +12,7 @@ import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import { isInside } from "../../src/renderer/model/paths";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import {
+  copyWith,
   fakeDisk,
   type FakeFolders,
   filePanel,
@@ -21,6 +23,7 @@ import {
   projectOf,
   sendDrag,
   settled,
+  stubApi,
   stubBrowser,
   treeLines,
 } from "../helpers/app";
@@ -175,6 +178,59 @@ describe("Other images", () => {
     expect(treeLines()).toEqual(["pics", "sub✓ 1", "a.png✓", "b.png"]);
   });
 
+  it("get a file that is known to be gone while its folder is collapsed, which doesn't count it", async () => {
+    const disk = await start(
+      figureOf([from("1", "/pics/sub/x.png"), from("2", "/pics/a.png")], 2),
+      {
+        loadWorkingCopy: (path) =>
+          Promise.resolve(
+            path === "/pics/a.png"
+              ? copyWith(openedImage(path))
+              : { ok: false, reason: "missing", message: "it is gone" },
+          ),
+      },
+    );
+    await disk.change("/pics", ["sub/", "a.png"]);
+    await disk.open("/pics");
+    expect(treeLines()).toEqual(["pics", "sub", "a.png✓"]);
+    expect(otherLines()).toEqual(["x.png✓"]);
+  });
+
+  it("get no file that an opened project found in a folder read before", async () => {
+    const disk = fakeDisk({ "/pics": ["first.png"] });
+    const project = projectOf(figureOf([from("1", "/pics/second.png")], 1));
+    const folders = [{ path: "/pics", expanded: [] }];
+    const chooseInMenu = stubApi({
+      ...disk.api,
+      loadProject: () => Promise.resolve({ ...project, folders }),
+    });
+    render(<App />);
+    await disk.open("/pics");
+    fireEvent.click(filePanel().getByRole("button", { name: /^pics/ }));
+    await settled();
+    await chooseInMenu("menu:open");
+    expect(treeLines()).toEqual(["pics✓ 1"]);
+    expect(otherLines()).toEqual([]);
+  });
+
+  it("open every subfolder that holds an added file", async () => {
+    const disk = await start(figureOf([], 0));
+    await disk.change("/pics", ["s1/", "s2/"]);
+    await disk.change("/pics/s1", ["a.png"]);
+    await disk.change("/pics/s2", ["c.png", "d.png"]);
+    await disk.open("/pics");
+    await add("/pics/s1/a.png", "/pics/s2/c.png", "/pics/s2/d.png");
+    expect(treeLines()).toEqual([
+      "pics",
+      "s1",
+      "a.png",
+      "s2",
+      "c.png",
+      "d.png",
+    ]);
+    expect(isHighlighted("a.png")).toBe(true);
+  });
+
   it("get none while the folders of a project are read for the first time", async () => {
     let answer = () => {};
     const { api } = fakeDisk({ "/pics": ["a.png"] });
@@ -285,12 +341,16 @@ describe("Other images", () => {
     await pickFor("1-1", "/old/x.png", "/old/z.png");
     expect(otherLines()).toEqual(["y.png×", "x.png✓", "z.png×"]);
     expect(
-      screen.getByText("Not enough empty panels: 1 image is in Other images."),
+      screen.getByText(
+        "No empty panels after this one: 1 image is in Other images.",
+      ),
     ).toBeTruthy();
     await pickFor("1-0", "/pics/a.png", "/pics/b.png");
     expect(treeLines()).toEqual(["pics", "a.png✓", "b.png"]);
     expect(
-      screen.getByText("Not enough empty panels: 1 image was not placed."),
+      screen.getByText(
+        "No empty panels after this one: 1 image was not placed.",
+      ),
     ).toBeTruthy();
     expect((await savedPaths()).sort()).toEqual([
       "/old/x.png",
@@ -418,7 +478,7 @@ it('offers "Show in File Explorer" where there is no Finder', () => {
   renderMenu({
     target: { kind: "file", path: file },
     start: figureOf([from("1", file)], 1),
-    env: { canPlaceFile: () => true },
+    env: { canPlaceFile: () => true, filesOfMenu: (path) => [{ path }] },
     onState: () => {},
   });
   expect(item("Show in File Explorer")).toBeTruthy();

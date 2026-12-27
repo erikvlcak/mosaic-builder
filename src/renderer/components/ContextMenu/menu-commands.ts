@@ -27,7 +27,8 @@ interface Args {
   focusedPanelId: string | null;
   setPanelInteraction: Dispatch<SetStateAction<PanelInteraction>>;
   selectAnnotations: (ids: ReadonlySet<string>) => void;
-  clearCells: () => void;
+  /** Of the panels to merge, and of the left panel. */
+  clearCellsAndFiles: () => void;
   addScaleBar: (panelId: string) => void;
   /** The Scale tool's unit, which the next bar gets. */
   scaleBarUnit: BarLength["lengthUnit"];
@@ -48,7 +49,7 @@ export function menuCommands({
   focusedPanelId,
   setPanelInteraction,
   selectAnnotations,
-  clearCells,
+  clearCellsAndFiles,
   addScaleBar,
   scaleBarUnit,
   calibrateForScaleBar,
@@ -91,14 +92,15 @@ export function menuCommands({
     },
 
     // Selecting alone never scrolls (right-click menu, design D18).
-    onShowInFigure: (file) => {
-      const showing = panelsShowing(state, file);
+    onShowInFigure: (files) => {
+      const ids = new Set(files.flatMap((file) => panelsShowing(state, file)));
+      const showing = state.panels.map((p) => p.id).filter((id) => ids.has(id));
       const at = showing.findIndex((id) => id === focusedPanelId);
       const panelId = showing[(at + 1) % showing.length];
       if (panelId === undefined) return;
       setPanelInteraction({ mode: "selected", panelId });
       selectAnnotations(emptySelection());
-      clearCells();
+      clearCellsAndFiles();
       // Inside this document: panel ids repeat across tabs.
       wrapperRef.current
         ?.querySelector(`[data-panel-id="${panelId}"]`)

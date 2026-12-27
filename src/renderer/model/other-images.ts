@@ -20,13 +20,13 @@ export interface OtherImage {
  */
 export function otherImages(
   pool: readonly ImagePoolItem[],
-  isInTree: (path: string) => boolean,
+  isInTree: (path: string, item: ImagePoolItem) => boolean,
 ): OtherImage[] {
   const found = new Map<string, OtherImage>();
   for (const item of pool) {
     const { id, filePath: path, filename: name, mime } = item;
     const { stamp, realPath } = item;
-    if (isInTree(path)) continue;
+    if (isInTree(path, item)) continue;
     const key = fileKey(path, realPath);
     const { imageIds, ...file } = found.get(key) ?? {
       path,

@@ -4,6 +4,7 @@ import { TabMenu, type OpenTabMenu } from "./components/ContextMenu/TabMenu";
 import { TabStrip } from "./components/Tabs/TabStrip";
 import { ThemeToggle } from "./components/Toolbar/ThemeToggle";
 import { ToastTray } from "./components/Toasts/ToastTray";
+import { shellDrops } from "./dnd/shell-drops";
 import { useFolderMemory } from "./folders/useFolderMemory";
 import { useMenuEvents } from "./hooks/useMenuEvents";
 import { usePanelWidth } from "./hooks/usePanelWidth";
@@ -115,51 +116,53 @@ export function App(): JSX.Element {
         flexDirection: "column",
       }}
     >
-      <div className="app-bar">
-        <div className="app-bar-left">
-          <h1 className="app-title">Mosaic Builder</h1>
-          <span className="toolbar-divider" aria-hidden="true" />
-          <button
-            type="button"
-            className="btn"
-            onClick={tabs.newTab}
-            data-testid="new-project"
-            title={`New figure (${GLYPHS.chord(GLYPHS.mod, "N")})`}
-          >
-            New
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              void tabs.open();
-            }}
-            data-testid="open-project"
-          >
-            Open…
-          </button>
-          <span ref={setBarLeft} className="app-bar-slot" />
+      <div style={{ display: "contents" }} {...shellDrops(tabs.activeHandle)}>
+        <div className="app-bar">
+          <div className="app-bar-left">
+            <h1 className="app-title">Mosaic Builder</h1>
+            <span className="toolbar-divider" aria-hidden="true" />
+            <button
+              type="button"
+              className="btn"
+              onClick={tabs.newTab}
+              data-testid="new-project"
+              title={`New figure (${GLYPHS.chord(GLYPHS.mod, "N")})`}
+            >
+              New
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                void tabs.open();
+              }}
+              data-testid="open-project"
+            >
+              Open…
+            </button>
+            <span ref={setBarLeft} className="app-bar-slot" />
+          </div>
+          <div className="app-bar-right">
+            <ThemeToggle choice={themeChoice} onChoice={setThemeChoice} />
+            <span ref={setBarRight} className="app-bar-slot" />
+          </div>
         </div>
-        <div className="app-bar-right">
-          <ThemeToggle choice={themeChoice} onChoice={setThemeChoice} />
-          <span ref={setBarRight} className="app-bar-slot" />
-        </div>
+        <TabStrip
+          tabs={tabs.infos.map((t) => ({
+            id: t.id,
+            title: tabTitle(t),
+            path: t.path,
+            dirty: t.dirty,
+          }))}
+          activeId={tabs.activeId}
+          onSelect={tabs.select}
+          onClose={(id) => void tabs.closeTab(id)}
+          onNew={tabs.newTab}
+          onTabContextMenu={(tabId, x, y) =>
+            setTabMenu({ tabId, x, y, activeId: tabs.activeId })
+          }
+        />
       </div>
-      <TabStrip
-        tabs={tabs.infos.map((t) => ({
-          id: t.id,
-          title: tabTitle(t),
-          path: t.path,
-          dirty: t.dirty,
-        }))}
-        activeId={tabs.activeId}
-        onSelect={tabs.select}
-        onClose={(id) => void tabs.closeTab(id)}
-        onNew={tabs.newTab}
-        onTabContextMenu={(tabId, x, y) =>
-          setTabMenu({ tabId, x, y, activeId: tabs.activeId })
-        }
-      />
       {tabs.entries.map((entry) => (
         <DocumentView
           key={entry.id}

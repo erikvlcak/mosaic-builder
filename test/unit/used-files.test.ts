@@ -5,8 +5,14 @@ import {
   usedFiles,
   usedFolders,
 } from "../../src/renderer/model/used-files";
-import { pathKey } from "../../src/renderer/model/paths";
+import { foldersTo, pathKey } from "../../src/renderer/model/paths";
 import { image, panel } from "../helpers/figures";
+
+/** The tree of these open folders. */
+const foldersIn =
+  (...open: string[]) =>
+  (path: string) =>
+    foldersTo(open, path);
 
 describe("usedFiles", () => {
   it("counts the panels that show each file, also over two pool items", () => {
@@ -63,7 +69,7 @@ describe("a file and a link to it", () => {
   });
 
   it("count in the folders of both", () => {
-    const below = usedFolders(figure);
+    const below = usedFolders(figure, foldersIn("/"));
     expect(below.get(pathKey("/figs"))).toBe(1);
     expect(below.get(pathKey("/lk"))).toBe(1);
     expect(below.get(pathKey("/"))).toBe(1);
@@ -77,13 +83,31 @@ describe("usedFolders", () => {
       ...image(String(i)),
       filePath,
     }));
-    const below = usedFolders({
-      pool: [...pool, { ...image("unplaced"), filePath: "/figs/d.png" }],
-      panels: pool.map(({ id }, i) => panel(`p${i}`, 0, i, { imageId: id })),
-    });
+    const below = usedFolders(
+      {
+        pool: [...pool, { ...image("unplaced"), filePath: "/figs/d.png" }],
+        panels: pool.map(({ id }, i) => panel(`p${i}`, 0, i, { imageId: id })),
+      },
+      foldersIn("/"),
+    );
     expect(below.get(pathKey("/figs"))).toBe(3);
     expect(below.get(pathKey("/figs/day 1"))).toBe(1);
     expect(below.get(pathKey("/"))).toBe(3);
     expect(below.get(pathKey("/fig"))).toBeUndefined();
+  });
+
+  it("counts a file only in the folders of the tree that has it", () => {
+    const pool = ["/p/a.png", "/p/.h/b.png"].map((filePath, i) => ({
+      ...image(String(i)),
+      filePath,
+    }));
+    const panels = pool.map(({ id }, i) => panel(id, 0, i, { imageId: id }));
+    expect(usedFolders({ pool, panels }, foldersIn("/p", "/p/.h"))).toEqual(
+      new Map([
+        [pathKey("/p"), 1],
+        [pathKey("/p/.h"), 1],
+      ]),
+    );
+    expect(usedFolders({ pool, panels }, () => [])).toEqual(new Map());
   });
 });

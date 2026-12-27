@@ -35,7 +35,7 @@ const scrolledTo = vi.fn<(el: Element) => void>();
 const showInFolder = vi.fn<MosaicApi["showInFolder"]>();
 beforeEach(() => {
   scrolledTo.mockReset();
-  showInFolder.mockReset();
+  showInFolder.mockReset().mockResolvedValue(null);
   Element.prototype.scrollIntoView = function (this: Element) {
     scrolledTo(this);
   };
@@ -147,7 +147,7 @@ describe("the menus of the left panel (B17)", () => {
 
     fireEvent.click(fileRow("a.png"));
     fireEvent.click(fileRow("b.png"), { metaKey: true });
-    await choose(fileRow("b.png"), "Place in first empty panel");
+    await choose(fileRow("b.png"), "Place 2 files in empty panels");
     expect(treeLines()).toEqual(["pics", "sub", "a.png✓", "b.png✓", "c.png✓"]);
     await choose(fileRow("a.png"), "Place in first empty panel");
     rightClick(fileRow("a.png"));
@@ -240,6 +240,88 @@ describe("the menus of the left panel (B17)", () => {
     expect(screen.getByTestId("browse-zone-0-0")).toBeTruthy();
     await undo();
     expect(otherLines()).toEqual(["x.png✓", "y.png✓"]);
+  });
+
+  it("act on every selected file, and give the number", async () => {
+    await start(figureOf(["/pics/a.png", "/pics/b.png", "/old/x.png"]));
+    fireEvent.click(fileRow("a.png"));
+    fireEvent.click(fileRow("x.png"), { shiftKey: true });
+    rightClick(fileRow("b.png"));
+    expect(items()).toEqual([
+      "Place 4 files in empty panels",
+      "Show next of 3 files in figure",
+      "Remove 3 files from figure",
+      "Show 4 files in Finder",
+    ]);
+    fireEvent.click(item("Show 4 files in Finder"));
+    expect(showInFolder.mock.calls.map(([path]) => path)).toEqual([
+      "/pics/a.png",
+      "/pics/b.png",
+      "/pics/c.png",
+      "/old/x.png",
+    ]);
+    await choose(fileRow("b.png"), "Remove 3 files from figure");
+    expect(treeLines()).toEqual(["pics", "sub", "a.png", "b.png", "c.png"]);
+    expect(otherLines()).toEqual(["x.png×"]);
+    await undo();
+    expect(treeLines()).toContain("b.png✓");
+    expect(otherLines()).toEqual(["x.png✓"]);
+  });
+
+  it("say so when only one of the selected files is in the figure", async () => {
+    await start(figureOf(["/pics/a.png"]));
+    fireEvent.click(fileRow("a.png"));
+    fireEvent.click(fileRow("b.png"), { metaKey: true });
+    rightClick(fileRow("b.png"));
+    expect(items()).toContain("Remove 1 file from figure");
+  });
+
+  it("remove every selected other image from the project", async () => {
+    await start(figureOf(["/old/x.png"], ["/old/y.png", "/old/z.png"]));
+    fireEvent.click(fileRow("x.png"));
+    fireEvent.click(fileRow("y.png"), { metaKey: true });
+    await choose(fileRow("y.png"), "Remove 2 files from project");
+    expect(otherLines()).toEqual(["z.png×"]);
+    await undo();
+    expect(otherLines()).toEqual(["x.png✓", "y.png×", "z.png×"]);
+  });
+
+  it("don't arm the file for the next click on an empty panel", async () => {
+    const openImages = vi.fn<MosaicApi["openImages"]>(() =>
+      Promise.resolve({ canceled: true }),
+    );
+    await start(figureOf(["/pics/a.png"]), { openImages });
+    const browse = async (at: string) => {
+      fireEvent.click(screen.getByTestId(`browse-zone-${at}`));
+      await settled();
+    };
+    await choose(fileRow("b.png"), "Show in Finder");
+    expect(isSelected("b.png")).toBe(false);
+    await browse("0-1");
+    expect(openImages).toHaveBeenCalledTimes(1);
+
+    // Neither one that was selected before, once it is off the figure.
+    fireEvent.click(fileRow("a.png"));
+    await choose(fileRow("a.png"), "Remove from figure");
+    await browse("0-0");
+    expect(openImages).toHaveBeenCalledTimes(2);
+    expect(treeLines()).toContain("a.png");
+  });
+
+  it("keep the selection when another file's menu is closed again", async () => {
+    await start(figureOf([]));
+    fireEvent.click(fileRow("a.png"));
+    rightClick(fileRow("b.png"));
+    expect([isSelected("a.png"), isSelected("b.png")]).toEqual([false, true]);
+    fireEvent.keyDown(menu()!, { key: "Escape" });
+    expect([isSelected("a.png"), isSelected("b.png")]).toEqual([true, false]);
+  });
+
+  it("say why a file can't be shown in the Finder", async () => {
+    await start(figureOf(["/old/x.png"]));
+    showInFolder.mockResolvedValue("x.png is no longer in /old.");
+    await choose(fileRow("x.png"), "Show in Finder");
+    expect(screen.getByText("x.png is no longer in /old.")).toBeTruthy();
   });
 
   it("show files and folders in the Finder, and close a folder", async () => {
