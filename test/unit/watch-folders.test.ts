@@ -134,6 +134,44 @@ describe("createFolderWatches", () => {
     });
   });
 
+  describe("on a drive that may not answer", () => {
+    it("is watched once it has answered, and only if it is still wanted", async () => {
+      const answers = new Map<string, () => void>();
+      watches = createFolderWatches(
+        send,
+        disk.watch,
+        (folder) =>
+          new Promise<void>((resolve) => answers.set(folder, resolve)),
+      );
+      watches.set(["/slow", "/dead", "/left"]);
+      watches.set(["/slow", "/dead"]);
+      expect(answers.size).toBe(3);
+      const ready = watches.ready("/slow");
+      answers.get("/slow")!();
+      answers.get("/left")!();
+      await ready;
+      // On a hanging drive the call to watch would stop the whole app.
+      expect(disk.started).toEqual(["/slow"]);
+      await watches.ready("/elsewhere");
+    });
+
+    it("counts as changed when it doesn't answer, and is tried with the next set", async () => {
+      const answer = vi
+        .fn<(folder: string) => Promise<void>>()
+        .mockRejectedValueOnce(new Error("silent"))
+        .mockResolvedValue();
+      watches = createFolderWatches(send, disk.watch, answer);
+      watches.set(["/dead"]);
+      await watches.ready("/dead");
+      vi.runAllTimers();
+      expect(send.mock.calls).toEqual([["/dead"]]);
+      expect(disk.started).toEqual([]);
+      watches.set(["/dead"]);
+      await watches.ready("/dead");
+      expect(disk.started).toEqual(["/dead"]);
+    });
+  });
+
   it("is silent once closed", () => {
     watches.set(["/a"]);
     disk.watched.get("/a")!.change();

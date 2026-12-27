@@ -3,6 +3,7 @@ import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { FolderEntry, FolderListing } from "../../preload/api";
 import { isHiddenName } from "../../renderer/model/paths";
+import { onDisk, type Disk } from "../disk/disk";
 import { mimeFromExt } from "../mime";
 import { realPathOf } from "../real-path";
 
@@ -34,24 +35,28 @@ export async function listFolder(folder: string): Promise<FolderListing> {
 /** Those that aren't there any more. It reads none of them. Never rejects. */
 export async function missingFolders(
   folders: readonly string[],
+  disk: Disk = onDisk,
 ): Promise<string[]> {
-  const missing = await Promise.all(folders.map(isMissing));
+  const missing = await Promise.all(folders.map((f) => isMissing(f, disk)));
   return folders.filter((_, i) => missing[i]);
 }
 
 /** One that can't be read isn't missing: opening it tells the user so. */
-async function isMissing(folder: string): Promise<boolean> {
+async function isMissing(folder: string, disk: Disk): Promise<boolean> {
   try {
-    return !(await stat(folder)).isDirectory();
+    return (await disk.stat(folder)).kind !== "folder";
   } catch (err) {
     return isGone(err);
   }
 }
 
 /** Whether the disk says that a folder is there. False for one it can't tell. */
-export async function isFolder(folder: string): Promise<boolean> {
+export async function isFolder(
+  folder: string,
+  disk: Disk = onDisk,
+): Promise<boolean> {
   try {
-    return (await stat(folder)).isDirectory();
+    return (await disk.stat(folder)).kind === "folder";
   } catch {
     return false;
   }

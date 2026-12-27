@@ -21,6 +21,8 @@ const watchOnDisk: WatchFolder = (folder, onChange) =>
 export interface FolderWatches {
   /** Replaces the whole set. Tries those that failed before once more. */
   set(folders: readonly string[]): void;
+  /** Resolves once the folder is watched, or can't be. */
+  ready(folder: string): Promise<void>;
   close(): void;
 }
 
@@ -28,10 +30,14 @@ export interface FolderWatches {
  * Tells `send` which folder has changed (file tree, design D7). A folder that
  * is missing, or whose watcher fails, counts as changed: listing it again is
  * what shows the user why.
+ *
+ * `answers` rejects for a folder whose drive doesn't. It is asked first, because
+ * `fs.watch` opens the folder on the main thread, and would stop the app.
  */
 export function createFolderWatches(
   send: (folder: string) => void,
   watch: WatchFolder = watchOnDisk,
+  answers?: (folder: string) => Promise<unknown>,
 ): FolderWatches {
   /**
    * By `pathKey`, as the other two are, in the spelling that was asked for
@@ -40,6 +46,7 @@ export function createFolderWatches(
   let wanted = new Map<string, string>();
   /** Null for a folder that couldn't be watched. */
   const watchers = new Map<string, Watcher | null>();
+  const pending = new Map<string, Promise<void>>();
   const bursts = new Map<string, { since: number; timer: NodeJS.Timeout }>();
 
   function report(key: string): void {
@@ -56,6 +63,26 @@ export function createFolderWatches(
       Math.min(QUIET_MS, since + LONGEST_WAIT_MS - now),
     );
     bursts.set(key, { since, timer });
+  }
+
+  async function startOnceItAnswers(
+    key: string,
+    folder: string,
+    answer: Promise<unknown>,
+  ): Promise<void> {
+    const isSilent = await answer.then(
+      () => false,
+      () => true,
+    );
+    pending.delete(key);
+    if (!wanted.has(key)) return;
+    if (!isSilent) {
+      start(key, folder);
+      return;
+    }
+    const failedBefore = watchers.has(key);
+    watchers.set(key, null);
+    if (!failedBefore) report(key);
   }
 
   function start(key: string, folder: string): void {
@@ -90,9 +117,17 @@ export function createFolderWatches(
       if (!wanted.has(key)) stop(key);
     }
     for (const [key, folder] of wanted) {
-      if (!watchers.get(key)) start(key, folder);
+      if (watchers.get(key) || pending.has(key)) continue;
+      if (answers === undefined) start(key, folder);
+      else {
+        pending.set(key, startOnceItAnswers(key, folder, answers(folder)));
+      }
     }
   }
 
-  return { set, close: () => set([]) };
+  return {
+    set,
+    ready: (folder) => pending.get(pathKey(folder)) ?? Promise.resolve(),
+    close: () => set([]),
+  };
 }

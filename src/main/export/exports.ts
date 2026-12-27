@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import path from "node:path";
 import type {
   ExportFormat,
@@ -9,6 +9,8 @@ import type {
   StartExportResult,
 } from "../../preload/api";
 import type { PickPathResult } from "../dialogs";
+import type { Disk } from "../disk/disk";
+import { atMost, isSilent } from "../disk/silent";
 import type { ProbeImage } from "../images/helper-host";
 import { messageOf } from "../../renderer/model/message-of";
 import { checkOriginals, type OriginalsCheck } from "./check-originals";
@@ -17,11 +19,7 @@ import {
   type ExportProcess,
   type RunningExport,
 } from "./export-host";
-import {
-  findDestination,
-  replaceFile,
-  type Destination,
-} from "../replace-file";
+import type { Destination } from "../replace-file";
 
 export const EXPORT_EXTENSIONS: Record<ExportFormat, readonly string[]> = {
   png: ["png"],
@@ -35,7 +33,11 @@ export interface ExportsDeps {
   probe: ProbeImage;
   /** Where the working files go, in a folder per export. */
   tempDir: string;
+  disk: Disk;
 }
+
+/** For Cancel and Quit, when a drive or the export's process hangs. */
+const CLEAN_UP_MS = 5_000;
 
 export interface StartOptions {
   pickPath: () => Promise<PickPathResult>;
@@ -71,22 +73,31 @@ interface Slot {
 }
 
 /** One export at a time for all tabs (large images, design D21). */
-export function createExports({ fork, probe, tempDir }: ExportsDeps): Exports {
+export function createExports({
+  fork,
+  probe,
+  tempDir,
+  disk,
+}: ExportsDeps): Exports {
   let slot: Slot | null = null;
+
+  async function cleanUp(s: Slot): Promise<void> {
+    await s.running?.stop();
+    for (const leftover of [s.partial, s.scratchDir]) {
+      if (leftover === undefined) continue;
+      await disk
+        .remove(leftover)
+        .catch((err: unknown) =>
+          console.error("An export's file can't be removed:", err),
+        );
+    }
+  }
 
   /** Frees the slot last: until then this export's files may be in use. */
   function release(s: Slot): Promise<void> {
-    s.released ??= (async () => {
-      await s.running?.stop();
-      for (const leftover of [s.partial, s.scratchDir]) {
-        if (leftover === undefined) continue;
-        await rm(leftover, { recursive: true, force: true }).catch(
-          (err: unknown) =>
-            console.error("An export's file can't be removed:", err),
-        );
-      }
+    s.released ??= atMost(CLEAN_UP_MS, cleanUp(s)).then(() => {
       slot = null;
-    })();
+    });
     return s.released;
   }
 
@@ -112,9 +123,11 @@ export function createExports({ fork, probe, tempDir }: ExportsDeps): Exports {
       return { ok: false, reason: "failed", message };
     }
     // Now, because a file that can't be replaced would only show at the end.
-    const destination = await findDestination(picked.filePath).catch(() => {
-      throw irreplaceable(picked.filePath!);
-    });
+    const destination = await disk
+      .findDestination(picked.filePath)
+      .catch((err: unknown) => {
+        throw isSilent(err) ? err : irreplaceable(picked.filePath!);
+      });
     // The dialog can stay open for as long as the user likes.
     const after = await checkOriginals(originals, probe);
     if (hasProblem(after)) return { ok: false, reason: "originals", ...after };
@@ -127,12 +140,8 @@ export function createExports({ fork, probe, tempDir }: ExportsDeps): Exports {
     s.partial = partial;
     // Now, because a folder that can't be written to would otherwise only
     // show when everything else is done.
-    const { mode } = destination;
-    await writeFile(partial, "", {
-      flag: "wx",
-      ...(mode === undefined ? {} : { mode }),
-    }).catch(() => {
-      throw new Error("the folder can't be written to");
+    await disk.writeNew(partial, "", destination.mode).catch((err: unknown) => {
+      throw isSilent(err) ? err : new Error("the folder can't be written to");
     });
     s.scratchDir = await mkdtemp(path.join(tempDir, "mosaic-export-"));
     if (s.canceled) return { ok: false, reason: "canceled" };
@@ -181,11 +190,11 @@ export function createExports({ fork, probe, tempDir }: ExportsDeps): Exports {
     // The process may still hold the file open, and Windows then refuses to
     // rename it.
     await running.stop();
-    const { size } = await stat(partial);
-    await replaceFile(partial, destination).catch(() => {
-      throw irreplaceable(target);
+    const { bytes } = await disk.stat(partial);
+    await disk.replaceFile(partial, destination).catch((err: unknown) => {
+      throw isSilent(err) ? err : irreplaceable(target);
     });
-    return { ok: true, filePath: target, bytesWritten: size };
+    return { ok: true, filePath: target, bytesWritten: bytes };
   }
 
   return {

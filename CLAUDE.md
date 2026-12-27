@@ -54,9 +54,9 @@ recommended rules — keep all four `tsbuildinfo` paths green or lint fails.
 
 ```
 src/main/      Node-side: window, menu, IPC handlers, fs writes, dialogs,
-               project-io. Entry: src/main/index.ts. Two more entries,
-               image-helper.ts and export-helper.ts, run in helper
-               processes: `sharp` lives there.
+               project-io. Entry: src/main/index.ts. Three more entries run
+               in helper processes: image-helper.ts and export-helper.ts,
+               where `sharp` lives, and disk-helper.ts.
 src/preload/   Bridges main↔renderer. preload.ts exposes `window.api`
                (typed `MosaicApi`) via contextBridge.
 src/renderer/  React 18 UI. No Node access; all OS work goes through `window.api`.
@@ -80,6 +80,15 @@ would mean the whole disk. Replace a user's file with `replace-file.ts`
 (`findDestination`, then `replaceFile`), not `rename`: Windows refuses that while
 a virus scanner holds the file, and it would replace a link or a write-protected
 file.
+
+**Main touches the user's files only through `Disk` (`src/main/disk/`), never
+with `node:fs`.** A call to a network drive that is gone may never end, and Node
+has four threads for them, so four such calls would stop every save.
+`createDiskHost` runs them in the disk helper and gives up after 20 s with a
+`DriveSilentError` (`isSilent`). Say that the drive doesn't answer; don't treat it
+as a missing file where that would lose something. Whatever waits for a clean-up
+needs an end too (`atMost`). `fs.watch` opens its folder on the main thread, so
+`watch-folders.ts` asks the disk first.
 
 ### Renderer architecture
 
@@ -240,13 +249,14 @@ the open folders, in a hidden folder or one that can't be read, or gone.
 - **`sharp` runs only in helper processes** (`image-helper.ts` and
   `export-helper.ts`), so nothing that `src/main/index.ts` imports may import
   it: a crash in native decoding must not take the unsaved tabs with it.
-  `helper-host.ts` (main's side) sends the image helper one request at a time
-  and starts a new one after a crash. The helper runs twice, the second one for
-  previews, so that a bad file in an open folder can't hold up an import. A
-  request can't be taken back: the preview store asks for one at a time.
+  `helper-host.ts` (main's side) sends the image helper one request at a time,
+  with a time limit, and asks a new one once more after a crash. The helper runs
+  twice, the second one for previews, so that a bad file in an open folder can't
+  hold up an import. A request can't be taken back: the preview store asks for
+  one at a time.
 - `read-image.ts` reads headers and makes the working copies and the previews.
   A file it can't use is refused with an `ImageRefusedError`, whose reason the
-  user reads.
+  user reads. The code `unread` means that nothing is known about the file.
 - `tiff-tags.ts` reads a TIFF's tags itself, before `sharp` sees the file:
   `sharp` rounds the resolution, which calibration comes from, and decodes
   some formats wrongly without an error.

@@ -7,7 +7,8 @@
  */
 export class ImageRefusedError extends Error {
   constructor(
-    readonly code: "missing" | "refused",
+    /** `unread`: nothing is known about the file, and it may be fine. */
+    readonly code: "missing" | "refused" | "unread",
     readonly reason: string,
   ) {
     super(reason);

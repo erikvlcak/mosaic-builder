@@ -20,6 +20,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import type { ImageHeader } from "../../src/preload/api";
+import { onDisk, type Disk } from "../../src/main/disk/disk";
+import { DriveSilentError } from "../../src/main/disk/silent";
 import { fileStamp } from "../../src/main/file-stamp";
 import { probeImage } from "../../src/main/images/read-image";
 import {
@@ -736,6 +738,58 @@ describe("saveProject", () => {
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.reason).toBe("write-failed");
+  });
+
+  describe("on a drive that stops answering", () => {
+    const silent = () => Promise.reject(new DriveSilentError());
+    const target = () => path.join(dir, "fig.mosaic");
+    const save = (disk: Partial<Disk>, openElsewhere: string[] = []) =>
+      saveProject(
+        {
+          file: fileWithImage(path.join(dir, "img.png")),
+          defaultName: "fig.mosaic",
+          filePath: target(),
+          version: "v1",
+          openElsewhere,
+        },
+        { ...UNASKED, disk: { ...onDisk, ...disk } },
+      );
+
+    it.each([
+      "readText",
+      "findDestination",
+      "writeNew",
+      "replaceFile",
+    ] as const)(
+      "says so when %s gets no answer, and waits for nothing else",
+      async (call) => {
+        const remove = () => new Promise<never>(() => {});
+        expect(await save({ [call]: silent, remove })).toEqual({
+          ok: false,
+          reason: "write-failed",
+          message:
+            "the drive doesn't answer. Save As… can write the project elsewhere.",
+        });
+      },
+    );
+
+    it("still saves when only the file of another tab is there", async () => {
+      const realPath = (file: string) =>
+        file === "/dead/b.mosaic" ? silent() : onDisk.realPath(file);
+      const result = await save({ realPath }, ["/dead/b.mosaic"]);
+      expect(result).toMatchObject({ ok: true });
+    });
+
+    it("opens a project whose images are there, and lists them as missing", async () => {
+      await save({});
+      const stat = (file: string) =>
+        file.endsWith(".png") ? silent() : onDisk.stat(file);
+      const probe = vi.fn();
+      const disk = { ...onDisk, stat };
+      const r = await loadProjectFromPath(target(), probe, () => null, disk);
+      expect(r).toMatchObject({ ok: true, images: [], missing: [{}] });
+      expect(probe).not.toHaveBeenCalled();
+    });
   });
 
   describe("on a file that changed since the tab read or wrote it", () => {

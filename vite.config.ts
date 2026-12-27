@@ -26,6 +26,7 @@ export default defineConfig({
       main: {
         entry: {
           index: "src/main/index.ts",
+          "disk-helper": "src/main/disk-helper.ts",
           "image-helper": "src/main/image-helper.ts",
           "export-helper": "src/main/export-helper.ts",
         },

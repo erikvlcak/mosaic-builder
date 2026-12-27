@@ -143,6 +143,8 @@ export function useTabs({
   // One prompt sequence at a time: ⌘Q while a close prompt is open would
   // otherwise start a second loop and could call requestClose twice.
   const prompting = useRef(false);
+  /** The name of the tab that is being saved in that sequence. */
+  const saving = useRef<string | null>(null);
 
   const infos = useMemo(
     () => toInfos(state.entries, metas),
@@ -281,19 +283,34 @@ export function useTabs({
         const choice = await api.confirmDiscard(tabTitle(info));
         if (choice === "cancel") return false;
         if (choice === "discard") discarded.add(info.id);
-        else if ((await handles.current.get(info.id)?.save()) !== true) {
-          return false;
+        else {
+          saving.current = tabTitle(info);
+          try {
+            const isSaved = await handles.current.get(info.id)?.save();
+            if (isSaved !== true) return false;
+          } finally {
+            saving.current = null;
+          }
         }
       }
     },
     [api, hasUnsaved],
   );
 
+  /** On a slow drive nothing else shows why closing does nothing. */
+  const isPrompting = useCallback((): boolean => {
+    if (saving.current !== null) {
+      const message = `${saving.current} is still being saved. Try again in a moment.`;
+      pushToast({ kind: "info", message });
+    }
+    return prompting.current;
+  }, [pushToast]);
+
   const closeTab = useCallback(
     async (id: string): Promise<boolean> => {
       const info = live.current.infos.find((t) => t.id === id);
       if (info === undefined) return true;
-      if (prompting.current) return false;
+      if (isPrompting()) return false;
       prompting.current = true;
       try {
         if (!(await resolveUnsaved([id]))) return false;
@@ -327,13 +344,13 @@ export function useTabs({
       });
       return true;
     },
-    [changeTabs, resolveUnsaved, newId, lastOpenFolders],
+    [changeTabs, isPrompting, resolveUnsaved, newId, lastOpenFolders],
   );
 
   const closeOthers = useCallback(
     async (id: string): Promise<void> => {
       // `closeTab` would refuse too, but only after a tab was selected.
-      if (prompting.current) return;
+      if (isPrompting()) return;
       for (const other of live.current.infos) {
         if (other.id === id) continue;
         // Show the tab being asked about.
@@ -341,7 +358,7 @@ export function useTabs({
         if (!(await closeTab(other.id))) return;
       }
     },
-    [closeTab, select],
+    [closeTab, isPrompting, select],
   );
 
   const open = useCallback(async (): Promise<void> => {
@@ -375,7 +392,7 @@ export function useTabs({
   }, [api, pushToast, select, addTab]);
 
   const closeWindow = useCallback(async (): Promise<void> => {
-    if (prompting.current) return;
+    if (isPrompting()) return;
     prompting.current = true;
     try {
       const all = live.current.infos.map((t) => t.id);
@@ -385,7 +402,7 @@ export function useTabs({
       prompting.current = false;
     }
     api.requestClose();
-  }, [api, select, resolveUnsaved]);
+  }, [api, isPrompting, select, resolveUnsaved]);
 
   const active = infos.find((t) => t.id === state.activeId);
   return {
