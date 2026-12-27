@@ -8,27 +8,41 @@ import {
 } from "../../src/renderer/model/default-scalebar-style";
 
 describe("ScalebarPickerPanel calibration status", () => {
-  it("reports how many placed images are calibrated", () => {
-    render(
-      <ScalebarPickerPanel
-        value={initialDefaultScalebarStyle()}
-        figureCorner="tr"
-        onChange={vi.fn()}
-        calibratedCount={1}
-        placedCount={3}
-      />,
-    );
-    expect(screen.getByTestId("scalebar-cal-status").textContent).toMatch(
-      /1 of 3/,
-    );
-  });
+  it.each([
+    [0, 0, null],
+    [3, 3, null],
+    [2, 3, "1 of 3 images has no scale yet: a click on it asks for one first."],
+    [0, 1, "1 of 1 image has no scale yet: a click on it asks for one first."],
+    [
+      1,
+      3,
+      "2 of 3 images have no scale yet: a click on one asks for it first.",
+    ],
+  ])(
+    "%d of %d images calibrated is said only as far as it matters",
+    (calibratedCount, placedCount, text) => {
+      render(
+        <ScalebarPickerPanel
+          value={initialDefaultScalebarStyle()}
+          figureCorner="tr"
+          onChange={vi.fn()}
+          calibratedCount={calibratedCount}
+          placedCount={placedCount}
+        />,
+      );
+      const status = screen.queryByTestId("scalebar-cal-status");
+      expect(status?.textContent ?? null).toBe(text);
+    },
+  );
 
-  it("omits the status line when no counts are provided", () => {
+  it("says nothing about scales while the unit is px", () => {
     render(
       <ScalebarPickerPanel
-        value={initialDefaultScalebarStyle()}
+        value={{ ...initialDefaultScalebarStyle(), lengthUnit: "px" }}
         figureCorner="tr"
         onChange={vi.fn()}
+        calibratedCount={0}
+        placedCount={2}
       />,
     );
     expect(screen.queryByTestId("scalebar-cal-status")).toBeNull();

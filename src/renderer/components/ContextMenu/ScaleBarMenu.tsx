@@ -1,7 +1,7 @@
 import type { ScaleBarAnnotation } from "../../model/annotations";
 import { updateAnnotation } from "../../model/figure-actions";
 import { withUnit } from "../../render/scalebar";
-import { LENGTH_UNITS } from "../Properties/ScalebarAnnoForm";
+import { unitsFor } from "../Properties/ScalebarAnnoForm";
 import { CornerField } from "../Properties/inputs/CornerField";
 import { NumberField } from "../Properties/inputs/NumberField";
 import { SelectField } from "../Properties/inputs/SelectField";
@@ -25,6 +25,7 @@ export function ScaleBarMenu({
   // Where the bar is drawn: one without a corner follows the figure's.
   const corner = anno.cornerOverride ?? state.globalStyle.scalebar.corner;
   const imageId = state.panels.find((p) => p.id === anno.panelId)?.imageId;
+  const image = state.pool.find((item) => item.id === imageId);
   return (
     <>
       <MenuFields>
@@ -38,7 +39,7 @@ export function ScaleBarMenu({
         <SelectField
           label="Unit"
           value={anno.lengthUnit}
-          options={LENGTH_UNITS}
+          options={unitsFor(image, anno.lengthUnit)}
           onChange={(lengthUnit) =>
             menu.run(() => patch(withUnit(anno, lengthUnit)))
           }

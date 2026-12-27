@@ -1,9 +1,11 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { isUserAnno, type HitFigure } from "../../interaction/figure-hit";
+import type { BarLength } from "../../model/annotations";
 import type { DefaultSymbolStyle } from "../../model/default-symbol-style";
 import {
   addAnnotation,
   addAnnotations,
+  canMeasure,
   setLettersEnabled,
   type FigureAction,
 } from "../../model/figure-actions";
@@ -27,6 +29,8 @@ interface Args {
   selectAnnotations: (ids: ReadonlySet<string>) => void;
   clearCells: () => void;
   addScaleBar: (panelId: string) => void;
+  /** The Scale tool's unit, which the next bar gets. */
+  scaleBarUnit: BarLength["lengthUnit"];
   /** Calibrates the image, then adds the scale bar to the panel. */
   calibrateForScaleBar: (imageId: string, panelId: string) => void;
 }
@@ -46,6 +50,7 @@ export function menuCommands({
   selectAnnotations,
   clearCells,
   addScaleBar,
+  scaleBarUnit,
   calibrateForScaleBar,
 }: Args): Pick<
   MenuEnv,
@@ -62,10 +67,11 @@ export function menuCommands({
     onAddScaleBar: (panelId) => {
       const imageId = state.panels.find((p) => p.id === panelId)?.imageId;
       if (imageId === undefined) return;
-      if (hit.imagesById.get(imageId)?.calibration === undefined) {
-        calibrateForScaleBar(imageId, panelId);
-      } else {
+      const image = hit.imagesById.get(imageId);
+      if (image !== undefined && canMeasure(image, scaleBarUnit)) {
         addScaleBar(panelId);
+      } else {
+        calibrateForScaleBar(imageId, panelId);
       }
     },
 

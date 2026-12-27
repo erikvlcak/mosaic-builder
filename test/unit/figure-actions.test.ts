@@ -1014,6 +1014,20 @@ describe("figureReducer (M6 annotations)", () => {
     expect(s).toBe(before);
   });
 
+  it("a scale bar on an image without a scale is in px, and stays so", () => {
+    const start = withPool(IMG_NOCAL);
+    const pid = panelIdAt(start, 0, 0);
+    const bar = { ...scalebarAnno("sb1", pid), lengthUnit: "px" as const };
+    const s = figureReducer(
+      figureReducer(start, placeIntoPanel("nocal", pid)),
+      addAnnotation(bar),
+    );
+    expect(s.annotations).toEqual([bar]);
+    const inUm: Partial<Annotation> = { lengthUnit: "um" };
+    expect(figureReducer(s, updateAnnotation("sb1", inUm))).toBe(s);
+    expect(figureReducer(s, bulkUpdateAnnos(["sb1"], inUm))).toBe(s);
+  });
+
   it("ADD_ANNOTATION no-op for scale bar when panel has no image", () => {
     const s0 = initialFigureState();
     const pid = panelIdAt(s0, 0, 0);

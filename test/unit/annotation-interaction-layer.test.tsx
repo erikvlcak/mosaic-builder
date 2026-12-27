@@ -17,7 +17,7 @@ import {
   fireEvent,
   waitFor,
 } from "@testing-library/react";
-import { createRef } from "react";
+import { type ComponentProps, createRef } from "react";
 import {
   AnnotationInteractionLayer,
   type AnnotationLayerHandle,
@@ -42,6 +42,9 @@ import { computePanelRects } from "../../src/renderer/render/coords";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { initialDefaultSymbolStyle } from "../../src/renderer/model/default-symbol-style";
 import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
+import { ScaleBarPopover } from "../../src/renderer/components/Annotations/ScaleBarPopover";
+import { LENGTH_UNITS } from "../../src/renderer/components/Properties/ScalebarAnnoForm";
+import { image } from "../helpers/figures";
 import { initialDefaultScalebarStyle } from "../../src/renderer/model/default-scalebar-style";
 
 const DEFAULT_PICKER = initialDefaultSymbolStyle();
@@ -1072,7 +1075,7 @@ describe("AnnotationInteractionLayer: scale bar on uncalibrated panel", () => {
       clientX: 100,
       clientY: 100,
     });
-    expect(onRequestCalibration).toHaveBeenCalledWith("img-1", "p-1");
+    expect(onRequestCalibration).toHaveBeenCalledWith("img-1", "p-1", false);
   });
 });
 
@@ -1081,6 +1084,7 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
   function renderLayer(
     activeTool: "select" | "scalebar",
     annotations: Figure["annotations"] = [],
+    more: Partial<ComponentProps<typeof AnnotationInteractionLayer>> = {},
   ) {
     const layer = createRef<AnnotationLayerHandle>();
     const dispatch = vi.fn();
@@ -1137,6 +1141,7 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
         dispatch={dispatch}
         onToolAutoReturn={onToolAutoReturn}
         onPanelDoubleClick={onPanelDoubleClick}
+        {...more}
       />,
     );
     return {
@@ -1301,5 +1306,108 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
             ],
           ],
     );
+  });
+
+  describe("the scale tool's window", () => {
+    const length = () => screen.getByLabelText<HTMLInputElement>("Length");
+    const unit = () => screen.getByLabelText<HTMLSelectElement>("Unit");
+
+    it("adds the bar on Enter", async () => {
+      const { dispatch, onToolAutoReturn } = renderLayer("scalebar");
+      openBarPopover();
+      await waitFor(() => expect(document.activeElement).toBe(length()));
+      fireEvent.change(length(), { target: { value: "50" } });
+      fireEvent.submit(length());
+      expect(dispatch.mock.calls).toEqual(addedBar({ lengthValue: 50 }));
+      expect(onToolAutoReturn).toHaveBeenCalledOnce();
+      expect(screen.queryByLabelText("Length")).toBeNull();
+    });
+
+    it.each(["", "0"])("explains why a length of %j can't be used", (value) => {
+      const { dispatch } = renderLayer("scalebar");
+      openBarPopover();
+      fireEvent.change(length(), { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Length must be a positive number.",
+      );
+    });
+
+    it("a double-click in it doesn't reach the picture behind", () => {
+      const { onPanelDoubleClick } = renderLayer("scalebar");
+      openBarPopover();
+      fireEvent.doubleClick(length());
+      expect(onPanelDoubleClick).not.toHaveBeenCalled();
+    });
+
+    it("on an image without a scale offers px, when that is the tool's unit", () => {
+      const px = { ...DEFAULT_SCALEBAR_PICKER, lengthUnit: "px" as const };
+      const onRequestCalibration = vi.fn();
+      const { dispatch } = renderLayer("scalebar", [], {
+        defaultScalebarStyle: px,
+        onRequestCalibration,
+        imagesById: new Map([["img-1", image("img-1")]]),
+      });
+      openBarPopover();
+      expect(onRequestCalibration).not.toHaveBeenCalled();
+      expect(Array.from(unit().options, (o) => o.value)).toEqual(["px"]);
+      fireEvent.submit(length());
+      expect(dispatch.mock.calls).toEqual(
+        // Of 200 px, a third at most.
+        addedBar({ lengthValue: 50, lengthUnit: "px" }),
+      );
+    });
+
+    it("lies inside the visible part of the canvas", () => {
+      const rects: Record<string, Partial<DOMRect>> = {
+        "canvas-pane": { left: 200, top: 100 },
+        "scalebar-popover": { left: 550, top: 90, width: 220, height: 40 },
+      };
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+        function (this: Element) {
+          const {
+            left = 0,
+            top = 0,
+            width = 0,
+            height = 0,
+          } = rects[this.className] ?? {};
+          return new DOMRect(left, top, width, height);
+        },
+      );
+      const pane = document.createElement("div");
+      pane.className = "canvas-pane";
+      Object.defineProperty(pane, "clientWidth", { value: 500 });
+      Object.defineProperty(pane, "clientHeight", { value: 400 });
+      document.body.append(pane);
+      const view = render(
+        <ScaleBarPopover
+          x={350}
+          y={0}
+          offered={{ lengthValue: 20, lengthUnit: "um" }}
+          units={LENGTH_UNITS}
+          onAdd={vi.fn()}
+          onCancel={vi.fn()}
+        />,
+        { container: pane },
+      );
+      const { left, top } = view.getByRole("dialog").style;
+      // It would end at 770, and the pane ends at 700.
+      expect([left, top]).toEqual([`${350 - 70 - 8}px`, "18px"]);
+
+      // With the error it is taller, and the pane ends at 500.
+      rects["scalebar-popover"] = {
+        left: 472,
+        top: 460,
+        width: 220,
+        height: 60,
+      };
+      fireEvent.change(view.getByLabelText("Length"), {
+        target: { value: "" },
+      });
+      fireEvent.submit(view.getByLabelText("Length"));
+      expect(view.getByRole("dialog").style.top).toBe(`${18 - 20 - 8}px`);
+      vi.restoreAllMocks();
+    });
   });
 });

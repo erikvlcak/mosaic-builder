@@ -10,7 +10,7 @@ import type { PanelInteraction } from "../../src/renderer/model/panel-interactio
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import { hitFigure, image, label } from "../helpers/figures";
 
-function setup() {
+function setup(scaleBarUnit: "um" | "px" = "um") {
   const cell = { rowSpan: 1, colSpan: 1, transform: DEFAULT_TRANSFORM };
   const state: FigureState = {
     ...initialFigureState(),
@@ -44,6 +44,7 @@ function setup() {
     state,
     hit: hitFigure(state),
     symbolStyle: initialDefaultSymbolStyle(),
+    scaleBarUnit,
     wrapperRef: { current: null },
     focusedPanelId: "p1",
     setPanelInteraction: (next) => {
@@ -54,6 +55,13 @@ function setup() {
 }
 
 describe("menuCommands", () => {
+  it("adds a bar in px to an image without a scale", () => {
+    const { commands, calls } = setup("px");
+    commands.onAddScaleBar("p1");
+    expect(calls.addScaleBar).toHaveBeenCalledWith("p1");
+    expect(calls.calibrateForScaleBar).not.toHaveBeenCalled();
+  });
+
   it("calibrates an image first when it has no scale", () => {
     const { commands, calls } = setup();
     commands.onAddScaleBar("p1");

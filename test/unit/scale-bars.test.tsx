@@ -2,6 +2,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { MosaicApi } from "../../src/preload/api";
+import { unitsFor } from "../../src/renderer/components/Properties/ScalebarAnnoForm";
 import type { ScaleBarAnnotation } from "../../src/renderer/model/annotations";
 import type { FigureState } from "../../src/renderer/model/figure-state";
 import {
@@ -98,4 +99,52 @@ it("a calibration that was asked for a bar gives it a length that fits", async (
   const [bar] = (await savedBars()) as ScaleBarAnnotation[];
   expect(bar).toMatchObject({ kind: "scalebar", cornerOverride: "br" });
   expect(badge()).toBeNull();
+});
+
+it.each([
+  [false, "select"],
+  [true, "scalebar"],
+])(
+  "with Shift %s, the tool after a calibration it asked for is %s",
+  async (shiftKey, tool) => {
+    const { calibration: _, ...unscaled } = FIGURE.pool[0]!;
+    await open({ ...FIGURE, pool: [unscaled], annotations: [] });
+    await settled();
+    fireEvent.click(screen.getByTestId("anno-tool-scalebar"));
+    fireEvent.pointerDown(screen.getByTestId("annotation-layer"), {
+      button: 0,
+      shiftKey,
+      clientX: 200,
+      clientY: 150,
+    });
+    const canvas = screen.getByTestId("calibration-canvas");
+    fireEvent.click(canvas, { clientX: 1, clientY: 1 });
+    fireEvent.click(canvas, { clientX: 15, clientY: 1 });
+    fireEvent.click(screen.getByTestId("calibration-save"));
+    expect(await savedBars()).toHaveLength(1);
+    expect(
+      screen.getByTestId(`anno-tool-${tool}`).getAttribute("aria-pressed"),
+    ).toBe("true");
+  },
+);
+
+it("a bar in px on an image without a scale keeps to px", async () => {
+  const { calibration: _, ...unscaled } = FIGURE.pool[0]!;
+  const bar = FIGURE.annotations[0] as ScaleBarAnnotation;
+  await open({
+    ...FIGURE,
+    pool: [unscaled],
+    annotations: [{ ...bar, lengthUnit: "px" }],
+  });
+  fireEvent.pointerDown(screen.getByTestId("anno-hit-bar"), { button: 0 });
+  const unit = screen.getByLabelText<HTMLSelectElement>("Unit");
+  expect(Array.from(unit.options, (o) => o.value)).toEqual(["px"]);
+});
+
+it("a bar keeps its unit in the list when its image has no scale any more", () => {
+  const { calibration: _, ...unscaled } = FIGURE.pool[0]!;
+  const units = (unit: "um" | "px") =>
+    unitsFor(unscaled, unit).map(({ value }) => value);
+  expect(units("um")).toEqual(["um", "px"]);
+  expect(units("px")).toEqual(["px"]);
 });

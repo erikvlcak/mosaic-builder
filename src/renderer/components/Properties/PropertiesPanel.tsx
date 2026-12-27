@@ -4,6 +4,7 @@ import type { FigureAction } from "../../model/figure-actions";
 import { setPanelHidden, deletePanel } from "../../model/figure-actions";
 import type { Annotation } from "../../model/annotations";
 import type { Panel, PanelTransform } from "../../model/panels";
+import type { ImagePoolItem } from "../../model/pool";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
 import type { DefaultSymbolStyle } from "../../model/default-symbol-style";
 import type { DefaultTextStyle } from "../../model/default-text-style";
@@ -72,6 +73,14 @@ const ANNO_TITLES: Record<Annotation["kind"], string> = {
   symbol: "Symbol annotation",
   scalebar: "Scale bar",
 };
+
+function imageOfPanel(
+  { panels, pool }: FigureState,
+  panelId: string | undefined,
+): ImagePoolItem | undefined {
+  const imageId = panels.find((p) => p.id === panelId)?.imageId;
+  return pool.find((item) => item.id === imageId);
+}
 
 export function PropertiesPanel({
   state,
@@ -204,6 +213,7 @@ export function PropertiesPanel({
         anno={selectedAnno}
         dispatch={dispatch}
         commit={commit}
+        image={imageOfPanel(state, selectedAnno.panelId)}
       />
     );
   } else if (
@@ -300,7 +310,7 @@ export function PropertiesPanel({
     // visual style (color, height, label font) lives on globalStyle.scalebar
     // and is edited in STYLE ▸ Scale bar, so it is not duplicated here.
     title = "Scale bar";
-    subtitle = "Set length — click a calibrated panel";
+    subtitle = "Click an image to place the bar";
     // Calibration status: how many placed images can take a scale bar today.
     const calById = new Map(state.pool.map((p) => [p.id, p.calibration]));
     const placedImageIds = state.panels

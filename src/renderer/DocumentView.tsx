@@ -331,9 +331,10 @@ export const DocumentView = memo(function DocumentView({
   );
   // Guided scale-bar flow: the panel awaiting a scale bar once its image is
   // calibrated (set when the scale tool clicks an uncalibrated panel).
-  const [pendingScalebarPanelId, setPendingScalebarPanelId] = useState<
-    string | null
-  >(null);
+  const [pendingScalebar, setPendingScalebar] = useState<{
+    panelId: string;
+    keepArmed: boolean;
+  } | null>(null);
   const [croppingPanelId, setCroppingPanelId] = useState<string | null>(null);
   const [annotationEditing, setAnnotationEditing] = useState<boolean>(false);
   const { place, placePicked, drop, addOpened } = useFilePlacement({
@@ -1089,9 +1090,9 @@ export const DocumentView = memo(function DocumentView({
   // Scale tool clicked an uncalibrated panel: open the calibration modal for
   // its image and remember the panel so we can place the bar on success.
   const onRequestCalibration = useCallback(
-    (imageId: string, panelId: string) => {
+    (imageId: string, panelId: string, keepArmed = false) => {
       if (!requirePicture(imageId)) return;
-      setPendingScalebarPanelId(panelId);
+      setPendingScalebar({ panelId, keepArmed });
       setCalibratingImageId(imageId);
     },
     [requirePicture],
@@ -1130,10 +1131,11 @@ export const DocumentView = memo(function DocumentView({
   // Calibration succeeded — if it was opened to add a scale bar, place the
   // bar the user originally asked for into the stashed panel.
   const onScalebarCalibrated = useCallback(() => {
-    if (pendingScalebarPanelId === null) return;
-    setPendingScalebarPanelId(null);
-    addScaleBar(pendingScalebarPanelId);
-  }, [pendingScalebarPanelId, addScaleBar]);
+    if (pendingScalebar === null) return;
+    setPendingScalebar(null);
+    addScaleBar(pendingScalebar.panelId);
+    if (!pendingScalebar.keepArmed) onToolAutoReturn();
+  }, [pendingScalebar, addScaleBar, onToolAutoReturn]);
 
   const menuOnlyCommands = menuCommands({
     state,
@@ -1146,6 +1148,7 @@ export const DocumentView = memo(function DocumentView({
     selectAnnotations: setSelectedAnnotationIds,
     clearCells: selection.clear,
     addScaleBar,
+    scaleBarUnit: defaultScalebarStyle.lengthUnit,
     calibrateForScaleBar: onRequestCalibration,
   });
 
@@ -1342,7 +1345,7 @@ export const DocumentView = memo(function DocumentView({
   useEffect(() => {
     if (calibratingBitmap !== undefined) return;
     setCalibratingImageId(null);
-    setPendingScalebarPanelId(null);
+    setPendingScalebar(null);
   }, [calibratingImageId, calibratingBitmap]);
   useEffect(() => {
     if (croppingBitmap === undefined) setCroppingPanelId(null);
@@ -1765,7 +1768,7 @@ export const DocumentView = memo(function DocumentView({
                 setCalibratingImageId(null);
                 // Cancelled (or after success) — drop any pending scale-bar
                 // placement so a later unrelated calibration won't place a bar.
-                setPendingScalebarPanelId(null);
+                setPendingScalebar(null);
               }}
               onCalibrated={onScalebarCalibrated}
               dispatch={dispatch}
