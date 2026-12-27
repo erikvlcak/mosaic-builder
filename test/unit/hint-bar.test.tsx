@@ -37,14 +37,14 @@ describe("hintFor — one hint per interaction state (spec Part 3 table)", () =>
     {
       name: "placed panel selected",
       ctx: { ...BASE, selection: "placed-panel" },
-      mac: "Drag image to another panel to move or swap · Double-click to frame · Right-click for actions · Delete removes · Shift-click cells to merge",
-      pc: "Drag image to another panel to move or swap · Double-click to frame · Right-click for actions · Delete removes · Shift-click cells to merge",
+      mac: "Drag image to another panel to move or swap · Double-click to frame · Right-click for actions · Delete removes · Shift-click panels to merge",
+      pc: "Drag image to another panel to move or swap · Double-click to frame · Right-click for actions · Delete removes · Shift-click panels to merge",
     },
     {
       name: "empty panel selected",
       ctx: { ...BASE, selection: "empty-panel" },
-      mac: "Drag an image from the left panel here · Click the centre to browse · Right-click for actions · Shift-click cells to merge",
-      pc: "Drag an image from the left panel here · Click the centre to browse · Right-click for actions · Shift-click cells to merge",
+      mac: "Drag an image from the left panel here · Click the center to browse · Right-click for actions · Shift-click panels to merge",
+      pc: "Drag an image from the left panel here · Click the center to browse · Right-click for actions · Shift-click panels to merge",
     },
     {
       name: "a label being typed, with its tool still armed",
@@ -61,14 +61,14 @@ describe("hintFor — one hint per interaction state (spec Part 3 table)", () =>
     {
       name: "stretched picture selected",
       ctx: { ...BASE, selection: "placed-panel", framing: "stretched" },
-      mac: "Drag image to another panel to move or swap · Stretch can't be framed, Fit and Fill can · Right-click for actions · Delete removes · Shift-click cells to merge",
-      pc: "Drag image to another panel to move or swap · Stretch can't be framed, Fit and Fill can · Right-click for actions · Delete removes · Shift-click cells to merge",
+      mac: "Drag image to another panel to move or swap · Stretch can't be framed, Fit and Fill can · Right-click for actions · Delete removes · Shift-click panels to merge",
+      pc: "Drag image to another panel to move or swap · Stretch can't be framed, Fit and Fill can · Right-click for actions · Delete removes · Shift-click panels to merge",
     },
     {
       name: "unreadable picture selected",
       ctx: { ...BASE, selection: "placed-panel", framing: "impossible" },
-      mac: "Drag image to another panel to move or swap · Right-click for actions · Delete removes · Shift-click cells to merge",
-      pc: "Drag image to another panel to move or swap · Right-click for actions · Delete removes · Shift-click cells to merge",
+      mac: "Drag image to another panel to move or swap · Right-click for actions · Delete removes · Shift-click panels to merge",
+      pc: "Drag image to another panel to move or swap · Right-click for actions · Delete removes · Shift-click panels to merge",
     },
     {
       name: "hidden panel selected",
@@ -164,4 +164,10 @@ describe("HintBar", () => {
     const el = screen.getByTestId("hint-bar");
     expect(el.textContent).toContain("Esc done");
   });
+});
+
+it("can be read as a whole where the window is too narrow for it", () => {
+  render(<HintBar context={BASE} />);
+  const bar = screen.getByTestId("hint-bar");
+  expect(bar.title).toBe(bar.textContent);
 });

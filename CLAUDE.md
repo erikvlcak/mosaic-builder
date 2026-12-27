@@ -381,6 +381,21 @@ The crop window works on the picture as its panel shows it, turned and flipped;
 `model/crop.ts` converts that to the stored crop. Its preview is what the reducer
 would make of the crop, painted by `drawPanelImage`.
 
+### Look and wording
+
+- **Text has a contrast of 4.5 : 1 in both themes** (`theme-contrast.test.ts`):
+  blue text is `--c-accent-text`, the blue under white text `--c-accent-fill`,
+  and only something disabled gets `--c-text-disabled`. The dark tokens stand
+  twice in `styles.css`.
+- A pressed button is `aria-pressed`, which has its look from `.btn`. One whose
+  name changes instead (Show, Hide) has none.
+- The app says **panel** and **figure**, not cell, subpanel or canvas. A "…" is
+  for what opens a dialog, a "▾" for what unfolds.
+- What the system draws follows the page: the theme (`setTheme`), and Undo and
+  Redo in the Edit menu (`canUndo` and `canRedo` of a tab's `DocumentMeta`).
+- The left panel gives way in a narrow window; its `max-width` in `styles.css`
+  and `widestPanel` have to agree.
+
 ### Context menus (`components/ContextMenu/`)
 
 A menu is a `ContextMenu` with the parts in `menu-items.tsx`: a `MenuItem`

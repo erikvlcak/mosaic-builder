@@ -59,7 +59,12 @@ export function TabStrip({
               type="button"
               className="tab-close"
               aria-label={`Close ${t.title}`}
-              title={`Close tab (${GLYPHS.chord(GLYPHS.mod, "W")})`}
+              // The keys close the active tab, whichever one is pointed at.
+              title={
+                active
+                  ? `Close tab (${GLYPHS.chord(GLYPHS.mod, "W")})`
+                  : "Close tab"
+              }
               onClick={() => onClose(t.id)}
             >
               ×

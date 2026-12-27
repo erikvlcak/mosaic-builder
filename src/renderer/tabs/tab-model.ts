@@ -10,6 +10,8 @@ export interface TabInfo {
   dirty: boolean;
   /** No path and never edited: Open may load into it (design D13). */
   untouched: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
 }
 
 export function tabTitle(tab: Pick<TabInfo, "untitledN" | "path">): string {

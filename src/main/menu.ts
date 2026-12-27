@@ -31,6 +31,14 @@ export interface BuildMenuArgs {
   canReload?: boolean;
 }
 
+/**
+ * A single "&" marks the next letter as a shortcut and isn't shown, on macOS
+ * either.
+ */
+function asLabel(name: string): string {
+  return name.replaceAll("&", "&&");
+}
+
 export function buildMenuTemplate({
   isMac,
   send,
@@ -41,6 +49,7 @@ export function buildMenuTemplate({
   openRecentFolder = () => {},
   canReload = false,
 }: BuildMenuArgs): MenuItemConstructorOptions[] {
+  const activeTab = tabs.find((t) => t.id === activeTabId);
   const file: MenuItemConstructorOptions = {
     label: "File",
     submenu: [
@@ -68,9 +77,7 @@ export function buildMenuTemplate({
         submenu: [
           ...recentFolders.map(
             (folder): MenuItemConstructorOptions => ({
-              // A single "&" marks the next letter as a shortcut and isn't
-              // shown, on macOS either.
-              label: folder.label.replaceAll("&", "&&"),
+              label: asLabel(folder.label),
               click: () => openRecentFolder(folder.path),
             }),
           ),
@@ -120,11 +127,13 @@ export function buildMenuTemplate({
       {
         label: "Undo",
         accelerator: "CommandOrControl+Z",
+        enabled: activeTab?.canUndo === true,
         click: () => send(MENU_EVENTS.undo),
       },
       {
         label: "Redo",
         accelerator: "CommandOrControl+Shift+Z",
+        enabled: activeTab?.canRedo === true,
         click: () => send(MENU_EVENTS.redo),
       },
       { type: "separator" },
@@ -179,7 +188,7 @@ export function buildMenuTemplate({
       ...(tabs.length > 0 ? [{ type: "separator" as const }] : []),
       ...tabs.map(
         (t): MenuItemConstructorOptions => ({
-          label: t.title,
+          label: asLabel(t.title),
           // Radio, not checkbox: Electron toggles a checkbox on click, so
           // choosing the active tab would uncheck it.
           type: "radio",
@@ -196,16 +205,17 @@ export function buildMenuTemplate({
   if (isMac) {
     const appMenu: MenuItemConstructorOptions = {
       label: "Mosaic Builder",
+      // Without a label, Electron names the package.
       submenu: [
-        { role: "about" },
+        { role: "about", label: "About Mosaic Builder" },
         { type: "separator" },
         { role: "services" },
         { type: "separator" },
-        { role: "hide" },
+        { role: "hide", label: "Hide Mosaic Builder" },
         { role: "hideOthers" },
         { role: "unhide" },
         { type: "separator" },
-        { role: "quit" },
+        { role: "quit", label: "Quit Mosaic Builder" },
       ],
     };
     return [appMenu, file, edit, view, windowMenu, help];

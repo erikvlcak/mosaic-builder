@@ -1,6 +1,7 @@
 import type { FillMode, StrokeStyle } from "../../model/annotations";
 import { ColorField } from "./inputs/ColorField";
 import { NumberField } from "./inputs/NumberField";
+import { SelectField } from "./inputs/SelectField";
 
 export interface SymbolStyleValue {
   fillMode: FillMode;
@@ -22,10 +23,10 @@ interface Props {
 /** An outline of 0 would leave nothing of the symbol to see or to click. */
 const MIN_STROKE_WIDTH = 0.5;
 
-const STROKE_STYLES: { id: StrokeStyle; label: string }[] = [
-  { id: "solid", label: "Solid" },
-  { id: "dashed", label: "Dashed" },
-  { id: "dotted", label: "Dotted" },
+const STROKE_STYLES: { value: StrokeStyle; label: string }[] = [
+  { value: "solid", label: "Solid" },
+  { value: "dashed", label: "Dashed" },
+  { value: "dotted", label: "Dotted" },
 ];
 
 export function SymbolStyleControls({
@@ -70,26 +71,17 @@ export function SymbolStyleControls({
         </div>
       </div>
 
-      <div>
-        <div style={{ fontSize: 11, fontWeight: 600, marginBottom: 4 }}>
-          Stroke style
-        </div>
-        <select
-          data-testid="symbol-stroke-style"
-          value={value.strokeStyle}
-          disabled={!isOutlined}
-          onChange={(e) => {
-            onChange({ strokeStyle: e.target.value as StrokeStyle });
-            onCommit?.();
-          }}
-        >
-          {STROKE_STYLES.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-      </div>
+      <SelectField
+        label="Stroke style"
+        data-testid="symbol-stroke-style"
+        value={value.strokeStyle}
+        options={STROKE_STYLES}
+        disabled={!isOutlined}
+        onChange={(strokeStyle) => {
+          onChange({ strokeStyle });
+          onCommit?.();
+        }}
+      />
 
       <NumberField
         label="Stroke width (px)"

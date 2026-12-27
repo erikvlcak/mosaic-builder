@@ -90,6 +90,7 @@ beforeEach(() => {
     syncRecentFolders: () => Promise.resolve([]),
     onOpenRecentFolder: () => () => {},
     syncTabs: vi.fn(),
+    setTheme: vi.fn(),
     confirmDiscard: () => Promise.resolve("discard"),
     openImages: () => openImages(),
     pathOfFile: (file) => file.name,

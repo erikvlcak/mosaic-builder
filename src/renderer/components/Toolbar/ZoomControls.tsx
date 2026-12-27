@@ -55,7 +55,8 @@ export function ZoomControls({
     <div className="zoom-controls" data-testid="zoom-controls">
       <button
         type="button"
-        className={`btn${isFit ? " btn-active" : ""}`}
+        className="btn"
+        aria-pressed={isFit}
         data-testid="zoom-fit"
         onClick={onFit}
         title={`Fit to window (${chord(mod, "0")})`}

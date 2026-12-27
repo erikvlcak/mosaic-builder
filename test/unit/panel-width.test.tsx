@@ -61,6 +61,21 @@ describe("the width of the left panel (B5)", () => {
     expect(panelWidth()).toBe("300px");
   });
 
+  it("leaves the figure its room in a narrow window, and is wide again in a wide one", () => {
+    startApp();
+    drag(900);
+    expect(panelWidth()).toBe("480px");
+    vi.stubGlobal("innerWidth", 800);
+    onTestFinished(() => void vi.stubGlobal("innerWidth", 1024));
+    // The style sheet shows 256 px of the 480, so the edge is there.
+    fireEvent.pointerDown(edge(), { button: 0, clientX: 256 });
+    fireEvent.pointerMove(edge(), { clientX: 246 });
+    expect(panelWidth()).toBe("246px");
+    fireEvent.pointerMove(edge(), { clientX: 700 });
+    expect(panelWidth()).toBe("256px");
+    fireEvent.pointerUp(edge());
+  });
+
   it.each([
     ["a right-click", { button: 2 }, false],
     ["Ctrl+click on a Mac", { button: 0, ctrlKey: true }, true],

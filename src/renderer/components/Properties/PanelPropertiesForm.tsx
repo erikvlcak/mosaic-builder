@@ -157,7 +157,7 @@ export function PanelPropertiesForm({
         <span className="prop-section-label">Appearance</span>
 
         <TextField
-          label="Subpanel letter"
+          label="Panel letter"
           value={letterOverrideText ?? ""}
           placeholder="(auto)"
           onChange={(s) => {

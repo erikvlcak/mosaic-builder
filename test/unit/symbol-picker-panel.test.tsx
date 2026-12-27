@@ -74,6 +74,18 @@ describe("<SymbolPickerPanel>", () => {
     ).toBe(true);
   });
 
+  it("shows the stroke style like every other list", () => {
+    render(
+      <SymbolPickerPanel
+        value={{ ...initialDefaultSymbolStyle(), fillMode: "outlined" }}
+        onChange={vi.fn()}
+      />,
+    );
+    const list = screen.getByLabelText("Stroke style");
+    expect(list).toBe(screen.getByTestId("symbol-stroke-style"));
+    expect(list.className).toBe("input");
+  });
+
   it("takes no outline so thin that nothing is left of the symbol", () => {
     const onChange = vi.fn();
     render(

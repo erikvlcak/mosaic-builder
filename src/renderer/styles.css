@@ -1,4 +1,7 @@
 :root {
+  /* For the controls that the system draws: scroll bars, checkboxes, lists. */
+  color-scheme: light;
+
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
   --c-bg: #fbfbfc;
@@ -12,12 +15,19 @@
 
   --c-text: #1e232b;
   --c-text-muted: #5c6470;
-  --c-text-faint: #8a93a0;
+  --c-text-faint: #646c79;
+  /* The only text that may have less contrast than 4.5 : 1. */
+  --c-text-disabled: #8a93a0;
 
   --c-accent: #2e5bff;
   --c-accent-hover: #1f4ae8;
   --c-accent-soft: #e8eeff;
   --c-accent-ring: rgba(46, 91, 255, 0.35);
+  /* Under white text, and as text itself. In the dark theme one blue can't do
+     both. */
+  --c-accent-fill: #2e5bff;
+  --c-accent-fill-hover: #1f4ae8;
+  --c-accent-text: #1f4ae8;
 
   --c-success: #1f7a4d;
   --c-success-soft: #e8f6ee;
@@ -64,6 +74,8 @@
    explicit light pin win even under a dark OS. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
     --c-bg: #14171c;
     --c-surface: #1e232b;
     --c-surface-muted: #262c35;
@@ -75,12 +87,16 @@
 
     --c-text: #e8eaed;
     --c-text-muted: #a6adba;
-    --c-text-faint: #7b8494;
+    --c-text-faint: #98a1af;
+    --c-text-disabled: #7b8494;
 
     --c-accent: #5b7dff;
     --c-accent-hover: #7089ff;
     --c-accent-soft: rgba(91, 125, 255, 0.18);
     --c-accent-ring: rgba(91, 125, 255, 0.4);
+    --c-accent-fill: #4465f2;
+    --c-accent-fill-hover: #3a5ae0;
+    --c-accent-text: #a9baff;
 
     --c-success: #4ec98a;
     --c-success-soft: rgba(78, 201, 138, 0.16);
@@ -114,6 +130,8 @@
 
 /* Explicit dark pin — identical tokens, wins over any OS setting. */
 :root[data-theme="dark"] {
+  color-scheme: dark;
+
   --c-bg: #14171c;
   --c-surface: #1e232b;
   --c-surface-muted: #262c35;
@@ -125,12 +143,16 @@
 
   --c-text: #e8eaed;
   --c-text-muted: #a6adba;
-  --c-text-faint: #7b8494;
+  --c-text-faint: #98a1af;
+  --c-text-disabled: #7b8494;
 
   --c-accent: #5b7dff;
   --c-accent-hover: #7089ff;
   --c-accent-soft: rgba(91, 125, 255, 0.18);
   --c-accent-ring: rgba(91, 125, 255, 0.4);
+  --c-accent-fill: #4465f2;
+  --c-accent-fill-hover: #3a5ae0;
+  --c-accent-text: #a9baff;
 
   --c-success: #4ec98a;
   --c-success-soft: rgba(78, 201, 138, 0.16);
@@ -217,19 +239,19 @@ body {
   background: var(--c-surface-sunken);
 }
 .btn:disabled {
-  color: var(--c-text-faint);
+  color: var(--c-text-disabled);
   cursor: not-allowed;
   opacity: 0.7;
 }
 
 .btn-primary {
-  background: var(--c-accent);
-  border-color: var(--c-accent);
-  color: #fff;
+  background: var(--c-accent-fill);
+  border-color: var(--c-accent-fill);
+  color: var(--c-on-accent);
 }
 .btn-primary:hover:not(:disabled) {
-  background: var(--c-accent-hover);
-  border-color: var(--c-accent-hover);
+  background: var(--c-accent-fill-hover);
+  border-color: var(--c-accent-fill-hover);
 }
 .btn-primary:disabled {
   background: var(--c-border);
@@ -267,17 +289,16 @@ body {
   border-bottom-right-radius: var(--r-sm);
   border-right-width: 1px;
 }
-.seg .btn[aria-pressed="true"],
-.seg .btn[data-active="true"] {
+.btn[aria-pressed="true"],
+.btn[aria-pressed="true"]:hover:not(:disabled) {
   background: var(--c-accent-soft);
   border-color: var(--c-accent);
-  color: var(--c-accent-hover);
+  color: var(--c-accent-text);
+}
+/* Above its neighbor, which covers one of its edges. */
+.seg .btn[aria-pressed="true"] {
   position: relative;
   z-index: 1;
-}
-.seg .btn[aria-pressed="true"]:hover:not(:disabled),
-.seg .btn[data-active="true"]:hover:not(:disabled) {
-  background: var(--c-accent-soft);
 }
 
 .toolbar-divider {
@@ -310,6 +331,26 @@ body {
   outline: none;
   border-color: var(--c-accent);
   box-shadow: 0 0 0 3px var(--c-accent-ring);
+}
+.input::placeholder {
+  color: var(--c-text-faint);
+  opacity: 1;
+}
+/* `appearance: none` takes the arrow of a list too, and without one it looks
+   like a text field. */
+select.input {
+  padding-right: 22px;
+  background-image: linear-gradient(
+      45deg,
+      transparent 50%,
+      var(--c-text-muted) 50%
+    ),
+    linear-gradient(-45deg, transparent 50%, var(--c-text-muted) 50%);
+  background-position:
+    right 11px center,
+    right 7px center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
 }
 .input-num {
   width: 56px;
@@ -400,9 +441,6 @@ body {
    pan figures jitter on every pointermove. */
 .prop-readout {
   margin: 0;
-  padding: 8px 10px;
-  background: var(--c-surface-muted);
-  border-radius: var(--r-md);
   font-size: 11px;
   color: var(--c-text-muted);
   display: grid;
@@ -471,7 +509,7 @@ body {
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: var(--c-accent);
+  color: var(--c-accent-text);
   background: var(--c-surface);
   border: 1px solid var(--c-accent);
   border-radius: var(--r-sm, 3px);
@@ -670,6 +708,8 @@ body {
 .file-panel {
   position: relative;
   flex: none;
+  /* As `widestPanel` has it. */
+  max-width: max(200px, 100vw - 544px);
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -706,8 +746,6 @@ body {
   overflow-y: auto;
   list-style: none;
   user-select: none;
-  /* The system's own scrollbar is light in both themes. */
-  scrollbar-color: var(--c-border-strong) transparent;
 }
 .other-images {
   min-height: 0;
@@ -858,7 +896,7 @@ body {
 .tree-used {
   flex: none;
   font-weight: 600;
-  color: var(--c-accent);
+  color: var(--c-accent-text);
   font-variant-numeric: tabular-nums;
 }
 .tree-note {
@@ -981,7 +1019,6 @@ body {
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 32px);
   overflow: auto;
-  scrollbar-color: var(--c-border-strong) transparent;
   animation: dialog-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .dialog-title {
@@ -1047,8 +1084,6 @@ body {
 .relink-list {
   min-height: 0;
   overflow-y: auto;
-  /* The system's own scrollbar is light in both themes. */
-  scrollbar-color: var(--c-border-strong) transparent;
 }
 .relink-list table {
   width: 100%;
@@ -1228,7 +1263,7 @@ body {
   background: var(--c-surface-muted);
 }
 .menu-item:disabled {
-  color: var(--c-text-faint);
+  color: var(--c-text-disabled);
   cursor: not-allowed;
 }
 .menu-section {
@@ -1282,7 +1317,7 @@ body {
 }
 .context-menu .menu-item[aria-disabled="true"],
 .context-menu .btn[aria-disabled="true"] {
-  color: var(--c-text-faint);
+  color: var(--c-text-disabled);
   background: transparent;
   cursor: not-allowed;
 }
@@ -1366,8 +1401,8 @@ body {
   text-align: center;
 }
 [aria-checked="true"] > .menu-check {
-  background: var(--c-accent);
-  border-color: var(--c-accent);
+  background: var(--c-accent-fill);
+  border-color: var(--c-accent-fill);
   color: var(--c-on-accent);
 }
 .menu-divider {
@@ -1380,11 +1415,9 @@ body {
    Its wrapper is the `position: relative` anchor. */
 .popover {
   top: calc(100% + 4px);
-  left: 0;
   width: 264px;
   padding: 12px;
   gap: 10px;
-  max-height: calc(100vh - 120px);
   overflow-y: auto;
 }
 
@@ -1405,7 +1438,7 @@ body {
   padding: 0;
   border: none;
   background: none;
-  color: var(--c-accent);
+  color: var(--c-accent-text);
   cursor: pointer;
   align-self: flex-start;
 }
@@ -1503,6 +1536,30 @@ body {
   }
 }
 
+.export-menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.export-progress {
+  font-size: 12px;
+  color: var(--c-text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* An export must not need more room than the button: the bar would get a second
+   row, and all below it would move. */
+@media (max-width: 1040px) {
+  .export-menu {
+    min-width: 108px;
+  }
+  .export-progress-name {
+    display: none;
+  }
+}
+
 .export-choice {
   margin: 0;
   padding: 0;
@@ -1595,8 +1652,10 @@ body {
   box-shadow: var(--sh-sm);
   font-weight: 600;
 }
+/* The tint is see-through in the dark theme, and the button lies on a picture. */
 .grid-panel-crop-badge:hover {
-  background: var(--c-accent-soft);
+  background: linear-gradient(var(--c-accent-soft), var(--c-accent-soft))
+    var(--c-surface);
   border-color: var(--c-accent);
 }
 .grid-panel-crop-badge:focus-visible {
@@ -1750,6 +1809,10 @@ body {
   background: rgb(255 255 255 / 95%);
   border: 1px dashed var(--c-select-stroke);
   outline: none;
+}
+.new-label::placeholder {
+  color: inherit;
+  opacity: 0.7;
 }
 .new-label[data-ground="dark"] {
   background: rgb(30 35 43 / 95%);

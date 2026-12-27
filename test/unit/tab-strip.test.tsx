@@ -31,6 +31,22 @@ describe("TabStrip", () => {
     );
   });
 
+  it("names the keys only at the active tab, which they close", () => {
+    render(
+      <TabStrip
+        tabs={TABS}
+        activeId="b"
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+        onNew={vi.fn()}
+      />,
+    );
+    const titleOf = (name: string) =>
+      screen.getByRole("button", { name: `Close ${name}` }).title;
+    expect(titleOf("cells.mosaic")).toBe("Close tab");
+    expect(titleOf("Untitled 2")).toMatch(/^Close tab \(.+W\)$/);
+  });
+
   it("selects, closes and adds tabs through its callbacks (B11, B13)", () => {
     const onSelect = vi.fn();
     const onClose = vi.fn();

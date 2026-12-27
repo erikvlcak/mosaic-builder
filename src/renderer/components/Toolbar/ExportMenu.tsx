@@ -96,27 +96,21 @@ export function ExportMenu({
   );
 
   return (
-    <span
-      ref={wrapRef}
-      data-testid="export-menu"
-      style={{
-        position: "relative",
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 8,
-      }}
-    >
-      <button
-        type="button"
-        className="btn btn-primary"
-        data-testid="export-menu-toggle"
-        onClick={() => setOpen((v) => !v)}
-        disabled={exporting}
-        aria-haspopup="menu"
-        aria-expanded={open}
-      >
-        {exporting ? exportingLabel(status) : "Export ▾"}
-      </button>
+    <span ref={wrapRef} data-testid="export-menu" className="export-menu">
+      {exporting ? (
+        <ExportProgress {...status} />
+      ) : (
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-testid="export-menu-toggle"
+          onClick={() => setOpen((v) => !v)}
+          aria-haspopup="menu"
+          aria-expanded={open}
+        >
+          Export ▾
+        </button>
+      )}
       {exporting && status.share !== null && (
         <button
           type="button"
@@ -138,14 +132,14 @@ export function ExportMenu({
             overflowY: "auto",
           }}
         >
-          <MenuItem format="png" label="PNG…" meta={pxLabel} {...item} />
+          <MenuItem format="png" label="PNG ▾" meta={pxLabel} {...item} />
           {expanded === "png" && (
             <div className="menu-section">
               {depthChoice}
               <StartButton label="PNG" onClick={() => start("png")} />
             </div>
           )}
-          <MenuItem format="jpeg" label="JPEG…" meta={pxLabel} {...item} />
+          <MenuItem format="jpeg" label="JPEG ▾" meta={pxLabel} {...item} />
           {expanded === "jpeg" && (
             <div className="menu-section">
               <label className="field" style={{ gap: 4 }}>
@@ -173,7 +167,7 @@ export function ExportMenu({
           )}
           <MenuItem
             format="tiff"
-            label="TIFF…"
+            label="TIFF ▾"
             meta={`${pixelLabel(options.tiff)} · ${PIXEL_DPI} dpi`}
             {...item}
           />
@@ -197,7 +191,7 @@ export function ExportMenu({
             data-testid="export-pdf-btn"
             onClick={() => start("pdf")}
           >
-            PDF
+            PDF…
             <span className="export-meta">{pdfLabel}</span>
           </button>
         </div>
@@ -248,7 +242,7 @@ function StartButton({
       data-testid={`export-${label.toLowerCase()}-confirm`}
       onClick={onClick}
     >
-      Export {label}
+      Export {label}…
     </button>
   );
 }
@@ -317,10 +311,15 @@ function Choice<T extends number | boolean>({
   );
 }
 
-function exportingLabel({
+function ExportProgress({
   format,
   share,
-}: ExportStatus & { kind: "exporting" }): string {
-  const percent = share === null ? "" : ` ${Math.floor(share * 100)}%`;
-  return `Exporting ${format}…${percent}`;
+}: ExportStatus & { kind: "exporting" }): JSX.Element {
+  const name = `Exporting ${format}`;
+  return (
+    <span className="export-progress" data-testid="export-progress">
+      <span className="export-progress-name">{name}</span>…
+      {share !== null && ` ${Math.floor(share * 100)}%`}
+    </span>
+  );
 }

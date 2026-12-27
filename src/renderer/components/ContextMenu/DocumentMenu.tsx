@@ -104,7 +104,7 @@ function contentFor(
   switch (target.kind) {
     case "pane":
       return {
-        label: "Canvas",
+        label: "Figure",
         items: <PaneMenu zoom={env.zoom} onAddImages={env.onAddImages} />,
       };
     case "text":

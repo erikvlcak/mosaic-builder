@@ -234,7 +234,7 @@ describe("PropertiesPanel routes by selection", () => {
         onCrop={() => {}}
       />,
     );
-    expect(screen.getByLabelText("Subpanel letter")).toBeTruthy();
+    expect(screen.getByLabelText("Panel letter")).toBeTruthy();
   });
 
   it("teaches double-click in the selected image panel's subtitle", () => {
@@ -283,6 +283,7 @@ describe("PropertiesPanel routes by selection", () => {
       />,
     );
     const hide = screen.getByRole("button", { name: /^Hide$/ });
+    expect(hide.title).toBe("Leave this panel's place blank in exports");
     const del = screen.getByRole("button", { name: /^Delete$/ });
     fireEvent.click(hide);
     expect(dispatch).toHaveBeenCalledWith({
@@ -317,7 +318,12 @@ describe("PropertiesPanel routes by selection", () => {
         onCrop={() => {}}
       />,
     );
-    expect(screen.getByRole("button", { name: /^Show$/ })).toBeTruthy();
+    const show = screen.getByRole("button", { name: /^Show$/ });
+    expect(show.title).toBe(
+      "Show this panel again. An empty one is a gray box in exports.",
+    );
+    // Its name says it all: "Show, pressed" would be the opposite.
+    expect(show.hasAttribute("aria-pressed")).toBe(false);
     expect(screen.queryByRole("button", { name: /^Hide$/ })).toBeNull();
   });
 

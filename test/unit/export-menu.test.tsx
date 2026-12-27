@@ -161,9 +161,10 @@ describe("ExportMenu", () => {
     const onCancel = vi.fn();
     const status = { kind: "exporting", format: "TIFF", share: 0.459 } as const;
     renderMenu(1, { status, onCancel });
-    const toggle = screen.getByTestId<HTMLButtonElement>("export-menu-toggle");
-    expect(toggle.textContent).toBe("Exporting TIFF… 45%");
-    expect(toggle.disabled).toBe(true);
+    expect(screen.getByTestId("export-progress").textContent).toBe(
+      "Exporting TIFF… 45%",
+    );
+    expect(screen.queryByTestId("export-menu-toggle")).toBeNull();
     fireEvent.click(screen.getByTestId("export-cancel"));
     expect(onCancel).toHaveBeenCalledOnce();
   });
@@ -172,9 +173,23 @@ describe("ExportMenu", () => {
     renderMenu(1, {
       status: { kind: "exporting", format: "PNG", share: null },
     });
-    expect(screen.getByTestId("export-menu-toggle").textContent).toBe(
+    expect(screen.getByTestId("export-progress").textContent).toBe(
       "Exporting PNG…",
     );
     expect(screen.queryByTestId("export-cancel")).toBeNull();
+  });
+
+  it("has a … where the save dialog follows, and nowhere else", () => {
+    renderMenu(1);
+    fireEvent.click(screen.getByTestId("export-menu-toggle"));
+    const nameOf = (id: string) =>
+      screen.getByTestId(id).firstChild?.textContent;
+    expect(
+      ["png", "jpeg", "tiff", "pdf"].map((f) => nameOf(`export-${f}-btn`)),
+    ).toEqual(["PNG ▾", "JPEG ▾", "TIFF ▾", "PDF…"]);
+    fireEvent.click(screen.getByTestId("export-png-btn"));
+    expect(screen.getByTestId("export-png-confirm").textContent).toBe(
+      "Export PNG…",
+    );
   });
 });

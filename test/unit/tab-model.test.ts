@@ -17,6 +17,8 @@ function tab(id: string, over: Partial<TabInfo> = {}): TabInfo {
     path: null,
     dirty: false,
     untouched: false,
+    canUndo: false,
+    canRedo: false,
     ...over,
   };
 }

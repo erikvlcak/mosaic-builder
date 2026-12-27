@@ -17,9 +17,12 @@ export function EmptyPanelForm({
           <button
             type="button"
             className="btn"
-            aria-pressed={hidden}
             onClick={onToggleHidden}
-            title="Render this cell empty in exports"
+            title={
+              hidden
+                ? "Show this panel again. An empty one is a gray box in exports."
+                : "Leave this panel's place blank in exports"
+            }
           >
             {hidden ? "Show" : "Hide"}
           </button>
@@ -36,16 +39,13 @@ export function EmptyPanelForm({
       <p
         style={{
           margin: 0,
-          padding: "8px 10px",
-          background: "var(--c-surface-muted)",
-          borderRadius: "var(--r-md)",
           fontSize: 11,
           color: "var(--c-text-muted)",
           lineHeight: 1.4,
         }}
       >
-        Hidden panels render as empty in exports. Delete removes the panel;
-        click the gap to add it back.
+        In exports an empty panel is a gray box, and a hidden one leaves its
+        place blank. Delete removes the panel; click the gap to add it back.
       </p>
     </div>
   );

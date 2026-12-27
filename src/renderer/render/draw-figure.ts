@@ -67,8 +67,6 @@ export interface DrawCtx {
 
 export const PLACEHOLDER_FILL = "#EEEEEE";
 export const PLACEHOLDER_STROKE = "#CCCCCC";
-const PLACEHOLDER_LABEL = "#666666";
-const PLACEHOLDER_CAPTION = "#9AA0A8";
 // Each in several lengths, the longest first: a panel shows the first that fits.
 const DRAG_HINTS = [
   "Drag an image here or click to browse",
@@ -88,8 +86,29 @@ const TEXT_MARGIN = 8;
 // the glare a bright #EEEEEE panel would throw on a dark canvas.
 const PLACEHOLDER_FILL_DARK = "#2A2F37";
 const PLACEHOLDER_STROKE_DARK = "#3A414D";
-const PLACEHOLDER_LABEL_DARK = "#A6ADBA";
-const PLACEHOLDER_CAPTION_DARK = "#7B8494";
+
+export interface PlaceholderColors {
+  fill: string;
+  stroke: string;
+  label: string;
+  caption: string;
+}
+
+/** The texts are readable on their fill, at 4.5 : 1. */
+export const PLACEHOLDER_COLORS: Record<"light" | "dark", PlaceholderColors> = {
+  light: {
+    fill: PLACEHOLDER_FILL,
+    stroke: PLACEHOLDER_STROKE,
+    label: "#666666",
+    caption: "#666B73",
+  },
+  dark: {
+    fill: PLACEHOLDER_FILL_DARK,
+    stroke: PLACEHOLDER_STROKE_DARK,
+    label: "#A6ADBA",
+    caption: "#98A1AF",
+  },
+};
 
 /**
  * Editor-only rendering hints. These affordances (e.g. the "Drag an image
@@ -295,10 +314,10 @@ function drawPlaceholder(
   captions: readonly string[],
   theme: "light" | "dark" = "light",
 ): void {
-  const dark = theme === "dark";
-  ctx.fillStyle = dark ? PLACEHOLDER_FILL_DARK : PLACEHOLDER_FILL;
+  const colors = PLACEHOLDER_COLORS[theme];
+  ctx.fillStyle = colors.fill;
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-  ctx.strokeStyle = dark ? PLACEHOLDER_STROKE_DARK : PLACEHOLDER_STROKE;
+  ctx.strokeStyle = colors.stroke;
   ctx.strokeRect(rect.x + 0.5, rect.y + 0.5, rect.w - 1, rect.h - 1);
 
   const cx = rect.x + rect.w / 2;
@@ -314,13 +333,13 @@ function drawPlaceholder(
   ctx.font = LABEL_FONT;
   const label = fittingText(ctx, labels, rect.w) ?? "";
   const pairs = caption !== undefined && label !== "";
-  ctx.fillStyle = dark ? PLACEHOLDER_LABEL_DARK : PLACEHOLDER_LABEL;
+  ctx.fillStyle = colors.label;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(label, cx, pairs ? cy - 14 : cy);
 
   if (caption !== undefined) {
-    ctx.fillStyle = dark ? PLACEHOLDER_CAPTION_DARK : PLACEHOLDER_CAPTION;
+    ctx.fillStyle = colors.caption;
     ctx.font = CAPTION_FONT;
     ctx.fillText(caption, cx, pairs ? cy + 14 : cy);
   }

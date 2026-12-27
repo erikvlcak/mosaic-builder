@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, onTestFinished, vi } from "vitest";
 import { useRef } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { Popover } from "../../src/renderer/components/Popover/Popover";
@@ -83,5 +83,22 @@ describe("Popover", () => {
     window.removeEventListener("keydown", shortcuts);
     expect(onClose).not.toHaveBeenCalled();
     expect(shortcuts).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["with room for it", 100, 0],
+    ["near the right edge", 850, 1024 - 8 - 264 - 850],
+  ])("stays inside the window %s", (_where, anchorLeft, left) => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(264);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      left: anchorLeft,
+      bottom: 124,
+    } as DOMRect);
+    onTestFinished(() => void vi.restoreAllMocks());
+    render(<Harness open onClose={vi.fn()} />);
+    const { style } = screen.getByRole("dialog");
+    expect(style.left).toBe(`${left}px`);
+    // 768 px high, less the button, the gap of 4 and the margin of 8.
+    expect(style.maxHeight).toBe("632px");
   });
 });

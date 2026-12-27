@@ -89,7 +89,9 @@ export const PC_GLYPHS: ShortcutGlyphs = {
   del: "Delete",
   plus: "Plus",
   minus: "Minus",
-  chord: (...parts) => parts.join("+"),
+  // Windows itself names Ctrl first, and a Mac ⌘ last.
+  chord: (...parts) =>
+    parts.sort((a, b) => Number(b === "Ctrl") - Number(a === "Ctrl")).join("+"),
 };
 
 export function glyphsFor(isMac: boolean): ShortcutGlyphs {

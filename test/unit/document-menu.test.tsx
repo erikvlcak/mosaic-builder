@@ -95,7 +95,7 @@ const beside = () => menuClick(pane(), BESIDE);
 const shiftF10 = (el: Element = document.body) =>
   fireEvent.keyDown(el, { key: "F10", shiftKey: true });
 
-const menu = () => screen.queryByRole("menu", { name: "Canvas" });
+const menu = () => screen.queryByRole("menu", { name: "Figure" });
 const file = () => fileRow("img2.png");
 const isFileSelected = () => file().getAttribute("aria-pressed") === "true";
 const tool = (id: string) => screen.getByTestId(`anno-tool-${id}`);
@@ -303,7 +303,7 @@ describe("the menu around the figure", () => {
     const percent = () =>
       screen.getByLabelText<HTMLInputElement>("Zoom percent").value;
     const isFit = () =>
-      screen.getByTestId("zoom-fit").classList.contains("btn-active");
+      screen.getByTestId("zoom-fit").getAttribute("aria-pressed") === "true";
     const choose = (name: string, keys: string) => {
       beside();
       expect(item(name).textContent).toBe(name + keys);

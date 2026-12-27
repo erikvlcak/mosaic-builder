@@ -114,6 +114,8 @@ describe("useTabs", () => {
         path: null,
         dirty: false,
         untouched: true,
+        canUndo: false,
+        canRedo: false,
       });
     });
     await act(() => hook.result.current.open());
@@ -125,6 +127,8 @@ describe("useTabs", () => {
         path: "/figs/a.mosaic",
         dirty: false,
         untouched: false,
+        canUndo: false,
+        canRedo: false,
       });
       hook.result.current.newTab();
     });
@@ -139,6 +143,8 @@ describe("useTabs", () => {
         path: "/figs/b.mosaic",
         dirty: true,
         untouched: false,
+        canUndo: false,
+        canRedo: false,
       }),
     );
     await act(() => hook.result.current.open());
@@ -157,6 +163,8 @@ describe("useTabs", () => {
         path: null,
         dirty: true,
         untouched: false,
+        canUndo: false,
+        canRedo: false,
       });
     });
     expect(await act(() => hook.result.current.closeTab("t1"))).toBe(false);
@@ -177,6 +185,8 @@ describe("useTabs", () => {
         path: null,
         dirty: true,
         untouched: false,
+        canUndo: false,
+        canRedo: false,
       });
     });
     expect(await act(() => hook.result.current.closeTab("t2"))).toBe(false);
@@ -200,11 +210,15 @@ describe("useTabs", () => {
         path: "/a.mosaic",
         dirty: true,
         untouched: false,
+        canUndo: false,
+        canRedo: false,
       });
       hook.result.current.reportMeta("t2", {
         path: null,
         dirty: true,
         untouched: false,
+        canUndo: false,
+        canRedo: false,
       });
     });
     await act(() => hook.result.current.closeWindow());
@@ -228,11 +242,15 @@ describe("useTabs", () => {
         path: null,
         dirty: true,
         untouched: false,
+        canUndo: false,
+        canRedo: false,
       });
       hook.result.current.reportMeta("t2", {
         path: null,
         dirty: true,
         untouched: false,
+        canUndo: false,
+        canRedo: false,
       });
     });
     await act(() => hook.result.current.closeWindow());
@@ -252,7 +270,13 @@ describe("useTabs", () => {
         h1.edit();
         return true;
       });
-      const meta = { path: null, dirty: true, untouched: false };
+      const meta = {
+        path: null,
+        dirty: true,
+        untouched: false,
+        canUndo: true,
+        canRedo: false,
+      };
       act(() => {
         all.hook.result.current.newTab();
         all.hook.result.current.register("t1", h1);
@@ -297,6 +321,8 @@ describe("useTabs", () => {
           path: "/figs/a.mosaic",
           dirty: true,
           untouched: false,
+          canUndo: false,
+          canRedo: false,
         });
       });
       await act(() => all.hook.result.current.open());
@@ -345,14 +371,38 @@ describe("useTabs", () => {
         path: "/a.mosaic",
         dirty: false,
         untouched: false,
+        canUndo: false,
+        canRedo: false,
       });
       hook.result.current.reportMeta("t2", {
         path: "/b.mosaic",
         dirty: false,
         untouched: false,
+        canUndo: false,
+        canRedo: false,
       });
     });
     expect(hook.result.current.pathsOfOthers("t1")).toEqual(["/b.mosaic"]);
+  });
+
+  const CLEAN = { dirty: false, canUndo: false, canRedo: false };
+
+  it("tells main when a tab gets something to undo", () => {
+    const { api, hook } = setup();
+    const meta = { path: null, dirty: true, untouched: false };
+    for (const canUndo of [false, true]) {
+      act(() =>
+        hook.result.current.reportMeta("t1", {
+          ...meta,
+          canUndo,
+          canRedo: false,
+        }),
+      );
+      expect(api.syncTabs).toHaveBeenLastCalledWith(
+        [expect.objectContaining({ id: "t1", canUndo, canRedo: false })],
+        "t1",
+      );
+    }
   });
 
   it("cycles through the tabs and keeps main's tab list current (B16)", () => {
@@ -368,9 +418,9 @@ describe("useTabs", () => {
     act(() => hook.result.current.select("t2"));
     expect(api.syncTabs).toHaveBeenLastCalledWith(
       [
-        { id: "t1", title: "Untitled", dirty: false },
-        { id: "t2", title: "Untitled 2", dirty: false },
-        { id: "t3", title: "Untitled 3", dirty: false },
+        { id: "t1", title: "Untitled", ...CLEAN },
+        { id: "t2", title: "Untitled 2", ...CLEAN },
+        { id: "t3", title: "Untitled 3", ...CLEAN },
       ],
       "t2",
     );
@@ -388,6 +438,8 @@ describe("useTabs", () => {
         path: "/a.mosaic",
         dirty: true,
         untouched: false,
+        canUndo: false,
+        canRedo: false,
       });
     });
     let closing: Promise<boolean> = Promise.resolve(true);
@@ -420,6 +472,8 @@ describe("useTabs", () => {
         path: null,
         dirty: true,
         untouched: false,
+        canUndo: false,
+        canRedo: false,
       });
     });
     await act(() =>
@@ -452,6 +506,8 @@ describe("useTabs", () => {
         path: "/figs/b.mosaic",
         dirty: false,
         untouched: false,
+        canUndo: false,
+        canRedo: false,
       }),
     );
     await act(() => hook.result.current.open());
@@ -494,6 +550,8 @@ describe("useTabs", () => {
             path: `/${id}.mosaic`,
             dirty: true,
             untouched: false,
+            canUndo: false,
+            canRedo: false,
           });
         }
       });
