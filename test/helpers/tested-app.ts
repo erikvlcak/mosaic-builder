@@ -34,6 +34,10 @@ export function testedApp(userData: () => string): TestedApp {
   let app: ElectronApplication | undefined;
   // Kept, because Playwright gives none for an app that has ended.
   let children: ChildProcess[] = [];
+  // Each test has a folder of its own. Windows can hold the lock file of a
+  // killed app for a moment, and the next one would take itself for a second
+  // copy and quit.
+  let test = 1;
 
   const running = (): ElectronApplication => {
     if (app === undefined) throw new Error("The app isn't running");
@@ -46,9 +50,10 @@ export function testedApp(userData: () => string): TestedApp {
     await Promise.all(children.map(kill));
     children = [];
     app = undefined;
+    test++;
   });
 
-  const args = (): string[] => [`--user-data-dir=${userData()}`, ROOT];
+  const args = (): string[] => [`--user-data-dir=${userData()}-${test}`, ROOT];
 
   return {
     running,
