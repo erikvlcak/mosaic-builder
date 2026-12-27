@@ -2,12 +2,11 @@ import { closeSync, openSync, rmSync } from "node:fs";
 import type { Sharp } from "sharp";
 import type { ExportPicture, PixelRect } from "../../preload/api";
 import type { ExportDepth } from "../../renderer/model/export-size";
-import { openImage, refusing } from "../images/read-image";
+import { openImage, refusing } from "../images/open-image";
+import { PIXELS_AT, withPlainPixels } from "../images/plain-copy";
 import { bytesOf, readFully, writeFully, type FigureFile } from "./figure-file";
 import { resizedRows, type Kernel, type ResizedAxis } from "./resize-16-bit";
 
-/** sharp puts the pixels of an uncompressed BigTIFF here, in one run. */
-const PIXELS_AT = 16;
 /** Pixels turned and written at once. */
 const BLOCK_PIXELS = 1 << 22;
 
@@ -40,6 +39,7 @@ export async function paintPicture(
   copyTurned(figure, picture, shown, part);
   rmSync(scratchPath);
   rmSync(cropPath(scratchPath), { force: true });
+  rmSync(plainPath(scratchPath), { force: true });
 }
 
 /** The whole output pixels the image covers inside its panel. */
@@ -65,9 +65,9 @@ function resizeShownPart(
   scratchPath: string,
 ): Promise<ResizedPart> {
   return refusing(picture.filePath, async () => {
-    const { image, metadata, width, height } = await openImage(
-      picture.filePath,
-      picture.mime,
+    const { image, metadata, width, height } = await withPlainPixels(
+      await openImage(picture.filePath, picture.mime),
+      plainPath(scratchPath),
     );
     const crop = picture.crop ?? { x: 0, y: 0, w: 1, h: 1 };
     const onSide = isOnSide(picture);
@@ -174,6 +174,11 @@ function resized16(
 /** Where a 16-bit crop waits to be resized. */
 function cropPath(scratchPath: string): string {
   return `${scratchPath}.crop`;
+}
+
+/** For an original whose pixels sharp can't read rightly itself. */
+function plainPath(scratchPath: string): string {
+  return `${scratchPath}.plain`;
 }
 
 interface AxisInput {

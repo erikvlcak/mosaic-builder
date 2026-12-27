@@ -120,6 +120,8 @@ export interface ImageHeader {
   bitDepth: 8 | 16;
   /** Only the first page is ever used (large images design D5). */
   pages: number;
+  /** Of a gray file that has more than one: only the first is ever used. */
+  channels?: number;
   calibration?: Calibration;
   /** Instead of `calibration`, when it may describe paper: for the user to say. */
   printScale?: Calibration;
@@ -158,7 +160,7 @@ export interface ReadFailure {
   ok: false;
   /** `missing`: the file is gone. `unreadable`: everything else. */
   reason: "missing" | "unreadable";
-  /** The refusal's phrase, for a log or a tooltip. */
+  /** The refusal's phrase, for the sentence that names the file. */
   message: string;
 }
 

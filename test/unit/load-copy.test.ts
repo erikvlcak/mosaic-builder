@@ -91,6 +91,7 @@ describe("loadCopy", () => {
       expect(await loadCopy("/x/a.png", "image/png")).toEqual({
         ok: false,
         reason,
+        message: "why",
       });
     },
   );
@@ -118,6 +119,7 @@ describe("loadCopy", () => {
     expect(await loadCopy("/x/a.png", "image/png")).toEqual({
       ok: false,
       reason: "unreadable",
+      message: "its picture could not be made",
     });
   });
 });

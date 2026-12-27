@@ -7,6 +7,14 @@ export interface TiffTags {
   /** 1 unsigned integer, 2 signed integer, 3 floating point. */
   sampleFormat: number;
   compression: number;
+  /** What the colours are: 1 gray, 2 RGB, 3 palette, 5 CMYK, 8 CIELab, … */
+  photometric: number;
+  samplesPerPixel: number;
+  /**
+   * What the first channel beyond the colours is: 1 or 2 transparency, 0 the
+   * file doesn't say. Many files leave the tag out.
+   */
+  extraSample: number;
   /** Pixels per `resolutionUnit`, always finite: x/0 counts as no tag. */
   xResolution?: number;
   yResolution?: number;
@@ -78,6 +86,9 @@ export async function readTiffTags(filePath: string): Promise<TiffTags> {
       bitsPerSample: (await firstValue(table, 258)) ?? 8,
       sampleFormat: (await firstValue(table, 339)) ?? 1,
       compression: (await firstValue(table, 259)) ?? 1,
+      photometric: (await firstValue(table, 262)) ?? 1,
+      samplesPerPixel: (await firstValue(table, 277)) ?? 1,
+      extraSample: (await firstValue(table, 338)) ?? 0,
       ...(xResolution !== undefined && Number.isFinite(xResolution)
         ? { xResolution }
         : {}),

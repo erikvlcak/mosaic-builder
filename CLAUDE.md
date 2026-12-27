@@ -257,6 +257,11 @@ the open folders, in a hidden folder or one that can't be read, or gone.
 - `read-image.ts` reads headers and makes the working copies and the previews.
   A file it can't use is refused with an `ImageRefusedError`, whose reason the
   user reads. The code `unread` means that nothing is known about the file.
+- `open-image.ts` is the only place that opens a file with `sharp`, so that all
+  readers refuse the same ones. **Before a read of the pixels, the image goes
+  through `plain-copy.ts`** (`usingPlainPixels`, or `withPlainPixels` in an
+  export): `sharp` takes a second stain or a saved selection for transparency,
+  and leaves out the profile of 16-bit gray (`gray-profile.ts`).
 - `tiff-tags.ts` reads a TIFF's tags itself, before `sharp` sees the file:
   `sharp` rounds the resolution, which calibration comes from, and decodes
   some formats wrongly without an error.

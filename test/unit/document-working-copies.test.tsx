@@ -293,6 +293,27 @@ describe("pictures follow the pool", () => {
     expect(good?.closed).toBe(false);
   });
 
+  it("says why images can't be read in one toast, and only once", async () => {
+    drawApp();
+    await addToPanel("cut.png");
+    await addImages("locked.png");
+    await answer(0, { ok: false, reason: "unreadable", message: "it is cut" });
+    expect(screen.queryByText(/can't be shown/)).toBeNull();
+    const locked = "you don't have permission to read it";
+    await answer(1, { ok: false, reason: "unreadable", message: locked });
+    const said = () => screen.queryAllByText(/can't be shown/);
+    expect(said().map((toast) => toast.textContent)).toEqual([
+      "cut.png can't be shown: it is cut.\n" +
+        `locked.png can't be shown: ${locked}.`,
+    ]);
+
+    // Coming back to the window tries both again.
+    fireEvent.focus(window);
+    await answer(2, { ok: false, reason: "unreadable", message: "it is cut" });
+    await answer(3, { ok: false, reason: "unreadable", message: locked });
+    expect(said()).toHaveLength(1);
+  });
+
   it("closes every bitmap of a closed tab", async () => {
     drawApp();
     await addToPanel("a.png");

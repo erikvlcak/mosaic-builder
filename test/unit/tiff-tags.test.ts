@@ -115,9 +115,28 @@ describe("readTiffTags", () => {
       bitsPerSample: 16,
       sampleFormat: 2,
       compression: 5,
+      photometric: 1,
+      samplesPerPixel: 1,
+      extraSample: 0,
       xResolution: 3907.6884,
       yResolution: 3907.6884,
       resolutionUnit: 3,
+    });
+  });
+
+  it("reads what the channels are", async () => {
+    const tags = await tagsOf(
+      gray8({
+        photometric: 2,
+        channels: 5,
+        extraSamples: [2, 0],
+        pixels: new Uint8Array(20),
+      }),
+    );
+    expect(tags).toMatchObject({
+      photometric: 2,
+      samplesPerPixel: 5,
+      extraSample: 2,
     });
   });
 
@@ -127,6 +146,9 @@ describe("readTiffTags", () => {
       bitsPerSample: 8,
       sampleFormat: 1,
       compression: 1,
+      photometric: 1,
+      samplesPerPixel: 1,
+      extraSample: 0,
       resolutionUnit: 1,
     });
   });
