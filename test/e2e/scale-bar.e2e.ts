@@ -136,6 +136,8 @@ it("measures a scale on the zoomed picture, then places the bar with Enter", asy
   await page.getByTestId("anno-tool-scalebar").click();
   await clickNearCorner();
   const popover = page.getByRole("dialog", { name: "New scale bar" });
+  // One frame after the click, and a test types faster than that.
+  await popover.locator("input:focus").waitFor();
   await page.keyboard.type("0");
   await page.keyboard.press("Enter");
   await popover.getByRole("alert").waitFor();

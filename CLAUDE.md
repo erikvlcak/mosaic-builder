@@ -301,6 +301,13 @@ components own no gestures: `FrameChrome` (scrim + chip + zoom readout),
 no Electron zoom roles, no in-page keydown binding). Placement tools are
 one-shot stamps (auto-return to Select; `Shift`+place keeps them armed).
 
+Whether a key is for the focused control or for the figure is decided only by
+`ownsKey` (`interaction/key-owner.ts`). A click leaves the focus on a control,
+but the user goes on with the figure, so what a control gets depends on whether
+it was reached with Tab. Don't use `:focus-visible` for that: Chromium sets it
+with the first key after a click. Undo during a drag ends it through a
+`pointercancel` (`interaction/useOpenDrag.ts`), so every drag has to handle that.
+
 ### Windows (`components/Modals/Dialog.tsx`)
 
 Every window over the app is a `Dialog`. It has the focus and the keyboard:

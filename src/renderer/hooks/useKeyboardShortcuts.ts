@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { isPressedByEnter } from "../interaction/hit-test";
+import { ownsKey } from "../interaction/key-owner";
 
 export interface ShortcutHandlers {
   onMerge: () => void;
@@ -26,13 +26,6 @@ export interface ShortcutHandlers {
   onRedo?: () => void;
 }
 
-function isTypingTarget(t: EventTarget | null): boolean {
-  if (!(t instanceof HTMLElement)) return false;
-  if (t.isContentEditable) return true;
-  const tag = t.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-}
-
 /**
  * `enabled` is false while the document is a background tab (design D15) or
  * behind an open window, so only what the user sees answers.
@@ -54,7 +47,7 @@ export function useKeyboardShortcuts(
         !e.altKey &&
         (e.key === "z" || e.key === "Z");
       if (isModZ) {
-        if (isTypingTarget(e.target)) return;
+        if (ownsKey(e)) return;
         e.preventDefault();
         if (e.shiftKey) {
           if (handlers.onRedo) handlers.onRedo();
@@ -67,7 +60,7 @@ export function useKeyboardShortcuts(
       // the View menu (accelerators consume the keystroke and arrive as
       // MENU_EVENTS). A second in-page binding would double-fire.
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (isTypingTarget(e.target)) return;
+      if (ownsKey(e)) return;
       if (e.key === "m" || e.key === "M") {
         e.preventDefault();
         handlers.onMerge();
@@ -101,7 +94,6 @@ export function useKeyboardShortcuts(
           if (!consumed) handlers.onUnplacePanel?.();
         }
       } else if (e.key === "Enter") {
-        if (isPressedByEnter(e.target)) return;
         if (handlers.onEnterFrame) handlers.onEnterFrame();
       } else if (e.key === "Escape") {
         handlers.onEscape();

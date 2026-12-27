@@ -37,6 +37,8 @@ export const TRANSIENT_ACTIONS: ReadonlySet<FigureAction["type"]> = new Set([
 
 interface HistoryControls {
   undo: (this: void) => void;
+  /** Drops what is uncommitted. Undo and Redo keep their steps. */
+  revert: (this: void) => void;
   redo: (this: void) => void;
   /**
    * Push the *current* state onto the undo stack. Call this on
@@ -102,6 +104,7 @@ type CombinedAction =
   | { kind: "dispatch"; action: FigureAction }
   | { kind: "insert"; action: FigureAction }
   | { kind: "undo" }
+  | { kind: "revert" }
   | { kind: "redo" }
   | { kind: "commit"; isPause?: boolean }
   | { kind: "openFolders"; open: readonly string[] }
@@ -188,6 +191,8 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
         return c;
       }
       return sealed(c);
+    case "revert":
+      return c.state === c.lastCommitted ? c : { ...c, state: c.lastCommitted };
     case "undo": {
       // First flush any uncommitted transient changes so undo affects them too.
       const base = sealed(c);
@@ -284,6 +289,9 @@ export function useHistoryReducer(
   const undo = useCallback((): void => {
     dispatchCombined({ kind: "undo" });
   }, [dispatchCombined]);
+  const revert = useCallback((): void => {
+    dispatchCombined({ kind: "revert" });
+  }, [dispatchCombined]);
   const redo = useCallback((): void => {
     dispatchCombined({ kind: "redo" });
   }, [dispatchCombined]);
@@ -337,6 +345,7 @@ export function useHistoryReducer(
   const ctrlRef = useRef<HistoryControls | null>(null);
   ctrlRef.current = {
     undo,
+    revert,
     redo,
     commit,
     commitPause,

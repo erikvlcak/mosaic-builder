@@ -9,7 +9,8 @@ import {
   snapTransform,
   type PanelRect,
 } from "../render/coords";
-import { isInContextMenu, isMenuPress, isPressedByEnter } from "./hit-test";
+import { isInContextMenu, isMenuPress } from "./hit-test";
+import { isTypingTarget, ownsKey } from "./key-owner";
 import { resolvePointerDown } from "./resolve";
 
 /** Zoom multiplier for the +/− key steps in Frame mode. */
@@ -33,13 +34,6 @@ export interface FrameGestures {
   wheelPan: (dx: number, dy: number) => void;
   /** Wire into useViewportGestures' onFrameWheelZoom. */
   wheelZoom: (e: { deltaY: number; clientX: number; clientY: number }) => void;
-}
-
-function isTypingTarget(t: EventTarget | null): boolean {
-  if (!(t instanceof HTMLElement)) return false;
-  if (t.isContentEditable) return true;
-  const tag = t.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
 
 /**
@@ -298,7 +292,7 @@ export function useFrameGestures(args: {
     if (!active) return;
 
     function onKeyDown(e: KeyboardEvent): void {
-      if (isTypingTarget(e.target)) return;
+      if (ownsKey(e)) return;
       // This runs before the open menu can stop its own keys.
       if (isInContextMenu(e.target)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return; // ⌘-chords stay global
@@ -315,7 +309,6 @@ export function useFrameGestures(args: {
           cur.onExit();
           return;
         case "Enter":
-          if (isPressedByEnter(e.target)) return;
           e.preventDefault();
           e.stopPropagation();
           cur.onExit();
