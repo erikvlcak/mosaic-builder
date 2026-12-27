@@ -7,7 +7,8 @@ import type {
 import { bulkUpdateAnnos, updateAnnotation } from "../../model/figure-actions";
 import { GLYPHS } from "../../platform/shortcuts";
 import { canFillSymbol } from "../../symbols/library";
-import { firstColor } from "../Properties/MultiAnnoForm";
+import { SYMBOL_SIZE_LIMITS, TEXT_SIZE_LIMITS } from "../../model/annotations";
+import { commonColor } from "../Properties/MultiAnnoForm";
 import { BoldItalicButtons } from "../Properties/inputs/BoldItalicButtons";
 import { ColorField } from "../Properties/inputs/ColorField";
 import { TextField } from "../Properties/inputs/TextField";
@@ -56,8 +57,7 @@ export function TextMenu({
         label="Size"
         value={anno.sizePt}
         step={1}
-        min={4}
-        max={144}
+        {...TEXT_SIZE_LIMITS}
         unit="pt"
         onChange={(sizePt) => patch({ sizePt })}
       />
@@ -114,8 +114,7 @@ export function SymbolMenu({
         label="Size"
         value={Math.round(anno.sizePx)}
         step={4}
-        min={4}
-        max={2000}
+        {...SYMBOL_SIZE_LIMITS}
         unit="px"
         onChange={(sizePx) => patch({ sizePx })}
       />
@@ -158,7 +157,7 @@ export function SeveralMenu({
           <MenuFields>
             <ColorField
               label="Color"
-              value={firstColor(own)}
+              value={commonColor(own)}
               onChange={(color) =>
                 env.dispatch(bulkUpdateAnnos(ids, { color }))
               }

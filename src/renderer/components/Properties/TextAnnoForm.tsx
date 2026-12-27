@@ -1,5 +1,5 @@
 import type { Dispatch, Ref } from "react";
-import type { TextAnnotation } from "../../model/annotations";
+import { TEXT_SIZE_LIMITS, type TextAnnotation } from "../../model/annotations";
 import type { FigureAction } from "../../model/figure-actions";
 import { updateAnnotation, removeAnnotation } from "../../model/figure-actions";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
@@ -47,8 +47,7 @@ export function TextAnnoForm({
       <NumberField
         label="Size (pt)"
         value={anno.sizePt}
-        min={4}
-        max={144}
+        {...TEXT_SIZE_LIMITS}
         onChange={(sizePt) => patch({ sizePt })}
         onBlur={commit.flush}
       />

@@ -85,6 +85,10 @@ export interface TextAnnotation extends BaseAnnotation {
   halo?: boolean;
 }
 
+/** Of `sizePt` and `sizePx`, for every field that sets one. */
+export const TEXT_SIZE_LIMITS = { min: 4, max: 144 };
+export const SYMBOL_SIZE_LIMITS = { min: 4, max: 2000 };
+
 export interface SymbolAnnotation extends BaseAnnotation {
   kind: "symbol";
   /** Id into SYMBOL_LIBRARY (see src/renderer/symbols/library.ts). */

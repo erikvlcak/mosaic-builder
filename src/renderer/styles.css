@@ -337,6 +337,9 @@ body {
   background: repeating-conic-gradient(#c8c8c8 0 25%, #ffffff 0 50%) 0 0 / 8px
     8px !important;
 }
+.input-color.is-mixed::-webkit-color-swatch {
+  background: linear-gradient(135deg, #ffffff 50%, #808080 50%) !important;
+}
 
 .field {
   display: flex;

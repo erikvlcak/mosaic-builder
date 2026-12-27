@@ -180,7 +180,7 @@ describe("the items and their undo steps", () => {
 
   it("colors the text and symbols of several in one step", () => {
     open(bar("b1"), label("t1"), symbol("shape-square"));
-    expect(color().value).toBe("#ff0000");
+    expect(color().className).toContain("is-mixed");
     pick("#00aa00");
     pick("#00bb00");
     fireEvent.change(color());
