@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
+import { ownsKey } from "./key-owner";
 
 /**
  * `Space` = the hand tool (as in Figma/Photoshop/Excalidraw): while held,
@@ -31,35 +32,31 @@ export function InteractionProvider({
 
 /**
  * Owns the global Space-key listeners and returns the live held state.
- * We don't steal Space from form fields (text input, scalebar number,
- * etc.); a window blur clears the held state defensively in case keyup
+ * We don't steal Space from a text field, or from a button reached with Tab; a
+ * window blur clears the held state defensively in case keyup
  * is missed.
  */
 export function useSpaceHeldState(enabled = true): boolean {
   const [spaceHeld, setSpaceHeld] = useState(false);
   useEffect(() => {
     if (!enabled) return;
-    function isFormElementFocused(): boolean {
-      const el = document.activeElement;
-      if (el === null) return false;
-      if (el instanceof HTMLInputElement) return true;
-      if (el instanceof HTMLTextAreaElement) return true;
-      if (el instanceof HTMLSelectElement) return true;
-      if (el instanceof HTMLElement && el.isContentEditable) return true;
-      return false;
-    }
+    let isHeld = false;
     function onKeyDown(e: KeyboardEvent): void {
       if (e.code !== "Space") return;
-      if (isFormElementFocused()) return;
-      if (e.repeat) return;
+      // Also the repeated ones, wherever the focus is by now: each of them can
+      // scroll the pane or press the button that was clicked last.
+      if (!isHeld && ownsKey(e)) return;
       e.preventDefault();
+      isHeld = true;
       setSpaceHeld(true);
     }
     function onKeyUp(e: KeyboardEvent): void {
       if (e.code !== "Space") return;
+      isHeld = false;
       setSpaceHeld(false);
     }
     function onBlur(): void {
+      isHeld = false;
       setSpaceHeld(false);
     }
     window.addEventListener("keydown", onKeyDown);

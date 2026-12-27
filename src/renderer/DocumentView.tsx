@@ -132,6 +132,7 @@ import { routeDocumentMenuEvent } from "./hooks/useMenuEvents";
 import { useFigureExport } from "./hooks/useFigureExport";
 import { useOpenFields } from "./hooks/useOpenFields";
 import { changeTyping } from "./hooks/change-typing";
+import { useOpenDrag } from "./interaction/useOpenDrag";
 import { usePlaceableFiles } from "./hooks/usePlaceableFiles";
 import { useOriginalFiles } from "./hooks/useOriginalFiles";
 import { useWorkingCopies } from "./hooks/useWorkingCopies";
@@ -654,6 +655,9 @@ export const DocumentView = memo(function DocumentView({
 
   const onPanelSingleClick = useCallback(
     (panelId: string) => {
+      setSelectedAnnotationIds((ids) =>
+        ids.size === 0 ? ids : emptySelection(),
+      );
       const panel = stateRef.current.panels.find((p) => p.id === panelId);
       const isEmpty = panel !== undefined && isEmptyPanel(panel);
       // Files that are selected go into it, as in a drop.
@@ -846,15 +850,16 @@ export const DocumentView = memo(function DocumentView({
     setPanelInteraction({ mode: "selected", panelId: focusedPanelId });
   }, [focusedPanelId, dispatch, history]);
 
+  const cancelDrag = useOpenDrag(hasKeys, history.revert);
   // The Edit menu reaches the figure behind a window too. There, only what is
   // being typed in the window can be undone.
   const onUndo = (): void => {
     if (isModalOpen) changeTyping("undo");
-    else if (!openFields.undo()) history.undo();
+    else if (!cancelDrag() && !openFields.undo()) history.undo();
   };
   const onRedo = (): void => {
     if (isModalOpen) changeTyping("redo");
-    else if (!openFields.redo()) history.redo();
+    else if (!cancelDrag() && !openFields.redo()) history.redo();
   };
 
   const ignore = (): void => {};
@@ -875,10 +880,13 @@ export const DocumentView = memo(function DocumentView({
           onMerge,
           onUnmerge,
           onEscape,
-          onRotate90,
-          onFlipH,
-          onFlipV,
-          onResetTransform,
+          // The picture can still be selected behind a label.
+          ...(selectedAnnotationIds.size === 0 && {
+            onRotate90,
+            onFlipH,
+            onFlipV,
+            onResetTransform,
+          }),
           onDeleteAnnotation,
           onUnplacePanel,
           onEnterFrame,
