@@ -13,6 +13,7 @@ import type {
   ExportJob,
   ExportReport,
 } from "../../src/main/export/export-protocol";
+import { FigureFile } from "../../src/main/export/figure-file";
 import { createExportRun } from "../../src/main/export/run-export";
 import type {
   ExportFormat,
@@ -300,6 +301,35 @@ describe("with the real work behind it", () => {
     const running = runExportProcess(realProcess, job, () => {});
     await expect(running.finish()).rejects.toThrow(
       "gone.png could not be opened: the file is missing",
+    );
+    logged.mockRestore();
+  });
+
+  it("says that the disk is full, also when a little is free", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const full = Object.assign(new Error("ENOSPC: no space left, write"), {
+      code: "ENOSPC",
+    });
+    const write = vi
+      .spyOn(FigureFile.prototype, "blend")
+      .mockImplementation(() => {
+        throw full;
+      });
+    const running = runExportProcess(realProcess, job, () => {});
+    await expect(running.addOverlay(OVERLAY)).rejects.toThrow(
+      /^the disk is full$/,
+    );
+    write.mockRestore();
+    logged.mockRestore();
+  });
+
+  it("says that the folder is gone, without its working file's name", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    job.format = "png";
+    job.outPath = inDir("pulled-out/mosaic-export.partial");
+    const running = runExportProcess(realProcess, job, () => {});
+    await expect(running.finish()).rejects.toThrow(
+      /^the folder or its drive is gone$/,
     );
     logged.mockRestore();
   });

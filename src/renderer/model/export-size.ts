@@ -3,7 +3,7 @@ export const MAX_EXPORT_PX = 268_000_000;
 /** JPEG can't hold a longer side, and one rule serves all four formats. */
 export const MAX_EXPORT_SIDE_PX = 65_500;
 
-export const TIFF_DPI = 300;
+export const PIXEL_DPI = 300;
 /** Makes a typical ~1200 px figure 7.5" wide, a journal's full column. */
 export const PDF_DPI = 160;
 

@@ -1,4 +1,4 @@
-import { statfsSync } from "node:fs";
+import { existsSync, statfsSync } from "node:fs";
 import path from "node:path";
 import type { ExportLayout } from "../../preload/api";
 import { ImageRefusedError } from "../images/refused";
@@ -7,6 +7,7 @@ import { encodeJpeg, encodePdf, encodePng } from "./encode";
 import type { ExportCommand, ExportJob, ExportReport } from "./export-protocol";
 import { FigureFile } from "./figure-file";
 import { paintPicture } from "./paint-picture";
+import { DISK_FULL, FOLDER_GONE, isDiskFull } from "./write-problems";
 
 /** The part of an export spent on the panels, the rest being the encoding. */
 const PAINTING_SHARE = { tiff: 1, jpeg: 0.8, png: 0.5, pdf: 0.5 } as const;
@@ -123,13 +124,15 @@ async function encode(
 }
 
 /**
- * sharp doesn't say that a disk is full, and its error would put the blame on
- * the image it was reading.
+ * sharp doesn't always say that a disk is full, and its error would put the
+ * blame on the image it was reading.
  */
 function failureMessage(err: unknown, job: ExportJob | undefined): string {
   const folders =
     job === undefined ? [] : [job.scratchDir, path.dirname(job.outPath)];
-  if (folders.some(isFull)) return "the disk is full";
+  if (isDiskFull(err) || folders.some(isFull)) return DISK_FULL;
+  // The system would name a working file that the user never made.
+  if (!folders.every((folder) => existsSync(folder))) return FOLDER_GONE;
   return messageOf(err);
 }
 

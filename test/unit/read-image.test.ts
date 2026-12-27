@@ -313,11 +313,12 @@ describe("channels beyond the colours", () => {
   it("leave nothing behind in the temporary folder", async () => {
     const file = await saved("extra.tif", filled([100, 200]));
     const ours = async () =>
-      (await readdir(tmpdir())).filter((f) => f.startsWith("mosaic-picture-"));
-    const before = await ours();
+      (await readdir(tmpdir())).filter((f) =>
+        f.startsWith(`mosaic-picture-${process.pid}-`),
+      );
     await makeWorkingCopy(file, TIFF);
     await preview(file, TIFF);
-    expect(await ours()).toEqual(before);
+    expect(await ours()).toEqual([]);
   });
 });
 

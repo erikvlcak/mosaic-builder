@@ -179,6 +179,7 @@ export function App(): JSX.Element {
           onRegister={tabs.register}
           onMetaChange={tabs.reportMeta}
           pathsOfOthers={tabs.pathsOfOthers}
+          picturesInUse={tabs.picturesInUse}
         />
       ))}
       {tabMenu !== null && (

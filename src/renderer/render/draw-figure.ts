@@ -139,7 +139,8 @@ export function drawFigure(
     if (panel.kind === "image") {
       const bitmap = images.get(panel.imageId);
       if (bitmap !== undefined) {
-        drawPanelImage(ctx, bitmap, rect, panel.transform);
+        const original = pool.get(panel.imageId) ?? bitmap;
+        drawPanelImage(ctx, bitmap, original, rect, panel.transform);
       } else {
         const notice = pictureNotice(panel.imageId, opts);
         drawPlaceholder(
@@ -201,21 +202,22 @@ function drawAnnotationLayer(
   });
 }
 
+/**
+ * The crop, fit, pan, zoom, rotation and flip are worked out in the original's
+ * pixels, as everywhere else. A working copy has whole pixels, so its sides
+ * have a slightly other proportion, and by them a long image would be drawn
+ * up to half a panel off the place it has in an exported file.
+ */
 function drawPanelImage(
   ctx: DrawCtx,
   bitmap: ImageBitmap,
+  original: { width: number; height: number },
   rect: PanelRect,
   t: PanelTransform,
 ): void {
-  // Crop sub-rect in source-px (defaults to the full bitmap when absent).
-  // The fit/pan/zoom/rotation/flip math operates on the cropped slice as
-  // if it were the source — substitute (cw, ch) for (bitmap.w, bitmap.h)
-  // throughout, then the final drawImage uses the 9-arg source-rect form
-  // to draw only the cropped pixels at the equivalent destination box.
-  const sx = t.crop !== undefined ? t.crop.x * bitmap.width : 0;
-  const sy = t.crop !== undefined ? t.crop.y * bitmap.height : 0;
-  const cw = t.crop !== undefined ? t.crop.w * bitmap.width : bitmap.width;
-  const ch = t.crop !== undefined ? t.crop.h * bitmap.height : bitmap.height;
+  const crop = t.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+  const cw = crop.w * original.width;
+  const ch = crop.h * original.height;
 
   ctx.save();
   // Clip to the panel rect so pan/zoom never bleed into the gutter.
@@ -242,7 +244,17 @@ function drawPanelImage(
   }
   ctx.translate(-cw / 2, -ch / 2);
 
-  ctx.drawImage(bitmap, sx, sy, cw, ch, 0, 0, cw, ch);
+  ctx.drawImage(
+    bitmap,
+    crop.x * bitmap.width,
+    crop.y * bitmap.height,
+    crop.w * bitmap.width,
+    crop.h * bitmap.height,
+    0,
+    0,
+    cw,
+    ch,
+  );
   ctx.restore();
 }
 

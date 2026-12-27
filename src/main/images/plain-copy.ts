@@ -1,8 +1,9 @@
 import { closeSync, openSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { bytesOf, readFully, writeFully } from "../export/figure-file";
+import { makeWorkingFolder } from "../working-folders";
 import { srgbSamples } from "./gray-profile";
 import { openedWith, type OpenedImage } from "./open-image";
 
@@ -49,7 +50,7 @@ export async function usingPlainPixels<T>(
   opened: OpenedImage,
   work: (plain: OpenedImage) => Promise<T>,
 ): Promise<T> {
-  const folder = await mkdtemp(path.join(tmpdir(), "mosaic-picture-"));
+  const folder = await makeWorkingFolder(tmpdir(), "picture");
   try {
     return await work(await withPlainPixels(opened, path.join(folder, "copy")));
   } finally {

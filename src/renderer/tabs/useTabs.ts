@@ -47,6 +47,8 @@ export interface DocumentHandle {
   fileVersion: () => string | null;
   applyLoaded: (r: LoadedProject) => void;
   openFolder: (folder: string) => void;
+  /** The files of its images. */
+  pictures: () => string[];
 }
 
 export interface UseTabsDeps {
@@ -78,6 +80,8 @@ export interface Tabs {
   handleOf: (id: string) => DocumentHandle | undefined;
   /** The project files that the other tabs have. */
   pathsOfOthers: (id: string) => string[];
+  /** The files of all tabs' images, each once. */
+  picturesInUse: () => string[];
   newTab: () => void;
   select: (id: string) => void;
   cycle: (dir: 1 | -1) => void;
@@ -199,6 +203,13 @@ export function useTabs({
       live.current.infos.flatMap((t) =>
         t.id === id || t.path === null ? [] : [t.path],
       ),
+    [],
+  );
+
+  const picturesInUse = useCallback(
+    () => [
+      ...new Set([...handles.current.values()].flatMap((h) => h.pictures())),
+    ],
     [],
   );
 
@@ -415,6 +426,7 @@ export function useTabs({
     activeHandle,
     handleOf,
     pathsOfOthers,
+    picturesInUse,
     newTab,
     select,
     cycle,

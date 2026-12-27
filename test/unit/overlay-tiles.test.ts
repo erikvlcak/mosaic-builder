@@ -29,13 +29,24 @@ const FIGURE: Figure = {
 };
 const SIZE = fullExportSize(1000, 600, 5);
 
+const TILE_WIDTH = 4096;
+
 /** Where the figure has something on top, in px of the finished file. */
 let drawn: { x: number; y: number }[];
 let onTile: () => void;
 
+/** Something in each of the four tiles. */
+const CORNERS = [
+  { x: 0, y: 0 },
+  { x: 4999, y: 0 },
+  { x: 0, y: 2999 },
+  { x: 4999, y: 2999 },
+];
+
 // Marks `drawn` when the text annotation is drawn, and keeps the marks
 // until it is cleared.
 class FakeCanvas {
+  private scale = 1;
   private corner = { x: 0, y: 0 };
   private marks: { x: number; y: number }[] = [];
   constructor(
@@ -46,7 +57,9 @@ class FakeCanvas {
     const own: Record<string, unknown> = {
       setTransform: (scale: number, ...rest: number[]) => {
         const [, , , x = 0, y = 0] = rest;
-        if (scale === SIZE.scale) this.corner = { x: -x, y: -y };
+        if (scale === undefined || rest.length === 0) return;
+        this.scale = scale;
+        this.corner = { x: -x, y: -y };
       },
       clearRect: () => {
         this.marks = [];
@@ -54,10 +67,16 @@ class FakeCanvas {
       measureText: () => ({ width: 0 }),
       fillText: () => {
         const { x, y } = this.corner;
-        this.marks.push(...drawn.map((p) => ({ x: p.x - x, y: p.y - y })));
+        const by = this.scale / SIZE.scale;
+        this.marks.push(
+          ...drawn.map((p) => ({
+            x: Math.floor(p.x * by) - x,
+            y: Math.floor(p.y * by) - y,
+          })),
+        );
       },
       getImageData: (_x: number, _y: number, width: number, height: number) => {
-        onTile();
+        if (this.width === TILE_WIDTH) onTile();
         const data = new Uint8ClampedArray(width * height * 4);
         for (const { x, y } of this.marks) {
           if (x < 0 || y < 0 || x >= width || y >= height) continue;
@@ -112,8 +131,30 @@ describe("sendOverlay", () => {
     expect(await sent()).toEqual([]);
   });
 
-  it("gives other tasks a turn after each tile, also a blank one", async () => {
-    drawn = [];
+  // Each reading takes 32 MB, which a large figure adds up to gigabytes.
+  it("reads no tile that nothing is near", async () => {
+    drawn = [{ x: 10, y: 20 }];
+    let tiles = 0;
+    onTile = () => {
+      tiles += 1;
+    };
+    expect(await sent()).toHaveLength(1);
+    expect(tiles).toBe(1);
+  });
+
+  // Text can come out a little wider at one size than at another.
+  it("reads a tile that something ends just before", async () => {
+    drawn = [{ x: 4096 - 100, y: 20 }];
+    let tiles = 0;
+    onTile = () => {
+      tiles += 1;
+    };
+    expect(await sent()).toHaveLength(1);
+    expect(tiles).toBe(2);
+  });
+
+  it("gives other tasks a turn after each tile", async () => {
+    drawn = CORNERS;
     const order: string[] = [];
     onTile = () => {
       order.push("tile");
@@ -123,8 +164,8 @@ describe("sendOverlay", () => {
     expect(order).toEqual(Array(4).fill(["tile", "other task"]).flat());
   });
 
-  it("stops at the next tile after a cancel, also between blank ones (B14)", async () => {
-    drawn = [];
+  it("stops at the next tile after a cancel (B14)", async () => {
+    drawn = CORNERS;
     let tiles = 0;
     onTile = () => {
       tiles += 1;
@@ -132,7 +173,7 @@ describe("sendOverlay", () => {
     const send = vi.fn(() => Promise.resolve(true));
     await sendOverlay(FIGURE, new Map(), SIZE, send, () => tiles === 2);
     expect(tiles).toBe(2);
-    expect(send).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
   it("stops when the export has ended", async () => {

@@ -111,6 +111,8 @@ function setUp(change: Partial<Params> = {}, side = 100) {
       pushToast: push,
       onMissing,
       onChanged,
+      picturesInUse: () => ["/pics/of-another-tab.tif"],
+      projectPath: null,
       ...change,
     }),
   );
@@ -140,12 +142,20 @@ describe("useFigureExport", () => {
           stamp: STAMP,
         },
       ],
+      picturesInUse: ["/pics/of-another-tab.tif"],
       defaultName: "mosaic-figure.png",
     });
     expect([layout.width, layout.height]).toEqual([800, 600]);
     expect(layout.panels).toHaveLength(1);
     expect(toasts()).toEqual([{ kind: "success", message: "Saved panel.png" }]);
     expect(result.current.status).toEqual({ kind: "idle" });
+  });
+
+  it("suggests the name of the project", async () => {
+    const projectPath = "/figures/fig-3.western.mosaic";
+    const { result } = setUp({ projectPath });
+    await act(() => result.current.run("jpeg"));
+    expect(requests[0]!.defaultName).toBe("fig-3.western.jpg");
   });
 
   it("uses the tab's depth for PNG and TIFF only, and its quality for JPEG", async () => {
@@ -326,6 +336,22 @@ describe("useFigureExport: originals", () => {
       { kind: "error", message: "Export stopped: a.tif is missing." },
     ]);
     expect(onMissing).toHaveBeenCalledWith([image("a")]);
+  });
+
+  it("stops at the end for a file that changed while it ran", async () => {
+    const changed = [{ imageId: "a", header: null }];
+    finish = () =>
+      Promise.resolve({
+        ok: false,
+        reason: "originals",
+        missing: [],
+        changed,
+      });
+    const { result } = setUp();
+    await act(() => result.current.run("png"));
+    expect(toasts().map((t) => t.kind)).toEqual(["error"]);
+    expect(toasts()[0]!.message).toContain("a.tif changed on disk");
+    expect(onChanged).toHaveBeenCalledWith(changed);
   });
 
   const RELOADED =

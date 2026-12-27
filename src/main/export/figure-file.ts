@@ -1,6 +1,6 @@
 import { closeSync, openSync, readSync, writeSync } from "node:fs";
 import type { ExportOverlay, PixelRect, Rgb } from "../../preload/api";
-import { TIFF_DPI, type ExportDepth } from "../../renderer/model/export-size";
+import { PIXEL_DPI, type ExportDepth } from "../../renderer/model/export-size";
 
 export interface FigureFileOptions {
   width: number;
@@ -201,8 +201,8 @@ function tiffHeader(
     [277, SHORT, [CHANNELS]],
     [278, LONG, [rowsPerStrip]],
     [279, LONG, new Array<number>(strips).fill(rowsPerStrip * rowBytes)],
-    [282, RATIONAL, [TIFF_DPI, 1]],
-    [283, RATIONAL, [TIFF_DPI, 1]],
+    [282, RATIONAL, [PIXEL_DPI, 1]],
+    [283, RATIONAL, [PIXEL_DPI, 1]],
     [296, SHORT, [2]],
   ];
   const tableBytes = 8 + 2 + tags.length * 12 + 4;

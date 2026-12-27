@@ -82,6 +82,18 @@ describe("encodePng", () => {
   });
 });
 
+/** As the TIFF: a figure is then as large in a document from any of them. */
+it("says 300 dpi in a PNG and a JPEG", async () => {
+  await withFigure({}, async (figure) => {
+    await encodePng(figure, inDir("dpi.png"), () => {});
+    await encodeJpeg(figure, inDir("dpi.jpg"), 90);
+    for (const name of ["dpi.png", "dpi.jpg", "figure.tif"]) {
+      const { density } = await sharp(inDir(name)).metadata();
+      expect([name, Math.round(density!)]).toEqual([name, 300]);
+    }
+  });
+});
+
 describe("encodeJpeg", () => {
   it("writes a JPEG whose size follows the quality", async () => {
     await withFigure({ width: 300, height: 200 }, async (figure) => {

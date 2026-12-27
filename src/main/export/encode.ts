@@ -4,13 +4,14 @@ import type { Writable } from "node:stream";
 import { finished } from "node:stream/promises";
 import { crc32, createDeflate } from "node:zlib";
 import sharp from "sharp";
-import { PDF_DPI } from "../../renderer/model/export-size";
+import { PDF_DPI, PIXEL_DPI } from "../../renderer/model/export-size";
 import type { FigureFile } from "./figure-file";
 
 /** Called with the share that is done, 0–1. */
 export type OnProgress = (done: number) => void;
 
 const POINTS_PER_INCH = 72;
+const INCHES_PER_METRE = 1 / 0.0254;
 /** Acrobat opens no longer page side unless the page has a larger unit. */
 const MAX_PAGE_POINTS = 14_400;
 /** The default, 6, took 2.5 times as long for files 3 % smaller. */
@@ -30,6 +31,12 @@ export async function encodePng(
     header[9] = 2; // RGB
     await send(out, PNG_SIGNATURE);
     await send(out, pngChunk("IHDR", header));
+    const resolution = Buffer.alloc(9);
+    const perMetre = Math.round(PIXEL_DPI * INCHES_PER_METRE);
+    resolution.writeUInt32BE(perMetre, 0);
+    resolution.writeUInt32BE(perMetre, 4);
+    resolution[8] = 1; // The unit is a metre
+    await send(out, pngChunk("pHYs", resolution));
     await compressRows(figure, onProgress, (data) =>
       send(out, pngChunk("IDAT", data)),
     );
@@ -144,6 +151,7 @@ export async function encodeJpeg(
       // held 1.7 GB for 268 megapixels; without it, 0.12 GB.
       optimiseCoding: false,
     })
+    .withDensity(PIXEL_DPI)
     .toFile(outPath);
 }
 

@@ -24,6 +24,7 @@ import {
   type StartOptions,
 } from "../../src/main/export/exports";
 import { ImageRefusedError } from "../../src/main/images/refused";
+import type { RefusedServer } from "../../src/main/servers";
 import type {
   ExportOriginal,
   ExportRequest,
@@ -172,7 +173,7 @@ class FakeProcess implements ExportProcess {
 }
 
 describe("createExports", () => {
-  function setUp(disk: Partial<Disk> = {}) {
+  function setUp(disk: Partial<Disk> = {}, refused?: RefusedServer) {
     const child = new FakeProcess();
     const fork = vi.fn(() => child);
     const figureExports = createExports({
@@ -180,6 +181,7 @@ describe("createExports", () => {
       probe,
       tempDir: temp,
       disk: { ...onDisk, ...disk },
+      ...(refused === undefined ? {} : { refused }),
     });
     return { child, fork, figureExports };
   }
@@ -193,6 +195,7 @@ describe("createExports", () => {
       quality: 90,
       layout: { width: 10, height: 10, base: [255, 255, 255], panels: [] },
       originals: [original],
+      picturesInUse: [],
       defaultName: "figure.png",
       ...change,
     };
@@ -524,9 +527,9 @@ describe("createExports", () => {
   it.each([
     ["another extension", () => path.join(out, "figure.txt"), /end in \.png/],
     [
-      "a folder it can't write to",
+      "a folder that is gone",
       () => path.join(out, "no/a.png"),
-      /^the folder can't be written to$/,
+      /^the folder or its drive is gone$/,
     ],
   ])("says what is wrong with %s", async (_name, filePath, message) => {
     const { fork, figureExports } = setUp();
@@ -540,5 +543,136 @@ describe("createExports", () => {
     });
     expect(fork).not.toHaveBeenCalled();
     await started(figureExports);
+  });
+
+  it.each([
+    ["EACCES", "the folder can't be written to"],
+    ["ENOSPC", "the disk is full"],
+  ])("names the reason of %s in the chosen folder", async (code, message) => {
+    const writeNew = () => Promise.reject(Object.assign(new Error(), { code }));
+    const { figureExports } = setUp({ writeNew });
+    expect(await figureExports.start(request(), options())).toEqual({
+      ok: false,
+      reason: "failed",
+      message,
+    });
+  });
+
+  it("says that the folder is gone when it goes at the very end", async () => {
+    const { child, figureExports } = setUp();
+    const id = await started(figureExports);
+    child.answers = false;
+    const finished = figureExports.finish(id);
+    await rm(out, { recursive: true });
+    child.say({ kind: "done" });
+    expect(await finished).toEqual({
+      ok: false,
+      reason: "failed",
+      message: "the folder or its drive is gone",
+    });
+  });
+
+  // The working file must not need a longer name than the finished one.
+  it("writes a file with the longest name there is", async () => {
+    const { figureExports } = setUp();
+    const filePath = path.join(out, `${"n".repeat(200)}.png`);
+    const long = path.join(out, `${"n".repeat(251)}.png`);
+    const isWindows = process.platform === "win32";
+    const pickPath = () =>
+      Promise.resolve({
+        canceled: false,
+        // The whole path has a limit there.
+        filePath: isWindows ? filePath.slice(0, 240) + ".png" : long,
+      });
+    const id = await started(figureExports, options({ pickPath }));
+    expect(await figureExports.finish(id)).toMatchObject({ ok: true });
+  });
+
+  describe("over a picture of an open figure", () => {
+    const refusal = {
+      ok: false,
+      reason: "failed",
+      message: "figure.png is a picture of an open figure. Choose another name",
+    };
+
+    it("is refused, and leaves the picture alone", async () => {
+      const { fork, figureExports } = setUp();
+      await writeFile(target(), "picture");
+      const own = request({ picturesInUse: [target()] });
+      expect(await figureExports.start(own, options())).toEqual(refusal);
+      expect(fork).not.toHaveBeenCalled();
+      expect(await readFile(target(), "utf8")).toBe("picture");
+      expect(await files()).toEqual([["figure.png"], []]);
+    });
+
+    it.skipIf(process.platform === "win32")(
+      "is refused through a link as well",
+      async () => {
+        const { figureExports } = setUp();
+        const real = path.join(out, "real.png");
+        await writeFile(real, "picture");
+        await symlink(real, target());
+        const own = request({ picturesInUse: [real] });
+        expect(await figureExports.start(own, options())).toEqual(refusal);
+      },
+    );
+
+    it("asks no server that may not be asked", async () => {
+      const realPath = vi.fn(onDisk.realPath);
+      const { figureExports } = setUp({ realPath }, (file) =>
+        file.startsWith("//evil") ? "evil" : null,
+      );
+      const own = request({ picturesInUse: ["//evil/share/a.png"] });
+      expect(await figureExports.start(own, options())).toEqual({ ok: true });
+      expect(realPath).not.toHaveBeenCalledWith("//evil/share/a.png");
+    });
+  });
+
+  it("stops at the end for an original that changed meanwhile", async () => {
+    const { figureExports } = setUp();
+    await writeFile(target(), "before");
+    const id = await started(figureExports);
+    const now = { ...HEADER, stamp: { ...HEADER.stamp, sample: "other" } };
+    probe.mockResolvedValueOnce(now);
+    expect(await figureExports.finish(id)).toEqual({
+      ok: false,
+      reason: "originals",
+      missing: [],
+      changed: [{ imageId: "a", header: now }],
+    });
+    expect(await readFile(target(), "utf8")).toBe("before");
+    expect(await files()).toEqual([["figure.png"], []]);
+  });
+
+  it("replaces nothing after a Cancel at the very end", async () => {
+    let cancel: () => Promise<void> = () => Promise.resolve();
+    const stat: Disk["stat"] = async (file) => {
+      const found = await onDisk.stat(file);
+      void cancel();
+      return found;
+    };
+    const { figureExports } = setUp({ stat });
+    await writeFile(target(), "before");
+    const id = await started(figureExports);
+    cancel = () => figureExports.cancel(id);
+    expect(await figureExports.finish(id)).toEqual({
+      ok: false,
+      reason: "canceled",
+    });
+    expect(await readFile(target(), "utf8")).toBe("before");
+  });
+
+  it("lets a replacement end that has begun before a Cancel", async () => {
+    let cancel: () => Promise<void> = () => Promise.resolve();
+    const replaceFile: Disk["replaceFile"] = async (from, to) => {
+      void cancel();
+      await new Promise((done) => setTimeout(done, 50));
+      await onDisk.replaceFile(from, to);
+    };
+    const { figureExports } = setUp({ replaceFile });
+    const id = await started(figureExports);
+    cancel = () => figureExports.cancel(id);
+    expect(await figureExports.finish(id)).toMatchObject({ ok: true });
+    expect(await files()).toEqual([["figure.png"], []]);
   });
 });

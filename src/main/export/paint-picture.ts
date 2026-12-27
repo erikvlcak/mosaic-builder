@@ -42,18 +42,20 @@ export async function paintPicture(
   rmSync(plainPath(scratchPath), { force: true });
 }
 
+/**
+ * The panel's edge and the image's can be one line that two sums put on either
+ * side of half a pixel, and the gutter would show between them.
+ */
+const SAME_EDGE = 1e-6;
+
 /** The whole output pixels the image covers inside its panel. */
 function shownRect({ clip, target }: ExportPicture): PixelRect | null {
-  const x = Math.max(clip.x, Math.round(target.x));
-  const y = Math.max(clip.y, Math.round(target.y));
-  const right = Math.min(
-    clip.x + clip.width,
-    Math.round(target.x + target.width),
-  );
-  const bottom = Math.min(
-    clip.y + clip.height,
-    Math.round(target.y + target.height),
-  );
+  const start = (edge: number) => Math.round(edge - SAME_EDGE);
+  const end = (edge: number) => Math.round(edge + SAME_EDGE);
+  const x = Math.max(clip.x, start(target.x));
+  const y = Math.max(clip.y, start(target.y));
+  const right = Math.min(clip.x + clip.width, end(target.x + target.width));
+  const bottom = Math.min(clip.y + clip.height, end(target.y + target.height));
   if (right <= x || bottom <= y) return null;
   return { x, y, width: right - x, height: bottom - y };
 }

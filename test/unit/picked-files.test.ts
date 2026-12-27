@@ -146,6 +146,13 @@ describe("importNotices", () => {
     ]);
   });
 
+  it("says a sentence once, however many images have the file", () => {
+    const refused = ["One.", "One.", "One.", "Two.", "One."];
+    expect(importNotices({ files: [], refused })).toEqual([
+      { kind: "error", message: "One.\nTwo." },
+    ]);
+  });
+
   it("shows three sentences and counts the rest", () => {
     const refused = ["One.", "Two.", "Three.", "Four.", "Five."];
     const messages = (n: number) =>

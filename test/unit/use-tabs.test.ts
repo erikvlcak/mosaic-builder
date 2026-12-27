@@ -67,6 +67,7 @@ function setup(
       fileVersion: () => "v1",
       applyLoaded: vi.fn(),
       openFolder: vi.fn(),
+      pictures: () => [],
       edit: () => (dirty = true),
     } satisfies DocumentHandle & { edit: () => void };
   };
@@ -317,6 +318,20 @@ describe("useTabs", () => {
       const { h1 } = await openAgain("v2", false);
       expect(h1.applyLoaded).not.toHaveBeenCalled();
     });
+  });
+
+  it("lists the pictures of all tabs, its own included", () => {
+    const { hook, handle } = setup();
+    act(() => hook.result.current.newTab());
+    const h1 = { ...handle(), pictures: () => ["/a.tif"] };
+    const h2 = { ...handle(), pictures: () => ["/a.tif", "/b.tif"] };
+    act(() => {
+      hook.result.current.register("t1", h1);
+      hook.result.current.register("t2", h2);
+    });
+    expect(hook.result.current.picturesInUse()).toEqual(["/a.tif", "/b.tif"]);
+    act(() => hook.result.current.register("t2", null));
+    expect(hook.result.current.picturesInUse()).toEqual(["/a.tif"]);
   });
 
   it("lists the files of the other tabs", () => {

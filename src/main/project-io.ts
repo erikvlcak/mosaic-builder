@@ -15,6 +15,7 @@ import type {
   SaveProjectResult,
 } from "../preload/api";
 import { onDisk, type Disk } from "./disk/disk";
+import { isOneOf } from "./disk/same-file";
 import { atMost, isSilent } from "./disk/silent";
 import { isFolder } from "./folders/list-folder";
 import type { ProbeImage } from "./images/helper-host";
@@ -180,18 +181,6 @@ async function hasChanged(
     if (isSilent(e)) throw e;
     return false;
   }
-}
-
-/** Links and other spellings included. */
-async function isOneOf(
-  files: readonly string[],
-  target: string,
-  disk: Disk,
-): Promise<boolean> {
-  const real = (file: string) => disk.realPath(file).catch(() => file);
-  const wanted = await real(target);
-  const others = await Promise.all(files.map(real));
-  return others.some((other) => samePath(other, wanted));
 }
 
 /** `refused` stands before everything that the project file names. */
