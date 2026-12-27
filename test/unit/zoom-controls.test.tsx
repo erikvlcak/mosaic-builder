@@ -55,4 +55,30 @@ describe("ZoomControls", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(p.onSetPercent).not.toHaveBeenCalled();
   });
+
+  it("sets nothing when the field is left as it was (F-3.32)", () => {
+    const p = setup({ isFit: true, displayPct: 63 });
+    const input = screen.getByTestId<HTMLInputElement>("zoom-pct-input");
+    fireEvent.blur(input);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(p.onSetPercent).not.toHaveBeenCalled();
+  });
+
+  it("shows the zoom that is in effect after a number over the limit", () => {
+    setup({ displayPct: 800 });
+    const input = screen.getByTestId<HTMLInputElement>("zoom-pct-input");
+    fireEvent.change(input, { target: { value: "5000" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe("800");
+  });
+
+  it("takes a typed percent back with Esc", () => {
+    const p = setup();
+    const input = screen.getByTestId<HTMLInputElement>("zoom-pct-input");
+    fireEvent.change(input, { target: { value: "175" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.blur(input);
+    expect(input.value).toBe("100");
+    expect(p.onSetPercent).not.toHaveBeenCalled();
+  });
 });

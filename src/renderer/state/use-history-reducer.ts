@@ -50,6 +50,19 @@ interface HistoryControls {
    * they may be about to be written anew.
    */
   commitPause: (this: void) => void;
+  /**
+   * The state to write into a file while the user may still be typing: without
+   * a label that has no words at the moment, which stays in the figure for the
+   * words to come.
+   */
+  forFile: (this: void) => FigureState;
+  /** What `forFile` would give, but the edit stays open. */
+  finished: (this: void) => FigureState;
+  /**
+   * For what arrives while something is being edited, such as a file that took
+   * long to read. It becomes a step below the open edit, which goes on.
+   */
+  insert: (this: void, action: FigureAction) => void;
   /** The newest state, which the last render can be behind. */
   current: (this: void) => FigureState;
   /**
@@ -87,6 +100,7 @@ interface Combined {
 
 type CombinedAction =
   | { kind: "dispatch"; action: FigureAction }
+  | { kind: "insert"; action: FigureAction }
   | { kind: "undo" }
   | { kind: "redo" }
   | { kind: "commit"; isPause?: boolean }
@@ -99,6 +113,8 @@ type CombinedAction =
  */
 function withoutEmptied(before: FigureState, state: FigureState): FigureState {
   if (state.annotations === before.annotations) return state;
+  const known = emptiedOf.get(state);
+  if (known?.before === before) return known.finished;
   const isBlank = (a: Annotation): boolean =>
     a.kind === "text" && a.text.trim() === "";
   const hadWords = new Set(
@@ -107,10 +123,20 @@ function withoutEmptied(before: FigureState, state: FigureState): FigureState {
   const annotations = state.annotations.filter(
     (a) => !(isBlank(a) && hadWords.has(a.id)),
   );
-  return annotations.length === state.annotations.length
-    ? state
-    : { ...state, annotations };
+  if (annotations.length === state.annotations.length) return state;
+  const finished = { ...state, annotations };
+  emptiedOf.set(state, { before, finished });
+  return finished;
 }
+
+/**
+ * One result for one state: "unsaved changes" compares references, and a file
+ * can be written before the label's field is left.
+ */
+const emptiedOf = new WeakMap<
+  FigureState,
+  { before: FigureState; finished: FigureState }
+>();
 
 /**
  * `c` with its uncommitted changes made into one undo step. An edit that ends
@@ -145,6 +171,17 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
         return { ...c, state: next };
       }
       return sealed({ ...c, state: next });
+    }
+    case "insert": {
+      const below = figureReducer(c.lastCommitted, ca.action, c.openFolders);
+      if (c.state === c.lastCommitted) {
+        return below === c.state ? c : sealed({ ...c, state: below });
+      }
+      const state = figureReducer(c.state, ca.action, c.openFolders);
+      if (below === c.lastCommitted)
+        return state === c.state ? c : { ...c, state };
+      const history = pushHistory(c.history, c.lastCommitted, below);
+      return { ...c, state, history, lastCommitted: below };
     }
     case "commit":
       if (ca.isPause && withoutEmptied(c.lastCommitted, c.state) !== c.state) {
@@ -258,6 +295,20 @@ export function useHistoryReducer(
     dispatchCombined({ kind: "commit", isPause: true });
   }, [dispatchCombined]);
   const current = useCallback(() => latestRef.current.state, []);
+  const finished = useCallback((): FigureState => {
+    const { lastCommitted, state } = latestRef.current;
+    return withoutEmptied(lastCommitted, state);
+  }, []);
+  const forFile = useCallback((): FigureState => {
+    dispatchCombined({ kind: "commit", isPause: true });
+    return finished();
+  }, [dispatchCombined, finished]);
+  const insert = useCallback(
+    (action: FigureAction): void => {
+      dispatchCombined({ kind: "insert", action });
+    },
+    [dispatchCombined],
+  );
   const setOpenFolders = useCallback(
     (open: readonly string[]): void => {
       dispatchCombined({ kind: "openFolders", open });
@@ -289,6 +340,9 @@ export function useHistoryReducer(
     redo,
     commit,
     commitPause,
+    forFile,
+    finished,
+    insert,
     current,
     setOpenFolders,
     refreshFiles,

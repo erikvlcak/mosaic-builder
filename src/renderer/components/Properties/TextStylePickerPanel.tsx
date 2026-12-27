@@ -5,6 +5,12 @@ import { SelectField } from "./inputs/SelectField";
 import { BoldItalicButtons } from "./inputs/BoldItalicButtons";
 import { FONT_SELECT_OPTIONS } from "./inputs/font-options";
 
+/**
+ * On the form of the Text tool. What is set there goes for the label being
+ * typed too, so a press in it leaves the label's field open.
+ */
+export const LABEL_STYLE_ATTR = "data-label-style";
+
 interface Props {
   value: DefaultTextStyle;
   onChange: (next: DefaultTextStyle) => void;
@@ -16,7 +22,15 @@ export function TextStylePickerPanel({ value, onChange }: Props): JSX.Element {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div
+      {...{ [LABEL_STYLE_ATTR]: "" }}
+      style={{ display: "flex", flexDirection: "column", gap: 10 }}
+      onMouseDown={(e) => {
+        // Beside its controls, the caret stays in the label.
+        const control = "input, select, button, textarea";
+        if ((e.target as Element).closest(control) === null) e.preventDefault();
+      }}
+    >
       <SelectField
         label="Font"
         value={value.font}

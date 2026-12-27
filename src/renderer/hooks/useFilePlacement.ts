@@ -24,9 +24,10 @@ import type { Toast } from "./useToasts";
 
 export interface FilePlacementDeps {
   api: Pick<MosaicApi, "readPaths" | "pathOfFile">;
-  /** Ends what is being edited, and gives the state of that very moment. */
-  commit: () => FigureState;
-  dispatch: (action: FigureAction) => void;
+  /** The state of that very moment, which the last render can be behind. */
+  current: () => FigureState;
+  /** Leaves alone what is being edited when the files have been read. */
+  insert: (action: FigureAction) => void;
   /** From its return on, `dispatch` leaves the files in the folder to the tree. */
   openFolder: (folder: string) => void;
   /** Highlights the file where the left panel lists it. */
@@ -75,8 +76,8 @@ export interface FilePlacement {
 
 export function useFilePlacement({
   api,
-  commit,
-  dispatch,
+  current,
+  insert,
   openFolder,
   reveal,
   noteFound,
@@ -89,7 +90,7 @@ export function useFilePlacement({
     (files: readonly OpenedImageDto[], panelId: string | null): string[] => {
       noteRead(files);
       // Not the state last drawn: two placements can come between two renders.
-      const state = commit();
+      const state = current();
       // The panel can go away while the files are read.
       const target = state.panels.find((p) => p.id === panelId);
       const start = (target ?? firstEmptyPanel(state.panels))?.id;
@@ -97,12 +98,12 @@ export function useFilePlacement({
         start === undefined ? 0 : panelsToFill(state.panels, start).length;
       if (start !== undefined) {
         noteFound(files.map((file) => file.filePath));
-        dispatch(placeImages(itemsToPlace(files, state, typedScales()), start));
+        insert(placeImages(itemsToPlace(files, state, typedScales()), start));
       }
       const left = files.slice(room);
-      return left.length > 0 ? [noRoomFor(left, commit())] : [];
+      return left.length > 0 ? [noRoomFor(left, current())] : [];
     },
-    [commit, dispatch, noteFound, noteRead, typedScales],
+    [current, insert, noteFound, noteRead, typedScales],
   );
 
   const lastPlaced = useRef<Promise<void>>(Promise.resolve());
@@ -150,12 +151,12 @@ export function useFilePlacement({
       inTurn(() => {
         // The panel can be filled, hidden or gone since it was clicked. It was
         // picked for being empty, so nothing in it may be replaced.
-        const panel = commit().panels.find((p) => p.id === panelId);
+        const panel = current().panels.find((p) => p.id === panelId);
         const isEmpty = panel !== undefined && isEmptyPanel(panel);
         const messages = placeOpened(files, isEmpty ? panelId : null);
         for (const message of messages) pushToast({ kind: "info", message });
       }),
-    [inTurn, commit, placeOpened, pushToast],
+    [inTurn, current, placeOpened, pushToast],
   );
 
   const addOpened = useCallback(
@@ -163,13 +164,13 @@ export function useFilePlacement({
       const [first] = files;
       if (first === undefined) return;
       noteRead(files);
-      const { pool } = commit();
+      const { pool } = current();
       const listed = new Set(pool.map(keyOf));
       const added = files.filter((file) => !listed.has(keyOf(file)));
-      dispatch(importImages(poolItemsFrom(added, typedScales())));
+      insert(importImages(poolItemsFrom(added, typedScales())));
       reveal(first.filePath);
     },
-    [commit, dispatch, reveal, noteRead, typedScales],
+    [current, insert, reveal, noteRead, typedScales],
   );
 
   const drop = useCallback(
@@ -185,7 +186,7 @@ export function useFilePlacement({
       function takeIn(read: ReadPathsResult): string[] {
         for (const folder of read.folders) openFolder(folder);
         // The panel can go away while the files are read.
-        const isThere = commit().panels.some((p) => p.id === panelId);
+        const isThere = current().panels.some((p) => p.id === panelId);
         if (isThere) return placeOpened(read.files, panelId);
         addOpened(read.files);
         return [];
@@ -196,7 +197,7 @@ export function useFilePlacement({
         notOnDisk,
       );
     },
-    [api, commit, readInTurn, openFolder, placeOpened, addOpened],
+    [api, current, readInTurn, openFolder, placeOpened, addOpened],
   );
 
   return useMemo(

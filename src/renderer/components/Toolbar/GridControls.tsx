@@ -1,3 +1,6 @@
+import { useRef } from "react";
+import { isWindowSwitch } from "../../hooks/useFieldCommit";
+import { useOpenField } from "../../hooks/useOpenFields";
 import { isSpinnerStep, NumberInput } from "../Properties/inputs/NumberField";
 import { useDraft } from "../Properties/inputs/useDraft";
 
@@ -152,8 +155,23 @@ function TrackCountInput({
     if (typed !== null && typed !== "") onChange(Number(typed));
   }
 
+  const input = useRef<HTMLInputElement>(null);
+  const takeBack = (): void => setTyped(null);
+  useOpenField(
+    typed === null
+      ? null
+      : {
+          isUnsaved: typed !== "" && Number(typed) !== count,
+          settle: apply,
+          undo: takeBack,
+          cancel: takeBack,
+          owns: (target) => target === input.current,
+        },
+  );
+
   return (
     <input
+      ref={input}
       type="number"
       className="input input-num"
       min={1}
@@ -170,8 +188,11 @@ function TrackCountInput({
       }}
       onKeyDown={(e) => {
         if (e.key === "Enter") apply();
+        else if (e.key === "Escape") takeBack();
       }}
-      onBlur={apply}
+      onBlur={(e) => {
+        if (!isWindowSwitch(e.target)) apply();
+      }}
       data-testid={testId}
       aria-label={label}
       title={`${label} (1–10)`}
