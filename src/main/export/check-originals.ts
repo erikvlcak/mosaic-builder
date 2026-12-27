@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { ChangedOriginal, ExportOriginal } from "../../preload/api";
 import { sameValue } from "../../renderer/model/same-value";
 import type { ProbeImage } from "../images/helper-host";
@@ -11,7 +12,8 @@ export interface OriginalsCheck {
 
 /**
  * Compares each original with what the editor shows, so that an export never
- * holds data the user has not seen (large images, design D14).
+ * holds data the user has not seen (large images, design D14). Rejects when one
+ * can't be compared.
  */
 export async function checkOriginals(
   originals: readonly ExportOriginal[],
@@ -42,9 +44,12 @@ async function checkOriginal(
     const sameSize = header.width === width && header.height === height;
     return sameFile && sameSize ? null : { imageId, header };
   } catch (err) {
-    const isMissing =
-      err instanceof ImageRefusedError && err.code === "missing";
+    const refusal = err instanceof ImageRefusedError ? err : null;
+    if (refusal?.code === "unread") {
+      const name = path.basename(filePath);
+      throw new Error(`${name} can't be read: ${refusal.reason}. Try again`);
+    }
     // Otherwise it is there, but no longer an image that can be read.
-    return isMissing ? imageId : { imageId, header: null };
+    return refusal?.code === "missing" ? imageId : { imageId, header: null };
   }
 }

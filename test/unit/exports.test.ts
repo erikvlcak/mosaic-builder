@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   chmod,
   lstat,
@@ -11,6 +11,8 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import { onDisk, type Disk } from "../../src/main/disk/disk";
+import { DriveSilentError } from "../../src/main/disk/silent";
 import { checkOriginals } from "../../src/main/export/check-originals";
 import type { ExportProcess } from "../../src/main/export/export-host";
 import type {
@@ -115,6 +117,15 @@ describe("checkOriginals", () => {
       changed: [{ imageId: "a", header: null }],
     });
   });
+
+  it("calls no file changed that couldn't be looked at", async () => {
+    probe.mockRejectedValueOnce(
+      new ImageRefusedError("unread", "the drive doesn't answer"),
+    );
+    await expect(check()).rejects.toThrow(
+      "a.png can't be read: the drive doesn't answer. Try again",
+    );
+  });
 });
 
 /** An export process that writes `content` as the finished file. */
@@ -161,10 +172,15 @@ class FakeProcess implements ExportProcess {
 }
 
 describe("createExports", () => {
-  function setUp() {
+  function setUp(disk: Partial<Disk> = {}) {
     const child = new FakeProcess();
     const fork = vi.fn(() => child);
-    const figureExports = createExports({ fork, probe, tempDir: temp });
+    const figureExports = createExports({
+      fork,
+      probe,
+      tempDir: temp,
+      disk: { ...onDisk, ...disk },
+    });
     return { child, fork, figureExports };
   }
 
@@ -295,6 +311,47 @@ describe("createExports", () => {
     expect(hadFiles).toEqual([true, false]);
     expect(fork).not.toHaveBeenCalled();
     expect(await files()).toEqual([[], []]);
+  });
+
+  describe("on a drive that stops answering", () => {
+    const never = () => new Promise<never>(() => {});
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each(["its file can't be removed", "its process can't be ended"])(
+      "is over soon after Cancel when %s",
+      async (what) => {
+        const { child, figureExports } = setUp(
+          what.includes("file") ? { remove: never } : {},
+        );
+        if (what.includes("process")) child.kill = () => true;
+        const id = await started(figureExports);
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        const canceled = figureExports.cancel(id);
+        await vi.advanceTimersByTimeAsync(5_000);
+        await canceled;
+        expect(figureExports.hasFiles()).toBe(false);
+        vi.useRealTimers();
+        await started(figureExports);
+      },
+    );
+
+    it("fails with the reason, not with one about the file", async () => {
+      const silent = () => Promise.reject(new DriveSilentError());
+      const result = {
+        ok: false,
+        reason: "failed",
+        message: "the drive doesn't answer",
+      };
+      for (const call of ["findDestination", "writeNew"] as const) {
+        const { figureExports } = setUp({ [call]: silent });
+        expect(await figureExports.start(request(), options())).toEqual(result);
+      }
+      const { figureExports } = setUp({ replaceFile: silent });
+      const id = await started(figureExports);
+      expect(await figureExports.finish(id)).toEqual(result);
+    });
   });
 
   it("does not cancel another export by an old id", async () => {

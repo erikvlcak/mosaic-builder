@@ -24,7 +24,7 @@ export async function handleHelperRequest(
       return { id, ok: false, code: err.code, reason: err.reason };
     }
     console.error("The image reader failed:", err);
-    return { id, ok: false, code: "refused", reason: READER_STOPPED };
+    return { id, ok: false, code: "unread", reason: READER_STOPPED };
   }
 }
 

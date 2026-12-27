@@ -70,7 +70,7 @@ function setup(
       edit: () => (dirty = true),
     } satisfies DocumentHandle & { edit: () => void };
   };
-  return { api, hook, handle };
+  return { api, hook, handle, pushToast: deps.pushToast };
 }
 
 describe("useTabs", () => {
@@ -357,6 +357,42 @@ describe("useTabs", () => {
       ],
       "t2",
     );
+  });
+
+  it("says that a tab is still being saved when something else is to be closed", async () => {
+    const { api, hook, handle, pushToast } = setup({ choices: ["save"] });
+    const slow = handle();
+    let end = (_saved: boolean): void => {};
+    slow.save.mockReturnValueOnce(new Promise((resolve) => (end = resolve)));
+    act(() => {
+      hook.result.current.newTab();
+      hook.result.current.register("t1", slow);
+      hook.result.current.reportMeta("t1", {
+        path: "/a.mosaic",
+        dirty: true,
+        untouched: false,
+      });
+    });
+    let closing: Promise<boolean> = Promise.resolve(true);
+    await act(async () => {
+      closing = hook.result.current.closeTab("t1");
+      await Promise.resolve();
+    });
+    await act(() => hook.result.current.closeTab("t2"));
+    await act(() => hook.result.current.closeOthers("t2"));
+    await act(() => hook.result.current.closeWindow());
+    expect(pushToast).toHaveBeenCalledTimes(3);
+    expect(pushToast).toHaveBeenCalledWith({
+      kind: "info",
+      message: "a.mosaic is still being saved. Try again in a moment.",
+    });
+    expect(api.requestClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      end(false);
+      expect(await closing).toBe(false);
+    });
+    expect(await act(() => hook.result.current.closeTab("t2"))).toBe(true);
   });
 
   it("a second close while a prompt is open starts no second sequence (B14)", async () => {

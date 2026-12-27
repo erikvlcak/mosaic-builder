@@ -1,5 +1,4 @@
 import { createHash, randomBytes } from "node:crypto";
-import { writeFile, readFile, realpath, stat, rm } from "node:fs/promises";
 import path from "node:path";
 import {
   savedByAnother,
@@ -15,10 +14,12 @@ import type {
   SaveProjectInput,
   SaveProjectResult,
 } from "../preload/api";
+import { onDisk, type Disk } from "./disk/disk";
+import { atMost, isSilent } from "./disk/silent";
 import { isFolder } from "./folders/list-folder";
 import type { ProbeImage } from "./images/helper-host";
 import { messageOf } from "../renderer/model/message-of";
-import { codeOf, findDestination, replaceFile } from "./replace-file";
+import { codeOf } from "./replace-file";
 import { mimeFromExt } from "./mime";
 import type { RefusedServer } from "./servers";
 
@@ -39,6 +40,7 @@ const ALLOWED_EXT = [".mosaic"];
 export async function saveProjectToPath(
   target: string,
   file: MosaicFile,
+  disk: Disk = onDisk,
 ): Promise<string> {
   const ext = path.extname(target).toLowerCase();
   if (!ALLOWED_EXT.includes(ext)) {
@@ -47,7 +49,7 @@ export async function saveProjectToPath(
     );
   }
   const json = JSON.stringify(file, null, 2);
-  const destination = await findDestination(target).catch((e: unknown) => {
+  const destination = await disk.findDestination(target).catch((e: unknown) => {
     throw new Error(`${messageOf(e)}. ${SAVE_ELSEWHERE}`);
   });
   // Atomic replace: write to a sibling temp file, then rename over the target.
@@ -57,19 +59,18 @@ export async function saveProjectToPath(
   // is its own, because two saves can run at the same time.
   const tmp = `${destination.path}.${randomBytes(4).toString("hex")}.tmp`;
   try {
-    const { mode } = destination;
-    await writeFile(tmp, json, mode === undefined ? {} : { mode }).catch(
-      (e: unknown) => {
-        throw new Error(writeProblem(e));
-      },
-    );
-    await replaceFile(tmp, destination).catch(() => {
+    await disk.writeNew(tmp, json, destination.mode).catch((e: unknown) => {
+      throw new Error(writeProblem(e));
+    });
+    await disk.replaceFile(tmp, destination).catch((e: unknown) => {
       throw new Error(
-        `another program is using ${path.basename(target)}. Try again in a moment.`,
+        isSilent(e)
+          ? writeProblem(e)
+          : `another program is using ${path.basename(target)}. Try again in a moment.`,
       );
     });
   } catch (e) {
-    await rm(tmp, { force: true }).catch(() => undefined);
+    await atMost(1_000, disk.remove(tmp)).catch(() => undefined);
     throw e;
   }
   return versionOf(json);
@@ -87,6 +88,8 @@ function writeProblem(err: unknown): string {
     case "EPERM":
     case "EROFS":
       return `its folder can't be written to. ${SAVE_ELSEWHERE}`;
+    case "ETIMEDOUT":
+      return `${messageOf(err)}. ${SAVE_ELSEWHERE}`;
     case "ENOSPC":
       return `the disk is full. ${SAVE_ELSEWHERE}`;
     default:
@@ -108,6 +111,7 @@ export interface SaveProjectDeps {
   ) => Promise<{ canceled: boolean; filePath?: string | undefined }>;
   /** The tab's file holds something that the tab has never seen. */
   askChanged: (name: string) => Promise<"overwrite" | "save-as" | "cancel">;
+  disk?: Disk;
 }
 
 /**
@@ -116,10 +120,22 @@ export interface SaveProjectDeps {
  */
 export async function saveProject(
   input: SaveProjectInput,
-  { pick, askChanged }: SaveProjectDeps,
+  { pick, askChanged, disk = onDisk }: SaveProjectDeps,
 ): Promise<SaveProjectResult> {
+  const failed = (message: string): SaveProjectResult => ({
+    ok: false,
+    reason: "write-failed",
+    message,
+  });
   let target = input.filePath;
-  if (target !== undefined && (await hasChanged(target, input.version))) {
+  let changed: boolean;
+  try {
+    changed =
+      target !== undefined && (await hasChanged(target, input.version, disk));
+  } catch (e) {
+    return failed(writeProblem(e));
+  }
+  if (target !== undefined && changed) {
     const choice = await askChanged(path.basename(target));
     if (choice === "cancel") return { ok: false, reason: "canceled" };
     if (choice === "save-as") target = undefined;
@@ -131,37 +147,37 @@ export async function saveProject(
     }
     target = picked.filePath;
   }
-  if (await isOneOf(input.openElsewhere ?? [], target)) {
-    return {
-      ok: false,
-      reason: "write-failed",
-      message: `${path.basename(target)} is open in another tab. Close that tab first, or choose another name.`,
-    };
+  if (await isOneOf(input.openElsewhere ?? [], target, disk)) {
+    return failed(
+      `${path.basename(target)} is open in another tab. Close that tab first, or choose another name.`,
+    );
   }
   try {
     const version = await saveProjectToPath(
       target,
       withRelPathsFor(input.file, target),
+      disk,
     );
     return { ok: true, filePath: target, version };
   } catch (e) {
-    return {
-      ok: false,
-      reason: "write-failed",
-      message: messageOf(e),
-    };
+    return failed(messageOf(e));
   }
 }
 
-/** False for a file that is gone or can't be read: nothing to lose is known. */
+/**
+ * False for a file that is gone or can't be read: nothing to lose is known.
+ * Rejects when its drive doesn't answer.
+ */
 async function hasChanged(
   filePath: string,
   version: string | undefined,
+  disk: Disk,
 ): Promise<boolean> {
   if (version === undefined) return false;
   try {
-    return versionOf(await readFile(filePath, "utf8")) !== version;
-  } catch {
+    return versionOf(await disk.readText(filePath)) !== version;
+  } catch (e) {
+    if (isSilent(e)) throw e;
     return false;
   }
 }
@@ -170,8 +186,9 @@ async function hasChanged(
 async function isOneOf(
   files: readonly string[],
   target: string,
+  disk: Disk,
 ): Promise<boolean> {
-  const real = (file: string) => realpath(file).catch(() => file);
+  const real = (file: string) => disk.realPath(file).catch(() => file);
   const wanted = await real(target);
   const others = await Promise.all(files.map(real));
   return others.some((other) => samePath(other, wanted));
@@ -182,18 +199,17 @@ export async function loadProjectFromPath(
   target: string,
   probe: ProbeImage,
   refused: RefusedServer = () => null,
+  disk: Disk = onDisk,
 ): Promise<LoadProjectResult> {
   const name = path.basename(target);
   const failed = (error: string): LoadProjectResult => ({ ok: false, error });
   let raw: string;
   try {
-    raw = await readFile(target, "utf8");
+    raw = await disk.readText(target);
   } catch (e) {
-    return failed(
-      isGone(e)
-        ? `${name} isn't there any more.`
-        : `${name} can't be read (${codeOf(e) ?? messageOf(e)}).`,
-    );
+    if (isGone(e)) return failed(`${name} isn't there any more.`);
+    const why = isSilent(e) ? messageOf(e) : (codeOf(e) ?? messageOf(e));
+    return failed(`${name} can't be read (${why}).`);
   }
   const damaged = (why: string): LoadProjectResult => {
     console.warn(`${name} was refused: ${why}`);
@@ -225,7 +241,9 @@ export async function loadProjectFromPath(
   // All at once, as for an import: one by one, a working copy of another tab
   // could get into the helper's queue before each header.
   const found = await Promise.all(
-    file.state.pool.map((item) => findImage(item, baseDir, probe, refused)),
+    file.state.pool.map((item) =>
+      findImage(item, baseDir, probe, refused, disk),
+    ),
   );
   const images: ResolvedImageDto[] = [];
   const missing: MissingImageDto[] = [];
@@ -234,7 +252,7 @@ export async function loadProjectFromPath(
     else missing.push(image);
   }
   const canOpen = (folder: string): Promise<boolean> =>
-    refused(folder) === null ? isFolder(folder) : Promise.resolve(false);
+    refused(folder) === null ? isFolder(folder, disk) : Promise.resolve(false);
   const folders = await Promise.all(
     (file.folders ?? []).map((f) =>
       findFolder(f, baseDir, file.state.pool, images, canOpen),
@@ -310,6 +328,7 @@ async function findImage(
   baseDir: string,
   probe: ProbeImage,
   refused: RefusedServer,
+  disk: Disk,
 ): Promise<ResolvedImageDto | MissingImageDto> {
   const { id: imageId, filename } = item;
   const places: string[] = [];
@@ -324,7 +343,7 @@ async function findImage(
     if (!places.includes(abs)) places.push(abs);
   }
   const asked = places.filter((place) => refused(place) === null);
-  const files = await Promise.all(asked.map(fileAt));
+  const files = await Promise.all(asked.map((p) => fileAt(p, disk)));
   const first = files.find((file) => typeof file === "object");
   if (first !== undefined) {
     const { filePath } = first;
@@ -366,11 +385,11 @@ interface FoundFile {
 
 async function fileAt(
   filePath: string,
+  disk: Disk,
 ): Promise<FoundFile | "none" | "locked"> {
   try {
-    const found = await stat(filePath);
-    if (!found.isFile()) return "none";
-    return { filePath, bytes: found.size, mtimeMs: found.mtimeMs };
+    const { kind, bytes, mtimeMs } = await disk.stat(filePath);
+    return kind === "file" ? { filePath, bytes, mtimeMs } : "none";
   } catch (e) {
     // Anything else, such as a drive that isn't connected, is no different to
     // the user from a file that is gone.

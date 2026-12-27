@@ -1,4 +1,3 @@
-import { stat } from "node:fs/promises";
 import path from "node:path";
 import type {
   BrowserWindow,
@@ -14,6 +13,8 @@ import {
   gigabytesRoundedUp,
   MAX_FILE_BYTES,
 } from "../renderer/model/file-size";
+import { onDisk, type Disk } from "./disk/disk";
+import { isSilent } from "./disk/silent";
 import { isFolder } from "./folders/list-folder";
 import type { ProbeImage } from "./images/helper-host";
 import { messageOf } from "../renderer/model/message-of";
@@ -35,6 +36,7 @@ export interface PickAndProbeInput {
   probe: ProbeImage;
   /** The file name of the one image to look for. */
   locate?: string | undefined;
+  disk?: Disk;
 }
 
 const FILTERS = [
@@ -44,7 +46,7 @@ const FILTERS = [
 export async function pickAndProbeImages(
   input: PickAndProbeInput,
 ): Promise<OpenImagesResult> {
-  const { locate } = input;
+  const { locate, disk = onDisk } = input;
   const title =
     locate === undefined ? "Add images to figure" : `Locate ${locate}`;
   const r = await input.showOpenDialog(input.parentWindow, {
@@ -59,7 +61,10 @@ export async function pickAndProbeImages(
 
   // The dialog can offer files of other types as well.
   const images = r.filePaths.filter((p) => mimeFromExt(p) !== null);
-  return { canceled: false, ...(await openAll(images, input.probe)) };
+  return {
+    canceled: false,
+    ...(await openAll(images, input.probe, () => null, disk)),
+  };
 }
 
 /** For what is dropped from the system (file tree, design D17). */
@@ -67,24 +72,28 @@ export async function readPaths(
   paths: readonly string[],
   probe: ProbeImage,
   refusedServer: RefusedServer = () => null,
+  disk: Disk = onDisk,
 ): Promise<ReadPathsResult> {
   const areFolders = await Promise.all(
-    paths.map((p) => refusedServer(p) === null && isFolder(p)),
+    paths.map((p) => refusedServer(p) === null && isFolder(p, disk)),
   );
   const folders = paths.filter((_, i) => areFolders[i]);
   const others = paths.filter((_, i) => !areFolders[i]);
-  return { folders, ...(await openAll(others, probe, refusedServer)) };
+  return { folders, ...(await openAll(others, probe, refusedServer, disk)) };
 }
 
 async function openAll(
   filePaths: readonly string[],
   probe: ProbeImage,
-  refusedServer: RefusedServer = () => null,
+  refusedServer: RefusedServer,
+  disk: Disk,
 ): Promise<Omit<ReadPathsResult, "folders">> {
   // All at once, so that the headers wait together in the helper's queue. One
   // by one, a working copy of an earlier import could get in before each.
   const outcomes = await Promise.all(
-    filePaths.map((filePath) => openOrRefuse(filePath, probe, refusedServer)),
+    filePaths.map((filePath) =>
+      openOrRefuse(filePath, probe, refusedServer, disk),
+    ),
   );
   const files: OpenedImageDto[] = [];
   const refused: string[] = [];
@@ -103,6 +112,7 @@ async function openOrRefuse(
   filePath: string,
   probe: ProbeImage,
   refusedServer: RefusedServer,
+  disk: Disk,
 ): Promise<OpenedImageDto | string> {
   const mime = mimeFromExt(filePath);
   const name = path.basename(filePath);
@@ -111,11 +121,11 @@ async function openOrRefuse(
   if (server !== null) {
     return `${name} is on the server ${server}, which you haven't opened anything from. Open its folder first.`;
   }
-  const bytes = await fileSize(filePath);
-  if (bytes > MAX_FILE_BYTES) {
-    return `${name} is ${gigabytesRoundedUp(bytes)} GB. Mosaic Builder can open files up to 4 GB.`;
-  }
   try {
+    const bytes = await fileSize(filePath, disk);
+    if (bytes > MAX_FILE_BYTES) {
+      return `${name} is ${gigabytesRoundedUp(bytes)} GB. Mosaic Builder can open files up to 4 GB.`;
+    }
     const header = await probe(filePath, mime);
     return { ...header, filePath: path.resolve(filePath), mime };
   } catch (err) {
@@ -124,10 +134,11 @@ async function openOrRefuse(
 }
 
 /** 0 when the disk won't say: the probe then fails too, and has the reason. */
-async function fileSize(filePath: string): Promise<number> {
+async function fileSize(filePath: string, disk: Disk): Promise<number> {
   try {
-    return (await stat(filePath)).size;
-  } catch {
+    return (await disk.stat(filePath)).bytes;
+  } catch (err) {
+    if (isSilent(err)) throw err;
     return 0;
   }
 }

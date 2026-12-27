@@ -1,5 +1,6 @@
 import type { FolderListing } from "../preload/api";
-import { listFolder, missingFolders } from "./folders/list-folder";
+import { onDisk, type Disk } from "./disk/disk";
+import { missingFolders } from "./folders/list-folder";
 import type { ImageHelper } from "./images/helper-host";
 import { ImageRefusedError } from "./images/refused";
 import type { RefusedServer } from "./servers";
@@ -32,7 +33,11 @@ export function guardHelper(
   };
 }
 
-export function guardFolders(refused: RefusedServer): {
+export function guardFolders(
+  refused: RefusedServer,
+  disk: Disk = onDisk,
+): {
+  /** Never rejects. */
   list(folder: string): Promise<FolderListing>;
   /** Like `missingFolders`. */
   missing(folders: readonly string[]): Promise<string[]>;
@@ -40,11 +45,13 @@ export function guardFolders(refused: RefusedServer): {
   return {
     list: (folder) =>
       refused(folder) === null
-        ? listFolder(folder)
+        ? disk
+            .listFolder(folder)
+            .catch(() => ({ ok: false, reason: "unreadable" }) as const)
         : Promise.resolve({ ok: false, reason: "missing" }),
     missing: async (folders) => {
       const asked = folders.filter((folder) => refused(folder) === null);
-      const missing = new Set(await missingFolders(asked));
+      const missing = new Set(await missingFolders(asked, disk));
       return folders.filter(
         (folder) => refused(folder) !== null || missing.has(folder),
       );

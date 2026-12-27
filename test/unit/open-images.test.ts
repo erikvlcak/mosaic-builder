@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { mkdir, truncate, writeFile } from "node:fs/promises";
 import sharp, { type Sharp } from "sharp";
+import { onDisk } from "../../src/main/disk/disk";
+import { DriveSilentError } from "../../src/main/disk/silent";
 import type { ImageHeader } from "../../src/preload/api";
 import {
   pickAndProbeImages,
@@ -212,6 +214,19 @@ describe("readPaths", () => {
         "lost.png could not be opened: the file is missing.",
       ],
     });
+  });
+
+  it("doesn't hand the image reader a file whose drive doesn't answer", async () => {
+    const probe = vi.fn<Probe>(() => Promise.resolve(HEADER));
+    const stat = () => Promise.reject(new DriveSilentError());
+    const disk = { ...onDisk, stat };
+    const r = await readPaths([at("a.png")], probe, () => null, disk);
+    expect(r).toEqual({
+      folders: [],
+      files: [],
+      refused: ["a.png could not be opened: the drive doesn't answer."],
+    });
+    expect(probe).not.toHaveBeenCalled();
   });
 
   it("doesn't ask a server that the user has opened nothing from", async () => {

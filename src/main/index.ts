@@ -30,6 +30,13 @@ import {
   pickMosaicOpenPath,
   pickMosaicSavePath,
 } from "./dialogs";
+import type { Disk } from "./disk/disk";
+import {
+  createDiskHost,
+  DISK_THREADS,
+  type DiskProcess,
+} from "./disk/disk-host";
+import { isSilent } from "./disk/silent";
 import type { ExportProcess } from "./export/export-host";
 import { createExports } from "./export/exports";
 import { recentFolders } from "./folders/recent-folders";
@@ -66,23 +73,41 @@ function forkImageHelper(): HelperProcess {
     postMessage: (m) => child.postMessage(m),
     onMessage: (cb) => child.on("message", cb),
     onExit: (cb) => child.on("exit", cb),
+    kill: () => child.kill(),
   };
 }
+
+function forkDiskHelper(): DiskProcess {
+  const child = utilityProcess.fork(
+    path.join(__dirname, "disk-helper.js"),
+    [],
+    // It counts only when it is there as the process starts.
+    { env: { ...process.env, UV_THREADPOOL_SIZE: String(DISK_THREADS) } },
+  );
+  return {
+    postMessage: (r) => child.postMessage(r),
+    onMessage: (cb) => child.on("message", cb),
+    onExit: (cb) => child.on("exit", cb),
+    kill: () => child.kill(),
+  };
+}
+
+const disk: Disk = createDiskHost(forkDiskHelper);
 
 const servers = createServers({
   file: path.join(app.getPath("userData"), "servers.json"),
 });
-const folders = guardFolders(servers.refused);
+const folders = guardFolders(servers.refused, disk);
 
 const imageHelper = guardHelper(
-  createImageHelper(forkImageHelper),
+  createImageHelper(forkImageHelper, (file) => disk.stat(file)),
   servers.refused,
 );
 
 // In a process of its own, so that a huge or damaged file in an open folder
 // neither delays an import nor fails it (file tree, design D6).
 const previewHelper = guardHelper(
-  createImageHelper(forkImageHelper),
+  createImageHelper(forkImageHelper, (file) => disk.stat(file)),
   servers.refused,
 );
 
@@ -101,6 +126,7 @@ const figureExports = createExports({
   fork: forkExportHelper,
   probe: imageHelper.probe,
   tempDir: app.getPath("temp"),
+  disk,
 });
 
 const guardsByWindow = new Map<number, LeaveGuard>();
@@ -247,9 +273,16 @@ function createWindow(): void {
 
   // The next page sends its own folders.
   const page = mainWindow.webContents;
-  const watches = createFolderWatches((folder) => {
-    if (!page.isDestroyed()) page.send(FOLDER_CHANGED_CHANNEL, folder);
-  });
+  const watches = createFolderWatches(
+    (folder) => {
+      if (!page.isDestroyed()) page.send(FOLDER_CHANGED_CHANNEL, folder);
+    },
+    undefined,
+    (folder) =>
+      disk.stat(folder).catch((err: unknown) => {
+        if (isSilent(err)) throw err;
+      }),
+  );
   watchesByWindow.set(windowId, watches);
   const stopWatching = (): void => watches.close();
   page.on("render-process-gone", stopWatching);
@@ -318,6 +351,7 @@ function registerIpc(): void {
       },
       probe: imageHelper.probe,
       locate,
+      disk,
     });
   });
 
@@ -333,9 +367,14 @@ function registerIpc(): void {
     servers.trust(filePath);
   });
 
-  ipcMain.handle(API_CHANNELS.listFolder, (_event, folder: string) =>
-    folders.list(folder),
-  );
+  ipcMain.handle(API_CHANNELS.listFolder, async (event, folder: string) => {
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    // Watched before it is read, so that no change falls between the two.
+    if (senderWindow !== null) {
+      await watchesByWindow.get(senderWindow.id)?.ready(folder);
+    }
+    return folders.list(folder);
+  });
 
   ipcMain.handle(API_CHANNELS.missingFolders, (_event, asked: string[]) =>
     folders.missing(asked),
@@ -350,7 +389,7 @@ function registerIpc(): void {
   });
 
   ipcMain.handle(API_CHANNELS.readPaths, (_event, paths: string[]) =>
-    readPaths(paths, imageHelper.probe, servers.refused),
+    readPaths(paths, imageHelper.probe, servers.refused, disk),
   );
 
   ipcMain.on(API_CHANNELS.showInFolder, (_event, filePath: string) => {
@@ -393,6 +432,7 @@ function registerIpc(): void {
         senderWindow === null
           ? Promise.resolve("cancel")
           : promptChangedOnDisk(senderWindow, name),
+      disk,
     });
   });
 
@@ -450,6 +490,7 @@ function registerIpc(): void {
       picked.filePath,
       imageHelper.probe,
       servers.refused,
+      disk,
     );
     if (!r.ok) {
       return {

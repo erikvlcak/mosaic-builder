@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { writeFile } from "node:fs/promises";
 import sharp from "sharp";
+import { onDisk, type Disk } from "../../src/main/disk/disk";
+import { DriveSilentError } from "../../src/main/disk/silent";
 import { handleHelperRequest } from "../../src/main/images/helper-handler";
 import {
   createImageHelper,
@@ -26,7 +28,11 @@ class FakeProcess implements HelperProcess {
   readonly got: HelperRequest[] = [];
   answer: (m: HelperResponse) => void = () => {};
   exit: () => void = () => {};
+  killed = false;
 
+  kill(): void {
+    this.killed = true;
+  }
   postMessage(m: HelperRequest): void {
     this.got.push(m);
   }
@@ -46,14 +52,17 @@ class FakeProcess implements HelperProcess {
   }
 }
 
-function withFakes() {
+function withFakes(bytes = 1) {
   const started: FakeProcess[] = [];
+  const stat = vi.fn<Disk["stat"]>(() =>
+    Promise.resolve({ kind: "file", bytes, mtimeMs: 1 }),
+  );
   const helper = createImageHelper(() => {
     const next = new FakeProcess();
     started.push(next);
     return next;
-  });
-  return { helper, started };
+  }, stat);
+  return { helper, started, stat };
 }
 
 function header(width: number): ImageHeader {
@@ -111,24 +120,51 @@ describe("createImageHelper", () => {
     expect(started).toHaveLength(1);
   });
 
-  it("fails only the request a dead helper was working on", async () => {
+  it("asks a new helper once more for what a dead one was working on", async () => {
+    const { helper, started } = withFakes();
+    const a = helper.probe("a.png", PNG);
+    await settle();
+    started[0]!.exit();
+    await settle();
+    // The dead helper's answer was still on its way.
+    started[0]!.finish(0, header(10));
+    started[1]!.finish(0, header(20));
+    expect(await a).toEqual(header(20));
+  });
+
+  it("fails only the image that two helpers died of", async () => {
     const { helper, started } = withFakes();
     const a = refusal(helper.probe("a.png", PNG));
     const b = helper.probe("b.png", PNG);
     const c = helper.probe("c.png", PNG);
     await settle();
     started[0]!.exit();
-    expect(await a).toEqual({ code: "refused", reason: STOPPED });
+    await settle();
+    started[1]!.exit();
+    expect(await a).toEqual({ code: "unread", reason: STOPPED });
 
     await settle();
-    expect(started).toHaveLength(2);
-    // The dead helper's answer was still on its way.
-    started[0]!.finish(0, header(10));
-    started[1]!.finish(0, header(20));
+    expect(started).toHaveLength(3);
+    started[2]!.finish(0, header(20));
     await settle();
-    started[1]!.finish(1, header(30));
+    started[2]!.finish(1, header(30));
     expect(await Promise.all([b, c])).toEqual([header(20), header(30)]);
-    expect(started[1]!.paths()).toEqual(["b.png", "c.png"]);
+    expect(started[2]!.paths()).toEqual(["b.png", "c.png"]);
+  });
+
+  it("never asks for a file whose drive doesn't answer, or for what is no file", async () => {
+    const { helper, started, stat } = withFakes();
+    stat.mockRejectedValueOnce(new DriveSilentError());
+    expect(await refusal(helper.probe("dead.png", PNG))).toEqual({
+      code: "unread",
+      reason: "the drive doesn't answer",
+    });
+    stat.mockResolvedValueOnce({ kind: "other", bytes: 0, mtimeMs: 1 });
+    expect(await refusal(helper.loadCopy("pipe.tif", TIFF))).toEqual({
+      code: "refused",
+      reason: "it is not a file",
+    });
+    expect(started).toHaveLength(0);
   });
 
   it("starts a new helper after one that died with nothing to do", async () => {
@@ -149,20 +185,56 @@ describe("createImageHelper", () => {
   it("fails a request whose helper can't start, and tries again for the next", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const working = new FakeProcess();
+    const fail = (): never => {
+      throw new Error("no such file");
+    };
     const fork = vi
       .fn<() => HelperProcess>()
-      .mockImplementationOnce(() => {
-        throw new Error("no such file");
-      })
+      .mockImplementationOnce(fail)
+      .mockImplementationOnce(fail)
       .mockReturnValue(working);
-    const helper = createImageHelper(fork);
+    const helper = createImageHelper(fork, withFakes().stat);
     const a = refusal(helper.probe("a.png", PNG));
     const b = helper.probe("b.png", PNG);
-    expect(await a).toEqual({ code: "refused", reason: STOPPED });
+    expect(await a).toEqual({ code: "unread", reason: STOPPED });
     await settle();
     working.finish(0, header(20));
     expect(await b).toEqual(header(20));
     logged.mockRestore();
+  });
+});
+
+describe("a file that never finishes reading", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("is given up, and the next one gets a new helper", async () => {
+    vi.useFakeTimers();
+    const { helper, started } = withFakes();
+    const stuck = refusal(helper.probe("stuck.tif", TIFF));
+    const good = helper.probe("good.png", PNG);
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(await stuck).toEqual({
+      code: "unread",
+      reason: "it took too long to read",
+    });
+    expect(started[0]!.killed).toBe(true);
+    // Its end says nothing about the one that runs now.
+    started[0]!.exit();
+    expect(started[1]!.paths()).toEqual(["good.png"]);
+    started[1]!.finish(0, header(20));
+    expect(await good).toEqual(header(20));
+  });
+
+  it("has more time the larger it is", async () => {
+    vi.useFakeTimers();
+    const { helper, started } = withFakes(400e6);
+    const copy = helper.loadCopy("large.tif", TIFF);
+    await vi.advanceTimersByTimeAsync(200_000);
+    expect(started[0]!.killed).toBe(false);
+    started[0]!.finish(0, COPY);
+    expect(await copy).toEqual(COPY);
   });
 });
 
@@ -173,6 +245,8 @@ it("a preview process that dies leaves an import in the other one alone", async 
   const preview = loadPreview(previewing.helper, "b.png", PNG, 112);
   await settle();
   previewing.started[0]!.exit();
+  await settle();
+  previewing.started[1]!.exit();
   expect(await preview).toEqual({
     ok: false,
     reason: "unreadable",
@@ -186,19 +260,23 @@ describe("with the real reader behind it", () => {
   const inDir = tempDir("image-helper");
 
   /** Copies every message, as `postMessage` does between processes. */
-  const helper = createImageHelper(() => {
-    let answer: (m: HelperResponse) => void = () => {};
-    return {
-      postMessage: (m) =>
-        void handleHelperRequest(structuredClone(m)).then((response) =>
-          answer(structuredClone(response)),
-        ),
-      onMessage: (cb) => {
-        answer = cb;
-      },
-      onExit: () => {},
-    };
-  });
+  const helper = createImageHelper(
+    () => {
+      let answer: (m: HelperResponse) => void = () => {};
+      return {
+        postMessage: (m) =>
+          void handleHelperRequest(structuredClone(m)).then((response) =>
+            answer(structuredClone(response)),
+          ),
+        onMessage: (cb) => {
+          answer = cb;
+        },
+        onExit: () => {},
+        kill: () => {},
+      };
+    },
+    (file) => onDisk.stat(file),
+  );
 
   async function depth32(): Promise<string> {
     const file = inDir("depth32.tif");
