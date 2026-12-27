@@ -1,4 +1,4 @@
-import { writeFile, readFile, stat, rename, rm } from "node:fs/promises";
+import { writeFile, readFile, stat, rm } from "node:fs/promises";
 import path from "node:path";
 import {
   validateMosaicFile,
@@ -16,6 +16,7 @@ import type {
 import { isFolder } from "./folders/list-folder";
 import type { ProbeImage } from "./images/helper-host";
 import { messageOf } from "../renderer/model/message-of";
+import { replaceFile } from "./replace-file";
 import { mimeFromExt } from "./mime";
 
 export type LoadProjectResult =
@@ -48,7 +49,7 @@ export async function saveProjectToPath(
   const tmp = `${target}.tmp`;
   try {
     await writeFile(tmp, json, "utf8");
-    await rename(tmp, target);
+    await replaceFile(tmp, target);
   } catch (e) {
     await rm(tmp, { force: true }).catch(() => undefined);
     throw e;

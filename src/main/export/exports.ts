@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, open, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, open, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   ExportFormat,
@@ -17,6 +17,7 @@ import {
   type ExportProcess,
   type RunningExport,
 } from "./export-host";
+import { replaceFile } from "../replace-file";
 
 export const EXPORT_EXTENSIONS: Record<ExportFormat, readonly string[]> = {
   png: ["png"],
@@ -161,7 +162,7 @@ export function createExports({ fork, probe, tempDir }: ExportsDeps): Exports {
     // rename it.
     await running.stop();
     const { size } = await stat(partial);
-    await rename(partial, target).catch(() => {
+    await replaceFile(partial, target).catch(() => {
       throw irreplaceable(target);
     });
     return { ok: true, filePath: target, bytesWritten: size };
