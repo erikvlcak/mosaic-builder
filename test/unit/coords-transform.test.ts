@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import {
-  clampCoverPan,
   clampZoom,
   snapTransform,
   panForCursorZoom,
@@ -14,28 +13,6 @@ describe("clamp", () => {
     expect(clamp(5, 0, 10)).toBe(5);
     expect(clamp(-1, 0, 10)).toBe(0);
     expect(clamp(99, 0, 10)).toBe(10);
-  });
-});
-
-describe("clampCoverPan", () => {
-  it("allows non-zero pan when image is bigger than panel under Cover", () => {
-    // panel 100x100, image 400x200 (wider than panel, taller-than-needed once Cover-scaled)
-    // Cover S = max(100/400, 100/200) = 0.5; scaled image = 200x100.
-    // Half-extents = (100, 50); panel half = (50, 50). xLimit=50, yLimit=0.
-    const p = clampCoverPan(999, 999, 100, 100, 400, 200, 1);
-    expect(p.panX).toBe(50);
-    expect(p.panY).toBe(0);
-  });
-  it("clamps to zero on both axes when image equals panel size", () => {
-    const p = clampCoverPan(10, -10, 100, 100, 100, 100, 1);
-    expect(p.panX).toBe(0);
-    // -0 and 0 are both "zero" for our purposes; compare numerically.
-    expect(Object.is(p.panY, 0) || Object.is(p.panY, -0)).toBe(true);
-  });
-  it("collapses to zero range when scaled image is smaller than panel", () => {
-    // pathological: forces hx < pw, so xLimit = max(0, hx-pw) = 0
-    const p = clampCoverPan(20, 20, 100, 100, 50, 50, 0.5);
-    expect(p).toEqual({ panX: 0, panY: 0 });
   });
 });
 
@@ -71,7 +48,7 @@ describe("snapTransform", () => {
     });
   });
 
-  it("contain raises sub-1 zoom to 1 and leaves pan untouched", () => {
+  it("contain raises sub-1 zoom to 1 and leaves a small pan untouched", () => {
     const t = {
       ...DEFAULT_TRANSFORM,
       fit: "contain" as const,
@@ -97,6 +74,19 @@ describe("snapTransform", () => {
     // Under Cover S=0.5, scaled image 200x100 → panX limit = (200-100)/2 = 50.
     expect(out.panX).toBe(50);
     expect(out.panY).toBe(0);
+  });
+
+  it("cover leaves no way to move a picture of the panel's own shape", () => {
+    const t = {
+      ...DEFAULT_TRANSFORM,
+      fit: "cover" as const,
+      panX: 9,
+      panY: -9,
+    };
+    expect(snapTransform(t, 100, 100, 50, 50)).toMatchObject({
+      panX: 0,
+      panY: 0,
+    });
   });
 
   it("cover with rotation 90° uses rotated image dims for clamp", () => {

@@ -1,12 +1,10 @@
 import type { Figure, FigureGrid, HardCodedPanel } from "../model/types";
+import { clamp, clampZoom, snapTransform } from "../model/framing";
 import type { PanelTransform } from "../model/panels";
 import { uniformLayoutFor } from "../model/grid-layout";
-import {
-  computePanelRectMap,
-  rotatedImageDims,
-  type PanelRect,
-} from "../model/panel-geometry";
+import { computePanelRectMap, type PanelRect } from "../model/panel-geometry";
 
+export { clamp, clampZoom, snapTransform };
 export {
   baseScale,
   computePanelRectMap,
@@ -211,82 +209,6 @@ export function browseZoneRect(rect: PanelRect): PanelRect {
 // Per-panel transform math (M5). All pure; no DOM, no canvas, no React.
 // All dimensions are in figure-canvas pixels unless noted otherwise.
 // ---------------------------------------------------------------------------
-
-export function clamp(v: number, lo: number, hi: number): number {
-  if (lo > hi) return lo;
-  return v < lo ? lo : v > hi ? hi : v;
-}
-
-/**
- * Cover-mode clamp envelope (panel-local px). With S = baseScaleCover * zoom:
- *   panX ∈ [-(hx - pw), (hx - pw)], same for panY.
- * If the scaled image is smaller than the panel on an axis (impossible at
- * zoom ≥ 1 in Cover, but defensive), the legal range collapses to {0}.
- */
-export function clampCoverPan(
-  panX: number,
-  panY: number,
-  panelW: number,
-  panelH: number,
-  rotImgW: number,
-  rotImgH: number,
-  zoom: number,
-): { panX: number; panY: number } {
-  const S = Math.max(panelW / rotImgW, panelH / rotImgH) * zoom;
-  const hx = (rotImgW * S) / 2;
-  const hy = (rotImgH * S) / 2;
-  const pw = panelW / 2;
-  const ph = panelH / 2;
-  const xLimit = Math.max(0, hx - pw);
-  const yLimit = Math.max(0, hy - ph);
-  return {
-    panX: clamp(panX, -xLimit, xLimit),
-    panY: clamp(panY, -yLimit, yLimit),
-  };
-}
-
-/**
- * Apply zoom limits per fit mode.
- *  - Stretch: zoom is locked to 1 (anisotropic fit; user zoom would muddle it).
- *  - Cover/Contain: zoom ≥ 1 (zooming further out would expose the gutter).
- *  - Cap at 50 to avoid runaway pinch math; revisit in M6.
- */
-export function clampZoom(zoom: number, fit: PanelTransform["fit"]): number {
-  if (fit === "stretch") return 1;
-  return clamp(zoom, 1, 50);
-}
-
-/**
- * Snap a transform back into the legal envelope for its fit mode. Called
- * by the input layer before dispatching, and any time fit/rotation
- * changes such that a previously-legal transform might violate clamps.
- */
-export function snapTransform(
-  t: PanelTransform,
-  panelW: number,
-  panelH: number,
-  imgW: number,
-  imgH: number,
-): PanelTransform {
-  const { w: rw, h: rh } = rotatedImageDims(imgW, imgH, t.rotation);
-  if (t.fit === "stretch") {
-    return { ...t, zoom: 1, panX: 0, panY: 0 };
-  }
-  const zoom = clampZoom(t.zoom, t.fit);
-  if (t.fit === "contain") {
-    return { ...t, zoom };
-  }
-  const { panX, panY } = clampCoverPan(
-    t.panX,
-    t.panY,
-    panelW,
-    panelH,
-    rw,
-    rh,
-    zoom,
-  );
-  return { ...t, zoom, panX, panY };
-}
 
 /**
  * Compute the pan that keeps `cursorLocal` (in panel-local px, origin at

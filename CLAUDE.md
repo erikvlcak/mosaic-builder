@@ -144,9 +144,13 @@ Key modules (all under `src/renderer/`):
 
 - **`render/coords.ts`** — `computePanelRects(figure)` is the canonical
   layout math (gutter, remainders absorbed by the right/bottom edge,
-  merged panels span). It passes on `panel-geometry` and has the rest of the
-  transform math: `clampCoverPan`, `clampZoom`, `snapTransform`,
+  merged panels span). It passes on `panel-geometry` and `framing`, and has
   `panForCursorZoom`.
+
+- **`model/framing.ts`** — how far a picture can be moved and zoomed in its
+  panel (`snapTransform`). After every action the reducer runs `keepFramed`:
+  a picture whose panel, crop or file changed keeps the same spot in the middle
+  and stays within the limits. No action does that itself.
 
 - **`render/draw-figure.ts`** — paints background → gutter → each panel
   (with clipped pan/zoom/rotation/flip) → annotations. Targets a

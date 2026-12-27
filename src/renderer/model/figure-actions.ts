@@ -30,6 +30,7 @@ import type { BarLength, Annotation, AnnotationKind } from "./annotations";
 import { withFile, type OriginalFile } from "./original-file";
 import { fileKey, isTreeFile, pathKey } from "./paths";
 import type { Corner as AnnoCorner, GlobalAnnoStyle } from "./global-style";
+import { keepFramed } from "./framing";
 import { followLabels } from "./relocate-anno";
 import { sameValue } from "./same-value";
 import { usedFiles, waitingImages } from "./used-files";
@@ -510,7 +511,7 @@ export function figureReducer(
   // A project opens as it was saved.
   if (next === s || a.type === "RESET_TO_STATE") return next;
   const kept = withoutUnplaced(next, openFolders);
-  return followLabels(s, kept);
+  return followLabels(s, keepFramed(s, kept));
 }
 
 function reduce(s: FigureState, a: FigureAction): FigureState {

@@ -4,6 +4,7 @@ import type { FigureAction } from "../model/figure-actions";
 import { setPanelTransform } from "../model/figure-actions";
 import type { PanelTransform } from "../model/panels";
 import {
+  clampZoom,
   panForCursorZoom,
   rectContains,
   snapTransform,
@@ -140,7 +141,8 @@ export function useFrameGestures(args: {
     (factor: number, anchor: { x: number; y: number }): void => {
       const t = s.current.target;
       if (t === null) return;
-      const targetZoom = t.transform.zoom * factor;
+      const targetZoom = clampZoom(t.transform.zoom * factor, t.transform.fit);
+      if (targetZoom === t.transform.zoom) return;
       const { panX, panY } = panForCursorZoom(
         t.transform,
         anchor.x,

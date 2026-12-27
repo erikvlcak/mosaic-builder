@@ -567,7 +567,12 @@ describe("figureReducer (transform actions)", () => {
     s = figureReducer(s, placeIntoPanel("a", p1));
     s = figureReducer(s, placeIntoPanel("b", p2));
     // Mutate p1's transform so we can detect it travels with the image.
-    const customA = { ...DEFAULT_TRANSFORM, fit: "cover" as const, panX: 17 };
+    const customA = {
+      ...DEFAULT_TRANSFORM,
+      fit: "cover" as const,
+      zoom: 2,
+      panX: 17,
+    };
     s = figureReducer(s, setPanelTransform(p1, customA));
     s = figureReducer(s, swapPanels(p1, p2));
     expect(s.panels.find((p) => p.id === p1)?.imageId).toBe("b");
