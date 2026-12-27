@@ -9,9 +9,11 @@ import {
 import { afterEach, beforeEach, vi } from "vitest";
 import type {
   FolderEntry,
+  ImageHeader,
   MenuEvent,
   MosaicApi,
   OpenedImageDto,
+  WorkingCopyResult,
 } from "../../src/preload/api";
 import { basename } from "../../src/renderer/basename";
 import { App } from "../../src/renderer/App";
@@ -258,6 +260,13 @@ export const openedImage = (filePath: string): OpenedImageDto => ({
   height: 100,
   bitDepth: 8,
   pages: 1,
+  stamp: { bytes: 1, mtimeMs: 1 },
+});
+
+/** The picture of a file with this header. */
+export const copyWith = (header: ImageHeader): WorkingCopyResult => ({
+  ok: true,
+  copy: { width: 20, height: 10, rgba: new Uint8Array(800), header },
 });
 
 /**
@@ -293,16 +302,8 @@ export function stubApi(
     onAppEvent: () => () => {},
     onSelectTab: () => () => {},
     syncTabs: () => {},
-    loadWorkingCopy: () =>
-      Promise.resolve({
-        ok: true,
-        copy: {
-          width: 20,
-          height: 10,
-          rgba: new Uint8Array(800),
-          stamp: { bytes: 1, mtimeMs: 1 },
-        },
-      }),
+    loadWorkingCopy: (filePath) =>
+      Promise.resolve(copyWith(openedImage(filePath))),
     ...more,
   };
   vi.stubGlobal("api", api);

@@ -6,7 +6,13 @@ import {
   itemsToPlace,
   poolItemsFrom,
 } from "../../src/renderer/image/picked-files";
+import {
+  NO_TYPED_SCALES,
+  rememberScales,
+} from "../../src/renderer/model/typed-scales";
 import { image, panel } from "../helpers/figures";
+
+const STAMP = { bytes: 1, mtimeMs: 1 };
 
 function file(
   filePath: string,
@@ -19,6 +25,7 @@ function file(
     height: 25000,
     bitDepth: 8,
     pages: 1,
+    stamp: STAMP,
     ...header,
   };
 }
@@ -35,7 +42,7 @@ describe("poolItemsFrom", () => {
         file("/x/a.tif", { bitDepth: 16, pages: 20, calibration }),
         file("C:\\imgs\\scan.png", { mime: "image/png", width: 3, height: 2 }),
       ],
-      [],
+      NO_TYPED_SCALES,
     );
 
     expect(items).toStrictEqual([
@@ -48,6 +55,7 @@ describe("poolItemsFrom", () => {
         height: 25000,
         bitDepth: 16,
         calibration,
+        stamp: STAMP,
       },
       {
         id: items[1]?.id,
@@ -57,6 +65,7 @@ describe("poolItemsFrom", () => {
         width: 3,
         height: 2,
         bitDepth: 8,
+        stamp: STAMP,
       },
     ]);
     expect(items[0]?.id).toBeTruthy();
@@ -76,21 +85,24 @@ describe("a file that is in the project already", () => {
   });
   const again = file("/x/Zla\u0301.tif", {
     calibration: scale(4, "tiff-meta"),
+    width: 200,
+    height: 100,
   });
 
-  it("starts with the scale typed last, not one read from a file", () => {
+  it("starts with the scale typed for it, not one read from a file", () => {
     const pool = [
       copy("1", scale(5, "manual")),
       copy("2", scale(6, "manual")),
       copy("3", scale(7, "tiff-meta")),
       { ...image("4"), calibration: scale(8, "manual") },
     ];
-    expect(poolItemsFrom([again], pool)[0]?.calibration).toEqual(
-      scale(6, "manual"),
-    );
-    expect(poolItemsFrom([again], [])[0]?.calibration).toEqual(
-      scale(4, "tiff-meta"),
-    );
+    const typed = rememberScales(NO_TYPED_SCALES, pool);
+    const scaleOf = (file: OpenedImageDto) =>
+      poolItemsFrom([file], typed)[0]?.calibration;
+    expect(scaleOf(again)).toEqual(scale(6, "manual"));
+    expect(scaleOf(file("/x/other.tif"))).toBeUndefined();
+    // Another size: the typed scale may be wrong for it by now.
+    expect(scaleOf({ ...again, width: 100 })).toEqual(scale(4, "tiff-meta"));
   });
 
   it("is placed from the pool while a copy there has no panel", () => {
@@ -99,7 +111,8 @@ describe("a file that is in the project already", () => {
       pool: [placed, copy("free")],
       panels: [panel("p1", 0, 0, { imageId: "placed" })],
     };
-    const [first, second] = itemsToPlace([again, again], state);
+    const typed = rememberScales(NO_TYPED_SCALES, state.pool);
+    const [first, second] = itemsToPlace([again, again], state, typed);
     expect(first).toBe(state.pool[1]);
     expect(["placed", "free"]).not.toContain(second?.id);
     expect(second?.calibration).toEqual(scale(5, "manual"));

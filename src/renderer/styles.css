@@ -41,6 +41,7 @@
   --c-toast-info-text: #1a327f;
   --c-toast-success-text: #134b30;
   --c-toast-danger-text: #6e1f1f;
+  --c-toast-warn-text: #6b3a0c;
   --c-thumb-bg: #1e232b;
   --c-overlay: rgba(0, 0, 0, 0.06);
   --c-frame-scrim: rgba(15, 23, 42, 0.35);
@@ -100,6 +101,7 @@
     --c-toast-info-text: #c7d3ff;
     --c-toast-success-text: #b7ecce;
     --c-toast-danger-text: #f2c2c2;
+    --c-toast-warn-text: #f3d3a8;
     --c-thumb-bg: #0d0f13;
     --c-overlay: rgba(255, 255, 255, 0.08);
     --c-frame-scrim: rgba(0, 0, 0, 0.5);
@@ -149,6 +151,7 @@
   --c-toast-info-text: #c7d3ff;
   --c-toast-success-text: #b7ecce;
   --c-toast-danger-text: #f2c2c2;
+  --c-toast-warn-text: #f3d3a8;
   --c-thumb-bg: #0d0f13;
   --c-overlay: rgba(255, 255, 255, 0.08);
   --c-frame-scrim: rgba(0, 0, 0, 0.5);
@@ -1217,8 +1220,30 @@ body {
   text-decoration: underline;
 }
 
-.toast {
+/* Its padding leaves room for the shadows, which scrolling would cut off. */
+.toast-tray {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  z-index: 1000;
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  max-width: 412px;
+  max-height: 100vh;
+  padding: 16px;
+  overflow-y: auto;
+  pointer-events: none;
+}
+/* The tints are see-through in the dark theme, and a message can lie over a
+   white figure. */
+.toast {
+  --toast-tint: var(--c-accent-soft);
+  background: linear-gradient(var(--toast-tint), var(--toast-tint))
+    var(--c-surface);
+  display: flex;
+  flex: none;
   align-items: flex-start;
   gap: 8px;
   padding: 8px 10px 8px 12px;
@@ -1230,19 +1255,31 @@ body {
   animation: toast-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .toast--info {
-  background: var(--c-accent-soft);
+  --toast-tint: var(--c-accent-soft);
   color: var(--c-toast-info-text);
   border-left: 3px solid var(--c-accent);
 }
 .toast--success {
-  background: var(--c-success-soft);
+  --toast-tint: var(--c-success-soft);
   color: var(--c-toast-success-text);
   border-left: 3px solid var(--c-success);
 }
 .toast--error {
-  background: var(--c-danger-soft);
+  --toast-tint: var(--c-danger-soft);
   color: var(--c-toast-danger-text);
   border-left: 3px solid var(--c-danger);
+}
+.toast--warning {
+  --toast-tint: var(--c-warn-soft);
+  color: var(--c-toast-warn-text);
+  border-left: 3px solid var(--c-warn);
+}
+.toast-message {
+  flex: 1;
+  min-width: 0;
+  padding-top: 1px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .toast-dismiss {
   appearance: none;
@@ -1361,6 +1398,45 @@ body {
   border-color: var(--c-accent);
 }
 .grid-panel-crop-badge:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 1px;
+}
+
+.calibration-offer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 480px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--c-toast-warn-text);
+  background: var(--c-warn-soft);
+  border-radius: var(--r-md);
+}
+.calibration-offer .btn {
+  flex: none;
+}
+
+/* Below the crop badge, which can be there too. */
+.grid-panel-scale-badge {
+  position: absolute;
+  top: 34px;
+  right: 6px;
+  padding: 3px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--c-toast-warn-text);
+  background: linear-gradient(var(--c-warn-soft), var(--c-warn-soft))
+    var(--c-surface);
+  border: 1px solid var(--c-warn);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.grid-panel-scale-badge:focus-visible {
   outline: 2px solid var(--c-accent);
   outline-offset: 1px;
 }

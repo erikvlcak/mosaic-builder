@@ -29,6 +29,7 @@ import {
   openInApp,
   projectOf,
   settled,
+  openedImage,
   stubApi,
   stubBrowser,
   treeLines,
@@ -75,7 +76,7 @@ describe("opening folders", () => {
       openImages: () =>
         Promise.resolve({
           canceled: false,
-          files: [{ ...image("img2"), pages: 1 }],
+          files: [openedImage("/figs/img2.png")],
           refused: [],
         }),
     });

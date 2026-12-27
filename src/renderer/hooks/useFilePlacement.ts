@@ -18,6 +18,7 @@ import type { FigureState } from "../model/figure-state";
 import { messageOf } from "../model/message-of";
 import { firstEmptyPanel, isEmptyPanel, panelsToFill } from "../model/panels";
 import { pathKey } from "../model/paths";
+import type { TypedScales } from "../model/typed-scales";
 import { waitingImages } from "../model/used-files";
 import type { Toast } from "./useToasts";
 
@@ -32,6 +33,9 @@ export interface FilePlacementDeps {
   reveal: (path: string) => void;
   /** Tells the tree of files that were just read. */
   noteFound: (paths: readonly string[]) => void;
+  /** Tells the images that are there what their files hold now. */
+  noteRead: (files: readonly OpenedImageDto[]) => void;
+  typedScales: () => TypedScales;
   pushToast: (t: Omit<Toast, "id">) => void;
 }
 
@@ -76,11 +80,14 @@ export function useFilePlacement({
   openFolder,
   reveal,
   noteFound,
+  noteRead,
+  typedScales,
   pushToast,
 }: FilePlacementDeps): FilePlacement {
   /** Gives what to say about those that don't fit. */
   const placeOpened = useCallback(
     (files: readonly OpenedImageDto[], panelId: string | null): string[] => {
+      noteRead(files);
       // Not the state last drawn: two placements can come between two renders.
       const state = commit();
       // The panel can go away while the files are read.
@@ -90,12 +97,12 @@ export function useFilePlacement({
         start === undefined ? 0 : panelsToFill(state.panels, start).length;
       if (start !== undefined) {
         noteFound(files.map((file) => file.filePath));
-        dispatch(placeImages(itemsToPlace(files, state), start));
+        dispatch(placeImages(itemsToPlace(files, state, typedScales()), start));
       }
       const left = files.slice(room);
       return left.length > 0 ? [noRoomFor(left, commit())] : [];
     },
-    [commit, dispatch, noteFound],
+    [commit, dispatch, noteFound, noteRead, typedScales],
   );
 
   const lastPlaced = useRef<Promise<void>>(Promise.resolve());
@@ -155,13 +162,14 @@ export function useFilePlacement({
     (files: readonly OpenedImageDto[]): void => {
       const [first] = files;
       if (first === undefined) return;
+      noteRead(files);
       const { pool } = commit();
       const listed = new Set(pool.map((item) => pathKey(item.filePath)));
       const added = files.filter((file) => !listed.has(pathKey(file.filePath)));
-      dispatch(importImages(poolItemsFrom(added, pool)));
+      dispatch(importImages(poolItemsFrom(added, typedScales())));
       reveal(first.filePath);
     },
-    [commit, dispatch, reveal],
+    [commit, dispatch, reveal, noteRead, typedScales],
   );
 
   const drop = useCallback(

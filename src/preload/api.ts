@@ -28,6 +28,7 @@ export const API_CHANNELS = {
   projectLoad: "mosaic:project-load",
   confirmDiscard: "mosaic:confirm-discard",
   confirmReload: "mosaic:confirm-reload",
+  confirmScales: "mosaic:confirm-scales",
   syncTabs: "mosaic:sync-tabs",
   requestClose: "mosaic:request-close",
 } as const;
@@ -119,12 +120,21 @@ export interface ImageHeader {
   /** Only the first page is ever used (large images design D5). */
   pages: number;
   calibration?: Calibration;
+  /** Instead of `calibration`, when it may describe paper: for the user to say. */
+  printScale?: Calibration;
+  /** The file it was read from, as it was just before. */
+  stamp: FileStamp;
 }
 
 /** Tells whether a file is still the one that was read. */
 export interface FileStamp {
   bytes: number;
   mtimeMs: number;
+  /**
+   * Of the content, because two files can share size and time. A folder's
+   * listing has none: it would have to open every file.
+   */
+  sample?: string;
 }
 
 /** The small picture the editor draws from (large images design D2). */
@@ -133,8 +143,8 @@ export interface WorkingCopyDto {
   height: number;
   /** 8-bit, four channels, `width * height * 4` bytes. */
   rgba: Uint8Array;
-  /** The file it was read from, as it was just before. */
-  stamp: FileStamp;
+  /** Of the same reading, so that the picture and its scale belong together. */
+  header: ImageHeader;
 }
 
 /** Why there is no picture of a file. */
@@ -275,7 +285,8 @@ export interface ExportOriginal {
   mime: OpenImagesMime;
   width: number;
   height: number;
-  stamp: FileStamp;
+  /** Null when the editor has no picture of it: it couldn't be read. */
+  stamp: FileStamp | null;
 }
 
 export interface ExportRequest {
@@ -440,6 +451,11 @@ export interface MosaicApi {
   confirmDiscard(docName: string): Promise<DiscardChoice>;
   /** The open project `docName` is newer on disk: whether to load that. */
   confirmReload(docName: string, hasUnsaved: boolean): Promise<boolean>;
+  /**
+   * Asks whether to export although the scales typed for these files are yet to
+   * be checked. True to go on.
+   */
+  confirmScales(filenames: string[]): Promise<boolean>;
   /** Push the open tabs to main for the Window menu and the close guard. */
   syncTabs(tabs: TabSummary[], activeId: string): void;
   /** Ask main to close the window once every unsaved tab is resolved. */

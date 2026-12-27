@@ -17,6 +17,7 @@ import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { toMosaicFile } from "../../src/renderer/model/serialize";
 import type {
   ExportRequest,
+  ImageHeader,
   LoadProjectResult,
   MissingImageDto,
   MosaicApi,
@@ -129,13 +130,21 @@ beforeEach(() => {
 const settled = () =>
   act(() => new Promise<void>((done) => setImmediate(done)));
 
-const COPY: WorkingCopyResult = {
+const HEADER: ImageHeader = {
+  width: 200,
+  height: 100,
+  bitDepth: 8,
+  pages: 1,
+  stamp: { bytes: 1, mtimeMs: 1 },
+};
+
+const COPY: Extract<WorkingCopyResult, { ok: true }> = {
   ok: true,
   copy: {
     width: 20,
     height: 10,
     rgba: new Uint8Array(800),
-    stamp: { bytes: 1, mtimeMs: 1 },
+    header: HEADER,
   },
 };
 
@@ -151,10 +160,7 @@ function picked(name: string): OpenedImageDto {
   return {
     filePath: `/pics/${name}`,
     mime: "image/png",
-    width: 200,
-    height: 100,
-    bitDepth: 8,
-    pages: 1,
+    ...HEADER,
   };
 }
 
@@ -426,10 +432,10 @@ describe("opening a project", () => {
     ]);
     const sentences = ["a.png", "b.png", "c.png"].map(
       (name) =>
-        `${name} changed on disk since you added it. Its size in pixels is different, so check the crop and scale bar.`,
+        `${name} changed on disk since you added it. Its size in pixels is different, so check the crop.`,
     );
     expect(toasts()).toEqual([
-      ["toast toast--info", `i${sentences.join("\n")}\n+1 more×`],
+      ["toast toast--warning", `!${sentences.join("\n")}\n+1 more×`],
       ["toast toast--success", "✓Loaded fig.mosaic×"],
     ]);
   });
@@ -658,7 +664,12 @@ describe("an export that main stops for its originals", () => {
   });
 
   it("loads a changed file again and takes over its size (B13)", async () => {
-    const now = { width: 300, height: 120, bitDepth: 8, pages: 1 } as const;
+    const now: ImageHeader = {
+      ...HEADER,
+      width: 300,
+      height: 120,
+      stamp: { bytes: 2, mtimeMs: 2 },
+    };
     willFind((id) => ({
       missing: [],
       changed: [{ imageId: id, header: now }],
@@ -677,7 +688,7 @@ describe("an export that main stops for its originals", () => {
     expect(startExport).toHaveBeenCalledTimes(1);
     expect(screen.getByText("cells.png is still loading.")).toBeDefined();
 
-    await answer(1);
+    await answer(1, { ok: true, copy: { ...COPY.copy, header: now } });
     await exportPng();
     expect(startExport.mock.calls[1]![0].originals[0]).toMatchObject({
       width: 300,

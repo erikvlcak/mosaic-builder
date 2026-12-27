@@ -1,3 +1,5 @@
+import type { FileStamp } from "../../preload/api";
+
 export type ImageMime = "image/png" | "image/jpeg" | "image/tiff";
 
 export interface Calibration {
@@ -8,6 +10,8 @@ export interface Calibration {
    */
   pixelsPerUnit: number;
   source: "tiff-meta" | "manual";
+  /** Typed for a file that had another size in pixels. */
+  needsCheck?: true;
 }
 
 export interface ImagePoolItem {
@@ -21,6 +25,10 @@ export interface ImagePoolItem {
   bitDepth: 8 | 16;
   /** Present when extracted from TIFF IFD or saved by the user manually. */
   calibration?: Calibration;
+  /** The file's resolution, when it may describe paper. Never in a project. */
+  printScale?: Calibration;
+  /** The file that the fields above were read from. Never in a project. */
+  stamp?: FileStamp;
 }
 
 /**

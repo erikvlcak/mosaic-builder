@@ -9,6 +9,7 @@ export interface TiffTags {
   compression: number;
   /** Pixels per `resolutionUnit`, always finite: x/0 counts as no tag. */
   xResolution?: number;
+  yResolution?: number;
   /** 1 none, 2 inch, 3 centimetre. */
   resolutionUnit: number;
 }
@@ -53,6 +54,12 @@ const MAX_ENTRIES = 65535;
 const MICROMETERS_PER_INCH = 25400;
 const MICROMETERS_PER_CM = 10000;
 
+/** 21 µm per pixel, far coarser than any microscope's image. */
+const MAX_PRINT_DPI = 1200;
+
+/** How much two resolutions can differ by being rounded differently. */
+const SAME_RESOLUTION = 0.001;
+
 /**
  * The first image's tags. `sharp`'s metadata can't stand in for them: it
  * rounds the resolution to a whole number (large images design D7), and it
@@ -64,6 +71,7 @@ export async function readTiffTags(filePath: string): Promise<TiffTags> {
     const { size } = await file.stat();
     const table = await readTagTable(boundedReader(file, size));
     const xResolution = await firstValue(table, 282);
+    const yResolution = await firstValue(table, 283);
     return {
       // The standard's default is 1. The value only labels the image, and 8 is
       // the label such a file has always had here.
@@ -72,6 +80,9 @@ export async function readTiffTags(filePath: string): Promise<TiffTags> {
       compression: (await firstValue(table, 259)) ?? 1,
       ...(xResolution !== undefined && Number.isFinite(xResolution)
         ? { xResolution }
+        : {}),
+      ...(yResolution !== undefined && Number.isFinite(yResolution)
+        ? { yResolution }
         : {}),
       // The standard's default is 2, inch. A file that names no unit gets no
       // calibration rather than a guessed one.
@@ -82,11 +93,19 @@ export async function readTiffTags(filePath: string): Promise<TiffTags> {
   }
 }
 
+/**
+ * None when a pixel isn't square: a calibration has one number for both
+ * directions, and would be wrong as soon as the image is turned.
+ */
 export function calibrationFromTags(
-  tags: Pick<TiffTags, "xResolution" | "resolutionUnit">,
+  tags: Pick<TiffTags, "xResolution" | "yResolution" | "resolutionUnit">,
 ): Calibration | undefined {
   const { xResolution, resolutionUnit } = tags;
   if (xResolution === undefined || xResolution <= 0) return undefined;
+  const { yResolution = xResolution } = tags;
+  if (Math.abs(yResolution - xResolution) > xResolution * SAME_RESOLUTION) {
+    return undefined;
+  }
   if (resolutionUnit !== 2 && resolutionUnit !== 3) return undefined;
   const micrometersPerUnit =
     resolutionUnit === 2 ? MICROMETERS_PER_INCH : MICROMETERS_PER_CM;
@@ -95,6 +114,11 @@ export function calibrationFromTags(
     pixelsPerUnit: xResolution / micrometersPerUnit,
     source: "tiff-meta",
   };
+}
+
+/** Whether a file's scale may only say how large to print the image. */
+export function isPrintResolution({ pixelsPerUnit }: Calibration): boolean {
+  return pixelsPerUnit <= MAX_PRINT_DPI / MICROMETERS_PER_INCH;
 }
 
 function boundedReader(file: FileHandle, size: number): ReadAt {

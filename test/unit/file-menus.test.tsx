@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { MosaicApi, OpenedImageDto } from "../../src/preload/api";
+import type { MosaicApi } from "../../src/preload/api";
 import { App } from "../../src/renderer/App";
 import {
   initialFigureState,
@@ -12,6 +12,7 @@ import {
   fakeDisk,
   filePanel,
   fileRow,
+  openedImage,
   openInApp,
   otherLines,
   projectOf,
@@ -63,15 +64,6 @@ function figureOf(inPanels: (string | null)[], waiting: string[] = []) {
   return state;
 }
 
-const opened = (filePath: string): OpenedImageDto => ({
-  filePath,
-  mime: "image/png",
-  width: 200,
-  height: 100,
-  bitDepth: 8,
-  pages: 1,
-});
-
 /** Opens the figure with the folder `/pics` in the tree. */
 async function start(figure: FigureState, more: Partial<MosaicApi> = {}) {
   const disk = fakeDisk({
@@ -81,7 +73,11 @@ async function start(figure: FigureState, more: Partial<MosaicApi> = {}) {
   await openInApp(figure, {
     ...disk.api,
     readPaths: (paths) =>
-      Promise.resolve({ folders: [], files: paths.map(opened), refused: [] }),
+      Promise.resolve({
+        folders: [],
+        files: paths.map(openedImage),
+        refused: [],
+      }),
     showInFolder,
     ...more,
   });

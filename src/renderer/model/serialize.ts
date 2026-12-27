@@ -45,9 +45,21 @@ export function toMosaicFile(inp: ToMosaicInput): MosaicFileV5 {
     createdAt: inp.createdAt ?? stamp,
     modifiedAt: stamp,
     canvas: inp.canvas,
-    state: inp.state as MosaicFileV5["state"],
+    state: {
+      ...inp.state,
+      pool: inp.state.pool.map(savedImage),
+    } as MosaicFileV5["state"],
     ...(folders.length > 0 ? { folders } : {}),
   };
+}
+
+/** Without what is read from the file again when the project is opened. */
+function savedImage({
+  stamp: _stamp,
+  printScale: _printScale,
+  ...item
+}: ImagePoolItem): ImagePoolItem {
+  return item;
 }
 
 function savedFolders({ open, expanded }: FolderSet): MosaicFolder[] {

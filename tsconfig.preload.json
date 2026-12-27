@@ -16,6 +16,10 @@
     "outDir": "./dist-electron/preload",
     "rootDir": "./src"
   },
-  "include": ["src/preload/**/*.ts", "src/renderer/model/**/*.ts"],
+  "include": [
+    "src/preload/**/*.ts",
+    "src/renderer/basename.ts",
+    "src/renderer/model/**/*.ts"
+  ],
   "exclude": ["src/renderer/model/figure-derivations.ts"]
 }

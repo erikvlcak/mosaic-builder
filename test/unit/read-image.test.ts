@@ -3,7 +3,7 @@ import { stat, truncate, writeFile } from "node:fs/promises";
 import { deflateSync } from "node:zlib";
 import sharp, { type Sharp } from "sharp";
 import type { ImageMime } from "../../src/main/mime";
-import type { WorkingCopyDto } from "../../src/preload/api";
+import type { ImageHeader, WorkingCopyDto } from "../../src/preload/api";
 import {
   makePreview,
   makeWorkingCopy,
@@ -82,6 +82,14 @@ function colour(copy: WorkingCopyDto, x: number, y: number): string {
   return `${r},${g},${b},${a}`;
 }
 
+const NO_HEADER: ImageHeader = {
+  width: 0,
+  height: 0,
+  bitDepth: 8,
+  pages: 1,
+  stamp: { bytes: 0, mtimeMs: 0 },
+};
+
 const preview = (file: string, mime: ImageMime) => makePreview(file, mime, 112);
 
 /** A preview's own pixels, to read them as a working copy's. */
@@ -89,7 +97,7 @@ async function decoded(webp: Uint8Array): Promise<WorkingCopyDto> {
   const { format, width, height } = await sharp(webp).metadata();
   expect(format).toBe("webp");
   const rgba = (await sharp(webp).ensureAlpha().raw().toBuffer()) as Buffer;
-  return { width, height, rgba, stamp: { bytes: webp.length, mtimeMs: 0 } };
+  return { width, height, rgba, header: NO_HEADER };
 }
 
 async function refusal(promise: Promise<unknown>) {
@@ -134,14 +142,31 @@ describe("probeImage", () => {
     const untagged = await saved("untagged.tif", tiff());
     expect(await probeImage(untagged, TIFF)).not.toHaveProperty("calibration");
   });
+
+  it.each([
+    [1200, "printScale", "calibration"],
+    [1201, "calibration", "printScale"],
+  ])("gives %i dpi as its %s", async (num, given, other) => {
+    const resolution = { num, den: 1, unit: 2 };
+    const header = await probeImage(
+      await saved(`${num}-dpi.tif`, tiff({ resolution })),
+      TIFF,
+    );
+    expect(header).toHaveProperty(`${given}.source`, "tiff-meta");
+    expect(header).toHaveProperty(`${given}.pixelsPerUnit`, num / 25_400);
+    expect(header).not.toHaveProperty(other);
+  });
 });
 
 describe("makeWorkingCopy", () => {
-  it("says which file it was made from", async () => {
-    const file = await saved("stamped.png", flat(30, 20).png());
+  it("says which file it was made from, as a header read on its own does", async () => {
+    const resolution = { num: 10_000, den: 1, unit: 3 };
+    const file = await saved("stamped.tif", tiff({ resolution }));
     const { size, mtimeMs } = await stat(file);
-    const copy = await makeWorkingCopy(file, PNG);
-    expect(copy.stamp).toEqual({ bytes: size, mtimeMs });
+    const { header } = await makeWorkingCopy(file, TIFF);
+    expect(header.stamp).toMatchObject({ bytes: size, mtimeMs });
+    expect(header.calibration?.pixelsPerUnit).toBe(1);
+    expect(await probeImage(file, TIFF)).toEqual(header);
   });
 
   it.each([

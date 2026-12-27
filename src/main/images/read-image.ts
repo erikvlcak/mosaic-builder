@@ -1,6 +1,7 @@
-import { access } from "node:fs/promises";
+import { access, stat } from "node:fs/promises";
 import sharp, { type Metadata, type Sharp } from "sharp";
 import type {
+  FileStamp,
   ImageHeader,
   PreviewDto,
   WorkingCopyDto,
@@ -12,7 +13,12 @@ import {
 import { fileStamp } from "../file-stamp";
 import type { ImageMime } from "../mime";
 import { ImageRefusedError } from "./refused";
-import { calibrationFromTags, readTiffTags, type TiffTags } from "./tiff-tags";
+import {
+  calibrationFromTags,
+  isPrintResolution,
+  readTiffTags,
+  type TiffTags,
+} from "./tiff-tags";
 
 /** Longest side of the copy the editor draws from (design D2). */
 export const WORKING_COPY_MAX_PX = 2048;
@@ -56,16 +62,28 @@ export function probeImage(
   mime: ImageMime,
 ): Promise<ImageHeader> {
   return refusing(filePath, async () => {
-    const { metadata, width, height, tags } = await openImage(filePath, mime);
-    const calibration = tags && calibrationFromTags(tags);
-    return {
-      width,
-      height,
-      bitDepth: metadata.depth === "ushort" ? 16 : 8,
-      pages: metadata.pages ?? 1,
-      ...(calibration !== undefined ? { calibration } : {}),
-    };
+    const stamp = await fileStamp(filePath);
+    return headerOf(await openImage(filePath, mime), stamp);
   });
+}
+
+function headerOf(
+  { metadata, width, height, tags }: OpenedImage,
+  stamp: FileStamp,
+): ImageHeader {
+  const scale = tags && calibrationFromTags(tags);
+  return {
+    width,
+    height,
+    bitDepth: metadata.depth === "ushort" ? 16 : 8,
+    pages: metadata.pages ?? 1,
+    ...(scale === undefined
+      ? {}
+      : isPrintResolution(scale)
+        ? { printScale: scale }
+        : { calibration: scale }),
+    stamp,
+  };
 }
 
 export function makeWorkingCopy(
@@ -74,8 +92,8 @@ export function makeWorkingCopy(
 ): Promise<WorkingCopyDto> {
   return refusing(filePath, async () => {
     const stamp = await fileStamp(filePath);
-    const { image } = await openImage(filePath, mime);
-    const copy = await image
+    const opened = await openImage(filePath, mime);
+    const copy = await opened.image
       .resize(WORKING_COPY_MAX_PX, WORKING_COPY_MAX_PX, {
         fit: "inside",
         withoutEnlargement: true,
@@ -88,7 +106,7 @@ export function makeWorkingCopy(
       height: copy.info.height,
       // sharp's types name a generic Buffer that this @types/node lacks.
       rgba: copy.data as Buffer,
-      stamp,
+      header: headerOf(opened, stamp),
     };
   });
 }
@@ -119,7 +137,7 @@ export async function openImage(
   filePath: string,
   mime: ImageMime,
 ): Promise<OpenedImage> {
-  const { bytes } = await fileStamp(filePath);
+  const { size: bytes } = await stat(filePath);
   if (bytes > MAX_FILE_BYTES) {
     throw refused(
       `it is ${gigabytesRoundedUp(bytes)} GB, and the limit is 4 GB`,

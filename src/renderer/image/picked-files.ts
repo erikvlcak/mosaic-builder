@@ -1,46 +1,30 @@
 import type { OpenedImageDto } from "../../preload/api";
 import { basename } from "../basename";
 import type { FigureState } from "../model/figure-state";
+import { fileFields } from "../model/original-file";
 import { samePath } from "../model/paths";
 import { newImageId, type ImagePoolItem } from "../model/pool";
+import { typedScaleFor, type TypedScales } from "../model/typed-scales";
 import { waitingImages } from "../model/used-files";
 
 const MAX_SENTENCES = 3;
 
 /**
  * New images for the pool, which holds the original's size, never a working
- * copy's (design D7). A scale typed for a file counts for its next copy too
- * (file tree, design D14).
+ * copy's (design D7). A scale typed for a file counts for its next image too.
  */
 export function poolItemsFrom(
   files: readonly OpenedImageDto[],
-  pool: readonly ImagePoolItem[],
+  typed: TypedScales,
 ): ImagePoolItem[] {
-  return files.map(({ filePath, mime, width, height, bitDepth, ...file }) => {
-    const calibration = typedScale(filePath, pool) ?? file.calibration;
+  return files.map((file) => {
+    const calibration = typedScaleFor(typed, file) ?? file.calibration;
     return {
       id: newImageId(),
-      filename: basename(filePath),
-      filePath,
-      mime,
-      width,
-      height,
-      bitDepth,
+      ...fileFields(file),
       ...(calibration !== undefined ? { calibration } : {}),
     };
   });
-}
-
-function typedScale(
-  filePath: string,
-  pool: readonly ImagePoolItem[],
-): ImagePoolItem["calibration"] {
-  const typed = pool.filter(
-    (item) =>
-      item.calibration?.source === "manual" &&
-      samePath(item.filePath, filePath),
-  );
-  return typed.at(-1)?.calibration;
 }
 
 /**
@@ -50,15 +34,14 @@ function typedScale(
 export function itemsToPlace(
   files: readonly OpenedImageDto[],
   state: Pick<FigureState, "pool" | "panels">,
+  typed: TypedScales,
 ): ImagePoolItem[] {
   const waiting = waitingImages(state);
   return files.flatMap((file) => {
     const at = waiting.findIndex((item) =>
       samePath(item.filePath, file.filePath),
     );
-    return at === -1
-      ? poolItemsFrom([file], state.pool)
-      : waiting.splice(at, 1);
+    return at === -1 ? poolItemsFrom([file], typed) : waiting.splice(at, 1);
   });
 }
 

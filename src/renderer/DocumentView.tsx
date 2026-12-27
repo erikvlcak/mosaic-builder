@@ -108,7 +108,7 @@ import {
   DEFAULT_EXPORT_SETTINGS,
   type ExportSettings,
 } from "./export/export-options";
-import { changedOnDisk, CHECK_NEW_SIZE } from "./image/changed-on-disk";
+import { relinkNotes } from "./image/changed-on-disk";
 import { importNotices, oneMessage } from "./image/picked-files";
 import type { PreviewStore } from "./image/preview-store";
 import { dispatchDrop } from "./dnd/dispatch-drop";
@@ -125,7 +125,9 @@ import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { routeDocumentMenuEvent } from "./hooks/useMenuEvents";
 import { useFigureExport } from "./hooks/useFigureExport";
 import { usePlaceableFiles } from "./hooks/usePlaceableFiles";
+import { useOriginalFiles } from "./hooks/useOriginalFiles";
 import { useWorkingCopies } from "./hooks/useWorkingCopies";
+import type { OriginalFile } from "./model/original-file";
 import { foldersFrom, toMosaicFile } from "./model/serialize";
 import { APP_VERSION } from "./app-version";
 import type { Toast } from "./hooks/useToasts";
@@ -221,20 +223,48 @@ export const DocumentView = memo(function DocumentView({
     initialFigureState(),
     initialFolders.open,
   );
+  // Unsaved-changes tracking. `cleanState` marks the last clean point (tab
+  // creation / save / load); the document is dirty when the live state is a
+  // different reference. See state/dirty.ts for why reference identity is the
+  // right signal. It is state, not a ref, so a save that changes nothing
+  // else still re-renders the dirty dot away.
+  const [cleanState, setCleanState] = useState<FigureState>(state);
+  // These say the same without waiting for a render: a save that waited for
+  // another one goes on at once, and so does the question before a close.
+  const cleanRef = useRef(state);
+  const fileRef = useRef<ProjectFile | null>(null);
+  const originals = useOriginalFiles({
+    pool: state.pool,
+    history,
+    cleanRef,
+    setCleanState,
+    pushToast,
+  });
+  const { refresh: refreshOriginals, noteRead, forgetScales } = originals;
   const {
     bitmaps,
     status: imageStatus,
     stamps,
     progress,
     reload: reloadPictures,
-  } = useWorkingCopies(state.pool);
+    retryFailed,
+  } = useWorkingCopies(
+    state.pool,
+    useCallback((file: OriginalFile) => noteRead([file]), [noteRead]),
+  );
+  useEffect(() => {
+    if (!isActive) return;
+    retryFailed();
+    window.addEventListener("focus", retryFailed);
+    return () => window.removeEventListener("focus", retryFailed);
+  }, [isActive, retryFailed]);
   const folders = useDocumentFolders({
     api: window.api,
     initial: initialFolders,
     isActive,
     pushToast,
     onOpened: folderMemory.noteOpened,
-    onOpenChange: history.setOpenFolders,
+    onOpenChange: originals.setOpenFolders,
   });
   const openFolders = folders.folders.open;
   const { noteOpenSet } = folderMemory;
@@ -306,6 +336,8 @@ export const DocumentView = memo(function DocumentView({
     openFolder: folders.open,
     reveal: folders.reveal,
     noteFound: folders.noteFound,
+    noteRead,
+    typedScales: originals.typedScales,
     pushToast,
   });
   const { rows: treeRows, canShow } = folders;
@@ -384,16 +416,6 @@ export const DocumentView = memo(function DocumentView({
     modelH: FIGURE_PX_H,
   });
 
-  // Unsaved-changes tracking. `cleanState` marks the last clean point (tab
-  // creation / save / load); the document is dirty when the live state is a
-  // different reference. See state/dirty.ts for why reference identity is the
-  // right signal. It is state, not a ref, so a save that changes nothing
-  // else still re-renders the dirty dot away.
-  const [cleanState, setCleanState] = useState<FigureState>(state);
-  // These say the same without waiting for a render: a save that waited for
-  // another one goes on at once, and so does the question before a close.
-  const cleanRef = useRef(state);
-  const fileRef = useRef<ProjectFile | null>(null);
   // Load dispatches a reducer action, so the clean state lands on the *next*
   // render — `state` in this closure is still stale. This flag defers the
   // clean-marking to the effect below, which runs after that render settles.
@@ -862,25 +884,16 @@ export const DocumentView = memo(function DocumentView({
 
   const onOriginalsChanged = useCallback(
     (changed: readonly ChangedOriginal[]) => {
-      for (const { imageId, header } of changed) {
-        const item = stateRef.current.pool.find((p) => p.id === imageId);
-        if (item === undefined || header === null) continue;
-        const { width, height, bitDepth } = header;
-        const { filePath, filename, mime } = item;
-        dispatch(
-          relinkPoolImage(imageId, {
-            filePath,
-            filename,
-            mime,
-            width,
-            height,
-            bitDepth,
-          }),
-        );
-      }
+      refreshOriginals(
+        changed.flatMap(({ imageId, header }) => {
+          const item = stateRef.current.pool.find((p) => p.id === imageId);
+          if (item === undefined || header === null) return [];
+          return [{ ...header, filePath: item.filePath, mime: item.mime }];
+        }),
+      );
       reloadPictures(changed.map((c) => c.imageId));
     },
-    [dispatch, reloadPictures],
+    [refreshOriginals, reloadPictures],
   );
 
   // One export hook shared by the toolbar menu AND the native menu-bar Export
@@ -1214,6 +1227,7 @@ export const DocumentView = memo(function DocumentView({
       const project = projectStateFrom(r);
       const saved = foldersFrom(r.folders);
       closeMenu();
+      forgetScales();
       dispatch(resetToState(project.state));
       replaceFolders(saved);
       savedFoldersRef.current = saved.open;
@@ -1230,22 +1244,15 @@ export const DocumentView = memo(function DocumentView({
       // The loaded project is the new clean baseline (RESET_TO_STATE lands next
       // render, so defer the clean-mark).
       markCleanNextRef.current = true;
-      if (project.changedSize.length > 0) {
-        pushToast({
-          kind: "info",
-          message: oneMessage(
-            project.changedSize.map(
-              (name) => `${changedOnDisk(name)}. ${CHECK_NEW_SIZE}`,
-            ),
-          ),
-        });
+      if (project.notes.length > 0) {
+        pushToast({ kind: "warning", message: oneMessage(project.notes) });
       }
       pushToast({
         kind: "success",
         message: `Loaded ${basename(r.filePath)}`,
       });
     },
-    [dispatch, replaceFolders, pushToast, zoom, closeMenu],
+    [dispatch, replaceFolders, pushToast, zoom, closeMenu, forgetScales],
   );
 
   const onSaveAs = useCallback(async () => {
@@ -1598,6 +1605,7 @@ export const DocumentView = memo(function DocumentView({
                     onPanelDoubleClick={onPanelDoubleClick}
                     onHoleClick={onHoleClick}
                     onPanelCropBadgeClick={openCrop}
+                    onPanelScaleBadgeClick={openCalibration}
                     onPanelBrowseClick={onPanelBrowseClick}
                     onTrackWeightChange={onTrackWeightChange}
                     onTrackWeightDone={history.commit}
@@ -1745,8 +1753,7 @@ export const DocumentView = memo(function DocumentView({
           {calibratingItem !== undefined && calibratingBitmap !== undefined && (
             <CalibrationModal
               bitmap={calibratingBitmap}
-              imageId={calibratingItem.id}
-              imageWidth={calibratingItem.width}
+              image={calibratingItem}
               onClose={() => {
                 setCalibratingImageId(null);
                 // Cancelled (or after success) — drop any pending scale-bar
@@ -1793,16 +1800,19 @@ export const DocumentView = memo(function DocumentView({
                 const { pool } = stateRef.current;
                 const samePath = resolutions.filter((r) =>
                   pool.some(
-                    (p) =>
-                      p.id === r.imageId && p.filePath === r.patch.filePath,
+                    (p) => p.id === r.imageId && p.filePath === r.file.filePath,
                   ),
                 );
                 // Persist the new path/dims/mime into FigureState so the next save
                 // records the relinked location instead of the stale broken path.
                 for (const r of resolutions) {
-                  dispatch(relinkPoolImage(r.imageId, r.patch));
+                  dispatch(relinkPoolImage(r.imageId, r.file));
                 }
                 reloadPictures(samePath.map((r) => r.imageId));
+                const notes = relinkNotes(pool, history.current().pool);
+                if (notes.length > 0) {
+                  pushToast({ kind: "warning", message: oneMessage(notes) });
+                }
                 setMissingImages(stillMissing);
               }}
             />

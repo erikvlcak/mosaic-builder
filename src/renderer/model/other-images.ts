@@ -8,6 +8,8 @@ export interface OtherImage {
   mime: ImagePoolItem["mime"];
   /** Every image of the pool with this file. */
   imageIds: readonly string[];
+  /** The file as the project knows it. */
+  stamp?: ImagePoolItem["stamp"];
 }
 
 /**
@@ -19,13 +21,14 @@ export function otherImages(
   isInTree: (path: string) => boolean,
 ): OtherImage[] {
   const found = new Map<string, OtherImage>();
-  for (const { id, filePath: path, filename: name, mime } of pool) {
+  for (const { id, filePath: path, filename: name, mime, stamp } of pool) {
     if (isInTree(path)) continue;
     const key = pathKey(path);
     const { imageIds, ...file } = found.get(key) ?? {
       path,
       name,
       mime,
+      ...(stamp !== undefined ? { stamp } : {}),
       imageIds: [],
     };
     found.set(key, { ...file, imageIds: [...imageIds, id] });

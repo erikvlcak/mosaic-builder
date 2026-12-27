@@ -54,6 +54,7 @@ import {
   resizeGrid,
   mergeCells,
   unmergePanelAction,
+  refreshFiles,
   relinkPoolImage,
   type FigureAction,
 } from "../../src/renderer/model/figure-actions";
@@ -86,6 +87,16 @@ function withPool(...items: ImagePoolItem[]): FigureState {
   let s = initialFigureState();
   for (const it of items) s = figureReducer(s, addToPool(it));
   return s;
+}
+
+/** The first panels with these images in them. */
+function showing(s: FigureState, ...imageIds: string[]): FigureState["panels"] {
+  return s.panels.map((p, i) => {
+    const imageId = imageIds[i];
+    return imageId === undefined
+      ? p
+      : { ...p, imageId, transform: DEFAULT_TRANSFORM };
+  });
 }
 
 function run(s: FigureState, ...actions: FigureAction[]): FigureState {
@@ -194,11 +205,11 @@ describe("figureReducer (panel-id actions)", () => {
       s,
       relinkPoolImage("a", {
         filePath: "/new/loc/a2.tif",
-        filename: "a2.tif",
         mime: "image/tiff",
         width: 300,
         height: 400,
         bitDepth: 16,
+        stamp: { bytes: 2, mtimeMs: 2 },
       }),
     );
     const a = s.pool.find((i) => i.id === "a")!;
@@ -213,6 +224,54 @@ describe("figureReducer (panel-id actions)", () => {
     expect(s.pool.find((i) => i.id === "b")!.filePath).toBe("/x/b.jpg");
   });
 
+  it("REFRESH_FILES gives every image of the file what the file holds now", () => {
+    const other: ImagePoolItem = { ...IMG_A, id: "a2" };
+    const now = {
+      filePath: IMG_A.filePath,
+      mime: IMG_A.mime,
+      width: 7,
+      height: 9,
+      bitDepth: 16 as const,
+      stamp: { bytes: 2, mtimeMs: 2 },
+    };
+    const before = { ...initialFigureState(), pool: [IMG_A, IMG_B, other] };
+    const onPanels = { ...before, panels: showing(before, "a", "b", "a2") };
+    const s = figureReducer(onPanels, refreshFiles([now]));
+    expect(s.pool.map((i) => [i.id, i.width, i.height])).toEqual([
+      ["a", 7, 9],
+      ["b", IMG_B.width, IMG_B.height],
+      ["a2", 7, 9],
+    ]);
+    expect(figureReducer(s, refreshFiles([now]))).toBe(s);
+  });
+
+  it("REFRESH_FILES keeps the spelling of a path", () => {
+    const item: ImagePoolItem = { ...IMG_A, filePath: "/x/Zl\u00e1.png" };
+    const now = {
+      filePath: "/x/Zla\u0301.png",
+      mime: item.mime,
+      width: 7,
+      height: 9,
+      bitDepth: 8 as const,
+      stamp: { bytes: 2, mtimeMs: 2 },
+    };
+    const s = figureReducer(withPool(item), refreshFiles([now]));
+    expect(s.pool[0]).toMatchObject({ width: 7, filePath: "/x/Zl\u00e1.png" });
+  });
+
+  it("SET_IMAGE_CALIBRATION counts for every image of the file", () => {
+    const other: ImagePoolItem = { ...IMG_A, id: "a2" };
+    const blank = { ...initialFigureState(), pool: [IMG_A, IMG_B, other] };
+    const start = { ...blank, panels: showing(blank, "a", "b", "a2") };
+    const scales = (s: FigureState) =>
+      s.pool.map((i) => i.calibration?.pixelsPerUnit);
+    const typed = { unit: "um", pixelsPerUnit: 5, source: "manual" } as const;
+    const s = figureReducer(start, setImageCalibration("a2", typed));
+    expect(scales(s)).toEqual([5, undefined, 5]);
+    const none = figureReducer(s, setImageCalibration("a", null));
+    expect(scales(none)).toEqual([undefined, undefined, undefined]);
+  });
+
   it("RELINK_POOL_IMAGE preserves an existing calibration (relink != recalibrate)", () => {
     const calibrated: ImagePoolItem = {
       ...IMG_A,
@@ -223,11 +282,11 @@ describe("figureReducer (panel-id actions)", () => {
       s,
       relinkPoolImage("a", {
         filePath: "/new/a.png",
-        filename: "a.png",
         mime: "image/png",
         width: 100,
         height: 100,
         bitDepth: 8,
+        stamp: { bytes: 2, mtimeMs: 2 },
       }),
     );
     expect(s.pool.find((i) => i.id === "a")!.calibration).toEqual({
@@ -238,9 +297,10 @@ describe("figureReducer (panel-id actions)", () => {
   });
 
   it("RELINK_POOL_IMAGE with what the item already has is a no-op (=== same state)", () => {
-    const s = withPool(IMG_A);
-    const { filePath, filename, mime, width, height, bitDepth } = IMG_A;
-    const patch = { filePath, filename, mime, width, height, bitDepth };
+    const stamp = { bytes: 1, mtimeMs: 1 };
+    const s = withPool({ ...IMG_A, stamp });
+    const { filePath, mime, width, height, bitDepth } = IMG_A;
+    const patch = { filePath, mime, width, height, bitDepth, stamp };
     expect(figureReducer(s, relinkPoolImage("a", patch))).toBe(s);
   });
 
@@ -250,11 +310,11 @@ describe("figureReducer (panel-id actions)", () => {
       s,
       relinkPoolImage("nope", {
         filePath: "/x",
-        filename: "x",
         mime: "image/png",
         width: 1,
         height: 1,
         bitDepth: 8,
+        stamp: { bytes: 2, mtimeMs: 2 },
       }),
     );
     expect(next).toBe(s);
@@ -2110,7 +2170,7 @@ describe("PLACE_IMAGES: the first replaces, the rest fill forward", () => {
     expect(pooled(none)).toEqual(["1"]);
   });
 
-  it("of several unplaced copies the one with a typed scale stays", () => {
+  it("of several unplaced copies one stays, with the typed scale", () => {
     const s = run(
       initialFigureState(),
       placeImages([copy("1"), copy("2"), copy("3")], "panel-1"),
@@ -2121,7 +2181,7 @@ describe("PLACE_IMAGES: the first replaces, the rest fill forward", () => {
       }),
       unplacePanels(["panel-1", "panel-2", "panel-3"]),
     );
-    expect(pooled(s)).toEqual(["2"]);
+    expect(s.pool.map((i) => i.calibration?.pixelsPerUnit)).toEqual([4]);
   });
 
   it("files that don't fit are added once", () => {

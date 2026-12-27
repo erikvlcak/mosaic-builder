@@ -19,12 +19,14 @@ export function usePreview(
   const { path, mime, stamp } = source ?? {};
   const bytes = stamp?.bytes;
   const mtimeMs = stamp?.mtimeMs;
+  const sample = stamp?.sample;
   // Built from the values, because a row makes a new source on every render.
   const wanted = useMemo<PreviewSource | null>(() => {
     if (path === undefined || mime === undefined) return null;
     if (bytes === undefined || mtimeMs === undefined) return { path, mime };
-    return { path, mime, stamp: { bytes, mtimeMs } };
-  }, [path, mime, bytes, mtimeMs]);
+    const same = sample === undefined ? {} : { sample };
+    return { path, mime, stamp: { bytes, mtimeMs, ...same } };
+  }, [path, mime, bytes, mtimeMs, sample]);
 
   useEffect(() => {
     if (wanted !== null) return store.want(wanted, size);

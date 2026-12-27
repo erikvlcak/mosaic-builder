@@ -29,7 +29,13 @@ import type {
 } from "../../src/preload/api";
 import { tempDir } from "../helpers/temp-dir";
 
-const HEADER: ImageHeader = { width: 5, height: 4, bitDepth: 8, pages: 1 };
+const HEADER = {
+  width: 5,
+  height: 4,
+  bitDepth: 8,
+  pages: 1,
+  stamp: { bytes: 8, mtimeMs: 20, sample: "content" },
+} satisfies ImageHeader;
 
 const inRoot = tempDir("exports");
 let out: string;
@@ -45,22 +51,21 @@ beforeEach(async () => {
   }
   const filePath = inRoot("a.png");
   await writeFile(filePath, "original");
-  const { size, mtimeMs } = await stat(filePath);
   original = {
     imageId: "a",
     filePath,
     mime: "image/png",
     width: HEADER.width,
     height: HEADER.height,
-    stamp: { bytes: size, mtimeMs },
+    stamp: HEADER.stamp,
   };
 });
 
-const probe = vi.fn(() => Promise.resolve(HEADER));
+const probe = vi.fn((): Promise<ImageHeader> => Promise.resolve(HEADER));
 
 describe("checkOriginals", () => {
-  const check = (stamp = original.stamp, filePath = original.filePath) =>
-    checkOriginals([{ ...original, filePath, stamp }], probe);
+  const check = (stamp = original.stamp) =>
+    checkOriginals([{ ...original, stamp }], probe);
 
   it("finds nothing when the file is the one that was read", async () => {
     expect(await check()).toEqual({ missing: [], changed: [] });
@@ -78,19 +83,26 @@ describe("checkOriginals", () => {
   );
 
   it("finds a file that is gone", async () => {
-    expect(await check(original.stamp, inRoot("gone.png"))).toEqual({
+    probe.mockRejectedValueOnce(new ImageRefusedError("missing", "gone"));
+    expect(await check()).toEqual({
       missing: ["a"],
       changed: [],
     });
   });
 
   it.each([
-    ["size", { bytes: 1, mtimeMs: 0 }],
-    ["modification time", { bytes: 0, mtimeMs: 1 }],
+    ["size", { bytes: 1 }],
+    ["modification time", { mtimeMs: 1 }],
+    ["content", { sample: "other" }],
   ])("finds a changed %s and says what the file holds now", async (_n, by) => {
-    const { bytes, mtimeMs } = original.stamp;
-    const before = { bytes: bytes + by.bytes, mtimeMs: mtimeMs + by.mtimeMs };
-    expect(await check(before)).toEqual({
+    expect(await check({ ...HEADER.stamp, ...by })).toEqual({
+      missing: [],
+      changed: [{ imageId: "a", header: HEADER }],
+    });
+  });
+
+  it("says what a file holds that the editor has no picture of", async () => {
+    expect(await check(null)).toEqual({
       missing: [],
       changed: [{ imageId: "a", header: HEADER }],
     });
@@ -355,14 +367,15 @@ describe("createExports", () => {
 
   it("asks for no path and starts nothing when an original changed", async () => {
     const { fork, figureExports } = setUp();
-    await writeFile(original.filePath, "changed since");
+    const now = { ...HEADER, stamp: { ...HEADER.stamp, sample: "other" } };
+    probe.mockResolvedValueOnce(now);
     const pickPath = vi.fn(options().pickPath);
     expect(
       await figureExports.start(request(), options({ pickPath })),
     ).toMatchObject({
       reason: "originals",
       missing: [],
-      changed: [{ imageId: "a", header: HEADER }],
+      changed: [{ imageId: "a", header: now }],
     });
     expect(pickPath).not.toHaveBeenCalled();
     expect(fork).not.toHaveBeenCalled();
@@ -373,9 +386,9 @@ describe("createExports", () => {
     const result = await figureExports.start(
       request(),
       options({
-        pickPath: async () => {
-          await rm(original.filePath);
-          return { canceled: false, filePath: target() };
+        pickPath: () => {
+          probe.mockRejectedValueOnce(new ImageRefusedError("missing", "gone"));
+          return Promise.resolve({ canceled: false, filePath: target() });
         },
       }),
     );

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, screen } from "@testing-library/react";
-import type { MosaicApi, OpenedImageDto } from "../../src/preload/api";
+import type { MosaicApi } from "../../src/preload/api";
 import {
   initialFigureState,
   type FigureState,
@@ -15,6 +15,7 @@ import {
   type FakeFolders,
   filePanel,
   fileRow,
+  openedImage,
   openInApp,
   otherLines,
   projectOf,
@@ -84,16 +85,12 @@ describe("otherImages", () => {
 describe("Other images", () => {
   stubBrowser();
 
-  const opened = (filePath: string): OpenedImageDto => ({
-    filePath,
-    mime: "image/png",
-    width: 200,
-    height: 100,
-    bitDepth: 8,
-    pages: 1,
-  });
   const readPaths: MosaicApi["readPaths"] = (paths) =>
-    Promise.resolve({ folders: [], files: paths.map(opened), refused: [] });
+    Promise.resolve({
+      folders: [],
+      files: paths.map(openedImage),
+      refused: [],
+    });
 
   /** What the project is saved with. */
   async function savedPaths(): Promise<string[]> {
@@ -110,7 +107,7 @@ describe("Other images", () => {
   const openImages: MosaicApi["openImages"] = () =>
     Promise.resolve({
       canceled: false,
-      files: picked.map(opened),
+      files: picked.map(openedImage),
       refused: [],
     });
 

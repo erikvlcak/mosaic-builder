@@ -217,6 +217,9 @@ function validatePool(
           `${path}[${i}].calibration.source: must be tiff-meta|manual`,
         );
       }
+      if (c.needsCheck !== undefined && c.needsCheck !== true) {
+        return err(`${path}[${i}].calibration.needsCheck: must be true`);
+      }
     }
     out.push(item as unknown as MosaicFileV1["state"]["pool"][number]);
   }

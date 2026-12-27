@@ -188,6 +188,13 @@ Key modules (all under `src/renderer/`):
   `ImagePoolItem.width`/`height` are always the original's. Loading,
   unreadable and missing are the store's state, not `FigureState`'s.
 
+- **`model/original-file.ts`** — an image's size, depth, scale and `stamp` come
+  from one reading of its file. **Whoever reads a file hands it to
+  `useOriginalFiles`** (`noteRead`, `refresh`), which uses `withFile` on every
+  state of the undo history: a change on disk is no edit. A typed scale stays,
+  marked `needsCheck` when the size differs. The rules:
+  `docs/superpowers/specs/2026-12-27-scale-of-a-picture-design.md`.
+
 - **`hooks/useFigureExport.ts`** — runs all four exports, for the toolbar
   menu and the native one. It sends main the layout, then the annotations in
   tiles (`export/overlay-tiles.ts`). Sizes and limits: `model/export-size.ts`,

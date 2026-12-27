@@ -3,6 +3,8 @@ import {
   createWorkingCopyStore,
   type LoadedCopy,
 } from "../../src/renderer/image/working-copy-store";
+import type { FileStamp, ImageHeader } from "../../src/preload/api";
+import type { OriginalFile } from "../../src/renderer/model/original-file";
 import type { ImageMime, ImagePoolItem } from "../../src/renderer/model/pool";
 
 function img(id: string, filePath = `/x/${id}.png`): ImagePoolItem {
@@ -17,6 +19,16 @@ function img(id: string, filePath = `/x/${id}.png`): ImagePoolItem {
   };
 }
 
+/** The image, as a header of the file at the time `mtimeMs` describes it. */
+const at = (id: string, mtimeMs: number): ImagePoolItem => ({
+  ...img(id),
+  stamp: { bytes: 1, mtimeMs },
+});
+
+function headerAt(stamp: FileStamp): ImageHeader {
+  return { width: 8000, height: 8000, bitDepth: 8, pages: 1, stamp };
+}
+
 function fakeBitmap() {
   const close = vi.fn();
   const bitmap: ImageBitmap = { width: 2048, height: 2048, close };
@@ -29,11 +41,13 @@ function setup() {
     resolve: (copy: LoadedCopy) => void;
     reject: (err: Error) => void;
   }[] = [];
+  const onRead = vi.fn<(file: OriginalFile) => void>();
   const store = createWorkingCopyStore(
     (filePath: string, _mime: ImageMime) =>
       new Promise<LoadedCopy>((resolve, reject) => {
         requests.push({ filePath, resolve, reject });
       }),
+    onRead,
   );
   const listener = vi.fn();
   store.subscribe(listener);
@@ -49,11 +63,12 @@ function setup() {
   return {
     store,
     listener,
+    onRead,
     paths: () => requests.map((r) => r.filePath),
-    succeed: async (index: number) => {
+    succeed: async (index: number, stamp = { bytes: index, mtimeMs: 1 }) => {
       const made = fakeBitmap();
-      const stamp = { bytes: index, mtimeMs: 1 };
-      request(index).resolve({ ok: true, bitmap: made.bitmap, stamp });
+      const header = headerAt(stamp);
+      request(index).resolve({ ok: true, bitmap: made.bitmap, header });
       await settled();
       return made;
     },
@@ -281,6 +296,102 @@ describe("working-copy store: reload", () => {
     expect(store.getSnapshot().bitmaps.has("a")).toBe(false);
     const fresh = await succeed(1);
     expect(store.getSnapshot().bitmaps.get("a")).toBe(fresh.bitmap);
+  });
+});
+
+describe("working-copy store: a file that changes", () => {
+  it("says what it read, before the picture is shown", async () => {
+    const { store, onRead, succeed } = setup();
+    store.sync([img("a")]);
+    onRead.mockImplementation(() => {
+      expect(store.getSnapshot().bitmaps.has("a")).toBe(false);
+    });
+    const stamp = { bytes: 1, mtimeMs: 5 };
+    await succeed(0, stamp);
+    const { pages: _pages, ...header } = headerAt(stamp);
+    const file = { filePath: "/x/a.png", mime: "image/png" };
+    expect(onRead.mock.calls).toEqual([[{ ...header, ...file }]]);
+  });
+
+  it("loads an image again whose file was read anew", async () => {
+    const { store, paths, succeed } = setup();
+    store.sync([at("a", 1)]);
+    const old = await succeed(0, { bytes: 1, mtimeMs: 1 });
+    store.sync([at("a", 2)]);
+    expect(paths()).toHaveLength(2);
+    expect(store.getSnapshot().bitmaps.get("a")).toBe(old.bitmap);
+    expect(store.getSnapshot().stamps.size).toBe(0);
+    const fresh = await succeed(1, { bytes: 1, mtimeMs: 2 });
+    expect(store.getSnapshot().bitmaps.get("a")).toBe(fresh.bitmap);
+  });
+
+  it("has the picture already when the image only learns what was loaded", async () => {
+    const { store, paths, succeed } = setup();
+    store.sync([at("a", 1)]);
+    await succeed(0, { bytes: 1, mtimeMs: 2 });
+    store.sync([at("a", 2)]);
+    expect(paths()).toHaveLength(1);
+  });
+
+  it("drops a picture that was read before the file changed, but not one read after", async () => {
+    const { store, onRead, paths, succeed } = setup();
+    store.sync([at("a", 1), at("b", 1)]);
+    store.sync([at("a", 2), at("b", 1)]);
+    const outdated = await succeed(0, { bytes: 1, mtimeMs: 1 });
+    expect(outdated.close).toHaveBeenCalledTimes(1);
+    expect(onRead).not.toHaveBeenCalled();
+    expect(paths()).toEqual(["/x/a.png", "/x/a.png"]);
+    await succeed(1, { bytes: 1, mtimeMs: 2 });
+
+    store.sync([at("a", 2), at("b", 2)]);
+    const { bitmap } = await succeed(2, { bytes: 1, mtimeMs: 2 });
+    expect(store.getSnapshot().bitmaps.get("b")).toBe(bitmap);
+    expect(paths()).toHaveLength(3);
+  });
+
+  it("takes a picture that is newer still, instead of loading for ever", async () => {
+    const { store, paths, succeed } = setup();
+    store.sync([at("a", 1)]);
+    store.sync([at("a", 2)]);
+    await succeed(0, { bytes: 1, mtimeMs: 1 });
+    const { bitmap } = await succeed(1, { bytes: 1, mtimeMs: 3 });
+    expect(store.getSnapshot().bitmaps.get("a")).toBe(bitmap);
+    expect(paths()).toHaveLength(2);
+  });
+});
+
+describe("working-copy store: trying again", () => {
+  it("loads what failed once more, and keeps its mark until it knows better", async () => {
+    const { store, paths, fail, succeed } = setup();
+    store.sync([img("a"), img("b"), img("c")]);
+    await fail(0, "missing");
+    await fail(1, "unreadable");
+    await succeed(2);
+
+    store.retryFailed();
+    const marks = () => [...store.getSnapshot().status];
+    expect(marks()).toEqual([
+      ["a", "missing"],
+      ["b", "unreadable"],
+    ]);
+    expect(store.getSnapshot().progress).toBeNull();
+    await fail(3, "missing");
+    const { bitmap } = await succeed(4);
+    expect(paths().slice(3)).toEqual(["/x/a.png", "/x/b.png"]);
+    expect(marks()).toEqual([["a", "missing"]]);
+    expect(store.getSnapshot().bitmaps.get("b")).toBe(bitmap);
+  });
+
+  it("does nothing when nothing failed, and doesn't ask twice at once", async () => {
+    const { store, listener, paths, fail } = setup();
+    store.sync([img("a")]);
+    listener.mockClear();
+    store.retryFailed();
+    expect(listener).not.toHaveBeenCalled();
+    await fail(0, "missing");
+    store.retryFailed();
+    store.retryFailed();
+    expect(paths()).toHaveLength(2);
   });
 });
 

@@ -13,7 +13,13 @@ import { tempDir } from "../helpers/temp-dir";
 
 type Probe = PickAndProbeInput["probe"];
 
-const HEADER: ImageHeader = { width: 3, height: 2, bitDepth: 8, pages: 1 };
+const HEADER: ImageHeader = {
+  width: 3,
+  height: 2,
+  bitDepth: 8,
+  pages: 1,
+  stamp: { bytes: 1, mtimeMs: 1 },
+};
 
 const at = tempDir("open");
 

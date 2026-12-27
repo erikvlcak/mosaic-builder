@@ -63,6 +63,24 @@ describe("calibration from a file's resolution tags", () => {
     expect(calibrationFromTags(tags)).toBeUndefined();
   });
 
+  it("gives none when the vertical resolution is another one", async () => {
+    const resolution = { num: 1000, den: 1, unit: 3, vertical: 500 };
+    const tags = await tagsOf(gray8({ resolution }));
+    expect(calibrationFromTags(tags)).toBeUndefined();
+  });
+
+  it("allows for a vertical resolution that is only rounded differently", async () => {
+    const resolution = { num: 100_000, den: 10, unit: 3, vertical: 100_001 };
+    const tags = await tagsOf(gray8({ resolution }));
+    expect(calibrationFromTags(tags)?.pixelsPerUnit).toBeCloseTo(1, 9);
+  });
+
+  it("takes the horizontal resolution of a file without a vertical one", async () => {
+    const bytes = gray8({ resolution: { num: 10_000, den: 1, unit: 3 } });
+    const tags = await tagsOf(dropTag(bytes, 283));
+    expect(calibrationFromTags(tags)?.pixelsPerUnit).toBeCloseTo(1, 9);
+  });
+
   it.each([
     ["XResolution", 282],
     ["ResolutionUnit", 296],
@@ -98,6 +116,7 @@ describe("readTiffTags", () => {
       sampleFormat: 2,
       compression: 5,
       xResolution: 3907.6884,
+      yResolution: 3907.6884,
       resolutionUnit: 3,
     });
   });
