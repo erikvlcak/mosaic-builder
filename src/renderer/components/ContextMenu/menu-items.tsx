@@ -32,7 +32,7 @@ export function MenuItem({
   return (
     <button
       type="button"
-      role="menuitem"
+      role={menu.hasFields ? undefined : "menuitem"}
       className={danger ? "menu-item is-danger" : "menu-item"}
       title={title}
       aria-disabled={disabled}
@@ -68,6 +68,8 @@ interface ButtonProps {
   shortcut?: string;
   title?: string;
   pressed?: boolean;
+  /** One of several in its row that exclude each other. */
+  isChoice?: boolean;
   disabled?: boolean;
   /** For a command that stands in a row. */
   closes?: boolean;
@@ -79,17 +81,26 @@ export function MenuButton({
   shortcut,
   title,
   pressed,
+  isChoice = false,
   disabled = false,
   closes = false,
   onPress,
 }: ButtonProps): JSX.Element {
   const menu = useMenu();
+  const role =
+    pressed === undefined
+      ? "menuitem"
+      : isChoice
+        ? "menuitemradio"
+        : "menuitemcheckbox";
   return (
     <button
       type="button"
       className="btn"
       title={title}
-      aria-pressed={pressed}
+      {...(menu.hasFields
+        ? { "aria-pressed": pressed }
+        : { role, "aria-checked": pressed })}
       aria-disabled={disabled}
       onClick={() => {
         if (disabled) return;
@@ -116,7 +127,7 @@ export function MenuCheck({
   return (
     <button
       type="button"
-      role="menuitemcheckbox"
+      role={menu.hasFields ? "checkbox" : "menuitemcheckbox"}
       className="menu-item"
       aria-checked={checked}
       onClick={() => menu.run(() => onChange(!checked))}

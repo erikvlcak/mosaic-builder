@@ -290,13 +290,16 @@ body {
   border-right-width: 1px;
 }
 .btn[aria-pressed="true"],
-.btn[aria-pressed="true"]:hover:not(:disabled) {
+.btn[aria-pressed="true"]:hover:not(:disabled),
+.btn[aria-checked="true"],
+.btn[aria-checked="true"]:hover:not(:disabled) {
   background: var(--c-accent-soft);
   border-color: var(--c-accent);
   color: var(--c-accent-text);
 }
 /* Above its neighbor, which covers one of its edges. */
-.seg .btn[aria-pressed="true"] {
+.seg .btn[aria-pressed="true"],
+.seg .btn[aria-checked="true"] {
   position: relative;
   z-index: 1;
 }
@@ -603,15 +606,22 @@ select.input {
   border-bottom: 1px solid var(--c-divider);
   padding: 4px 8px 0;
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 2px;
+}
+.tab-scroller {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
   overflow-x: auto;
+  scrollbar-width: thin;
 }
 .tab {
   display: flex;
   align-items: center;
   max-width: 220px;
-  min-width: 0;
+  /* The name and its ×: from here on the tabs scroll instead of shrinking. */
+  min-width: 112px;
   border: 1px solid transparent;
   border-bottom: none;
   border-radius: var(--r-sm) var(--r-sm) 0 0;
@@ -626,6 +636,7 @@ select.input {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex: 1;
   min-width: 0;
   padding: 5px 4px 5px 10px;
   border: none;
@@ -646,6 +657,7 @@ select.input {
 }
 .tab-close,
 .tab-new {
+  flex: none;
   border: none;
   background: none;
   color: var(--c-text-faint);
@@ -659,6 +671,9 @@ select.input {
 .tab-new:hover {
   color: var(--c-text);
   background: var(--c-surface-muted);
+}
+.tab-new {
+  margin-top: 3px;
 }
 
 .tool-ribbon {
@@ -1543,6 +1558,11 @@ select.input {
   justify-content: flex-end;
   gap: 8px;
 }
+.export-menu .popover {
+  width: 216px;
+  padding: 4px;
+  gap: 1px;
+}
 .export-progress {
   font-size: 12px;
   color: var(--c-text-muted);
@@ -1579,6 +1599,27 @@ select.input {
 }
 
 /* Empty / hole cells (spec 02). */
+
+/* Only the keyboard gets here; the mouse has the panels and labels themselves. */
+.figure-stops {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.figure-stop {
+  position: absolute;
+  box-sizing: border-box;
+}
+.figure-stop:focus {
+  outline: none;
+}
+.figure-stop:focus-visible {
+  outline: 3px solid var(--c-accent);
+  outline-offset: 1px;
+  /* Its own color can be the picture's. */
+  box-shadow: 0 0 0 6px var(--c-surface);
+}
 
 .grid-hole {
   display: flex;

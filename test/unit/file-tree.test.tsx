@@ -45,7 +45,8 @@ const scrolledTo = vi.fn<(line: string | null) => void>();
 beforeEach(() => {
   scrolledTo.mockReset();
   Element.prototype.scrollIntoView = function (this: Element) {
-    scrolledTo(this.textContent);
+    // The strip shows the active tab the same way.
+    if (!this.matches(".tab")) scrolledTo(this.textContent);
   };
 });
 

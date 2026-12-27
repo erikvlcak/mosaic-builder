@@ -363,6 +363,15 @@ it was reached with Tab. Don't use `:focus-visible` for that: Chromium sets it
 with the first key after a click. Undo during a drag ends it through a
 `pointercancel` (`interaction/useOpenDrag.ts`), so every drag has to handle that.
 
+**The figure for the keyboard and for screen readers is
+`components/Canvas/FigureStops.tsx`**: one stop of the Tab key for all panels,
+with the arrow keys between them, and one for each label. It lies over the canvas
+and never gets the mouse. What a panel shows is said there in words, so a new
+state of a panel needs its words in `contentOf`. Only `isTabbing` tells whether
+the focus came with Tab: it also comes back when a menu closes, and must select
+nothing then. Arrow keys move the selected labels (`onNudge`), a run of presses
+as one undo step.
+
 What shows the user's own color on the app's surface asks `groundFor`
 (`model/color.ts`) which ground it can be seen on: a symbol or a label can be
 black in the dark theme and white in the light one.
@@ -399,7 +408,9 @@ would make of the crop, painted by `drawPanelImage`.
 ### Context menus (`components/ContextMenu/`)
 
 A menu is a `ContextMenu` with the parts in `menu-items.tsx`: a `MenuItem`
-runs and closes it, the other controls leave it open. An instant change
+runs and closes it, the other controls leave it open. A menu may hold only items,
+so one with a field in it needs `hasFields`, which makes it a dialog for a screen
+reader; the parts take their role from that. An instant change
 goes through `useMenu().run`, which makes it one undo step, or through `step`,
 which makes one of all presses on the same button. Gray is
 `aria-disabled`, never `disabled`, or the menu loses the focus and its keys.

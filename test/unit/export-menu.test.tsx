@@ -1,12 +1,21 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
-import { cleanup, render, screen, fireEvent } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  fireEvent,
+} from "@testing-library/react";
 import { ExportMenu } from "../../src/renderer/components/Toolbar/ExportMenu";
+import { useFocusOrigin } from "../../src/renderer/interaction/key-owner";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import {
   DEFAULT_EXPORT_SETTINGS,
   exportOptions,
 } from "../../src/renderer/export/export-options";
+
+type MenuProps = React.ComponentProps<typeof ExportMenu>;
 
 const EIGHT_BIT: ImagePoolItem = {
   id: "a",
@@ -49,14 +58,11 @@ const radio = (name: string | RegExp) =>
   screen.getByRole<HTMLInputElement>("radio", { name });
 
 describe("ExportMenu", () => {
-  it("anchors the dropdown to the right edge of the toggle to avoid right-side viewport clipping", () => {
+  it("is as high as the window has room for", () => {
     renderMenu();
     fireEvent.click(screen.getByTestId("export-menu-toggle"));
-    const menu = screen.getByRole("menu");
-    expect(menu.style.right).toBe("0px");
-    expect(menu.style.left).toBe("");
-    expect(menu.style.maxHeight).not.toBe("");
-    expect(menu.style.overflowY).toBe("auto");
+    const menu = screen.getByRole("dialog", { name: "Export" });
+    expect(menu.style.maxHeight).toBe(`${window.innerHeight - 12}px`);
   });
 
   it("shows the computed PNG output dimensions at the current export scale", () => {
@@ -78,7 +84,9 @@ describe("ExportMenu", () => {
   it("says nothing about transparency on PNG, which has none (B22)", () => {
     renderMenu();
     expand("png");
-    expect(screen.getByRole("menu").textContent).not.toMatch(/transparen/i);
+    expect(
+      screen.getByRole("dialog", { name: "Export" }).textContent,
+    ).not.toMatch(/transparen/i);
   });
 
   it("exports a PDF at once, and the others from their own section", () => {
@@ -88,7 +96,7 @@ describe("ExportMenu", () => {
       expand(format);
       expect(onExport).not.toHaveBeenCalledWith(format);
       fireEvent.click(screen.getByTestId(`export-${format}-confirm`));
-      expect(screen.queryByRole("menu")).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
     }
     fireEvent.click(screen.getByTestId("export-menu-toggle"));
     fireEvent.click(screen.getByTestId("export-pdf-btn"));
@@ -191,5 +199,84 @@ describe("ExportMenu", () => {
     expect(screen.getByTestId("export-png-confirm").textContent).toBe(
       "Export PNG…",
     );
+  });
+
+  describe("by keyboard (F-2.31)", () => {
+    const toggle = () => screen.getByTestId("export-menu-toggle");
+    const isOpen = () => screen.queryByRole("dialog") !== null;
+    const press = (key: string) =>
+      fireEvent.keyDown(document.activeElement!, { key });
+    const focusedId = () =>
+      document.activeElement?.getAttribute("data-testid") ??
+      document.activeElement?.tagName;
+    function openByKey() {
+      act(() => toggle().focus());
+      fireEvent.click(toggle());
+    }
+
+    it("the arrow keys go through what it offers", () => {
+      renderMenu();
+      openByKey();
+      const way = ["ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp"].map(
+        (key) => {
+          press(key);
+          return focusedId();
+        },
+      );
+      expect(way).toEqual([
+        "export-png-btn",
+        "export-jpeg-btn",
+        "export-png-btn",
+        "export-pdf-btn",
+      ]);
+    });
+
+    it("Esc closes it and gives the focus back", () => {
+      renderMenu();
+      openByKey();
+      press("ArrowDown");
+      press("Escape");
+      expect(isOpen()).toBe(false);
+      expect(document.activeElement).toBe(toggle());
+    });
+
+    it("closes when the focus goes on to something else", () => {
+      render(<button type="button">Next</button>);
+      renderMenu();
+      openByKey();
+      press("ArrowDown");
+      act(() => screen.getByText("Next").focus());
+      expect(isOpen()).toBe(false);
+      expect(document.activeElement).toBe(screen.getByText("Next"));
+    });
+
+    it("keeps the focus during an export and after it", () => {
+      const props = {
+        options: exportOptions(
+          { widthPx: 800, heightPx: 600 },
+          [EIGHT_BIT],
+          1,
+          DEFAULT_EXPORT_SETTINGS,
+        ),
+        settings: DEFAULT_EXPORT_SETTINGS,
+        onSettingsChange: vi.fn(),
+        onExport: vi.fn(),
+        onCancel: vi.fn(),
+      };
+      const Menu = ({ status }: Pick<MenuProps, "status">) => {
+        useFocusOrigin();
+        return <ExportMenu {...props} status={status} />;
+      };
+      const { rerender } = render(<Menu status={{ kind: "idle" }} />);
+      press("Tab");
+      openByKey();
+      press("ArrowUp");
+      fireEvent.click(document.activeElement!);
+      const status = { kind: "exporting", format: "PDF", share: null } as const;
+      rerender(<Menu status={status} />);
+      expect(focusedId()).toBe("export-progress");
+      rerender(<Menu status={{ kind: "idle" }} />);
+      expect(focusedId()).toBe("export-menu-toggle");
+    });
   });
 });

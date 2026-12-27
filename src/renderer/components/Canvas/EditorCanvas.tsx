@@ -18,6 +18,8 @@ interface Props {
   editorScale: number;
   /** Editor chrome theme — threaded to the renderer's placeholder palette. */
   theme: "light" | "dark";
+  /** Accessible name. What stands in the panels is told by `FigureStops`. */
+  label?: string;
 }
 
 export function EditorCanvas({
@@ -27,6 +29,7 @@ export function EditorCanvas({
   pool,
   editorScale,
   theme,
+  label,
 }: Props): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<EditorRenderer | null>(null);
@@ -64,6 +67,8 @@ export function EditorCanvas({
     <canvas
       ref={canvasRef}
       data-testid="editor-canvas"
+      role="img"
+      aria-label={label}
       style={{
         // Fill the zoom-sized wrapper (DocumentView sizes it to zoom.cssW ×
         // cssH). The backing store stays at figure-px × editorScale × dpr for crisp,

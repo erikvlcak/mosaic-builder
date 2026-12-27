@@ -15,6 +15,7 @@ import type {
   OpenedImageDto,
 } from "../preload/api";
 import { EditorCanvas } from "./components/Canvas/EditorCanvas";
+import { FigureStops } from "./components/Canvas/FigureStops";
 import { ExportMenu } from "./components/Toolbar/ExportMenu";
 import { GridControls } from "./components/Toolbar/GridControls";
 import { MergeControls } from "./components/Toolbar/MergeControls";
@@ -35,7 +36,10 @@ import {
   AnnotationInteractionLayer,
   type AnnotationLayerHandle,
 } from "./components/Annotations/AnnotationInteractionLayer";
-import { newScaleBar } from "./components/Annotations/new-annotation";
+import {
+  newScaleBar,
+  nudgePatch,
+} from "./components/Annotations/new-annotation";
 import { CalibrationModal } from "./components/Annotations/CalibrationModal";
 import { RelinkModal } from "./components/Modals/RelinkModal";
 import { CropImageModal } from "./components/Modals/CropImageModal";
@@ -107,6 +111,7 @@ import {
   setPanelCrop,
   unplacePanel,
   unplacePanels,
+  updateAnnotation,
 } from "./model/figure-actions";
 import { useHistoryReducer } from "./state/use-history-reducer";
 import { isDirty } from "./state/dirty";
@@ -123,6 +128,7 @@ import {
   gridHitAt,
   gutterStrips,
   hitFigureOf,
+  isUserAnno,
 } from "./interaction/figure-hit";
 import type { LabelTextField } from "./components/Properties/inputs/TextField";
 import type { CanvasSelection } from "./interaction/menu-target";
@@ -178,7 +184,7 @@ import { computeExportScale } from "./render/export-scale";
 import type { EffectiveTheme } from "./theme/theme";
 import { basename } from "./basename";
 import { DocumentActiveContext } from "./tabs/DocumentActiveContext";
-import { tabTitle } from "./tabs/tab-model";
+import { figureId, tabId as idOfTab, tabTitle } from "./tabs/tab-model";
 import type {
   DocumentHandle,
   DocumentMeta,
@@ -987,6 +993,25 @@ export const DocumentView = memo(function DocumentView({
   };
 
   const ignore = (): void => {};
+  const onNudge = (dx: number, dy: number): boolean => {
+    // Several presses can come between two renders.
+    const now = history.current();
+    const hitNow = hitFigureOf(
+      deriveFigure(now, { canvas: FIGURE_CANVAS }),
+      new Map(now.pool.map((item) => [item.id, item])),
+    );
+    const moving = hitNow.figure.annotations
+      .filter(isUserAnno)
+      .filter((a) => selectedAnnotationIds.has(a.id));
+    if (moving.length === 0) return false;
+    for (const anno of moving) {
+      const patch = nudgePatch(anno, dx, dy, hitNow, moving.length === 1);
+      if (patch !== null) dispatch(updateAnnotation(anno.id, patch));
+    }
+    fieldCommit.markDirty();
+    return true;
+  };
+
   const labelKeys: ShortcutHandlers = {
     // Letters belong to the label being typed, also while the caret is in the
     // form for its style.
@@ -1014,6 +1039,7 @@ export const DocumentView = memo(function DocumentView({
           onDeleteAnnotation,
           onUnplacePanel,
           onEnterFrame,
+          onNudge,
           onUndo,
           onRedo,
         },
@@ -1362,6 +1388,28 @@ export const DocumentView = memo(function DocumentView({
       setSelectedAnnotationIds(replaceSelection(id));
     },
     [clearCells],
+  );
+
+  /** For the keyboard: unlike a click, it never puts the selected files in. */
+  const selectPanel = useCallback(
+    (panelId: string | null) => {
+      clearCells();
+      setSelectedAnnotationIds(emptySelection());
+      setPanelInteraction(
+        panelId === null ? null : { mode: "selected", panelId },
+      );
+    },
+    [clearCells],
+  );
+
+  const onOpenPanel = useCallback(
+    (panelId: string) => {
+      const panel = stateRef.current.panels.find((p) => p.id === panelId);
+      if (panel?.imageId === undefined) onPanelBrowseClick(panelId);
+      else if (editingIdOf(panelInteraction) === panelId) onExitFrame();
+      else onPanelDoubleClick(panelId);
+    },
+    [onPanelBrowseClick, onPanelDoubleClick, onExitFrame, panelInteraction],
   );
 
   const addScaleBar = useCallback(
@@ -1735,6 +1783,9 @@ export const DocumentView = memo(function DocumentView({
             )}
           <div
             className="document-view"
+            role="tabpanel"
+            id={figureId(tabId)}
+            aria-labelledby={idOfTab(tabId)}
             {...fileDrops}
             style={{
               display: isActive ? "flex" : "none",
@@ -1905,6 +1956,25 @@ export const DocumentView = memo(function DocumentView({
                       pool={imagesByIdMemo}
                       editorScale={sourceScale}
                       theme={effectiveTheme}
+                      label={`Figure with ${state.panels.length} ${state.panels.length === 1 ? "panel" : "panels"}`}
+                    />
+                    <FigureStops
+                      state={state}
+                      hit={hit}
+                      imageStatus={imageStatus}
+                      figurePxW={FIGURE_PX_W}
+                      figurePxH={FIGURE_PX_H}
+                      cssW={zoom.cssW}
+                      cssH={zoom.cssH}
+                      selectedPanelId={focusedPanelId}
+                      markedCells={selection.selected}
+                      selectedAnnotationIds={selectedAnnotationIds}
+                      onSelectPanel={selectPanel}
+                      onMarkPanel={onPanelShiftClick}
+                      onOpenPanel={onOpenPanel}
+                      onRestorePanel={onHoleClick}
+                      onSelectLabel={selectAnnotation}
+                      onEditLabel={onEditLabel}
                     />
                     <GridCells
                       state={state}

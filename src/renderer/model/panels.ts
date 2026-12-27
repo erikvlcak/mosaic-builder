@@ -135,8 +135,10 @@ export function findPanelAt(
   return null;
 }
 
+type Place = Pick<Panel, "row" | "col">;
+
 /** Row by row, the order of the letters. For `sort`. */
-export function byPlace(a: Panel, b: Panel): number {
+export function byPlace(a: Place, b: Place): number {
   return a.row - b.row || a.col - b.col;
 }
 

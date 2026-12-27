@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import type { ExportFormat } from "../../../preload/api";
 import {
   pixelLabel,
@@ -8,9 +15,10 @@ import {
 import type { ExportStatus } from "../../hooks/useFigureExport";
 import { PDF_DPI, PIXEL_DPI } from "../../model/export-size";
 import { gigabytesRoundedUp } from "../../model/file-size";
-import { useEscape } from "../../hooks/useEscape";
+import { isFocusFromKeys } from "../../interaction/key-owner";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
-import { isMenuKey } from "../ContextMenu/menu-keys";
+import { controlForKey, isMenuKey } from "../ContextMenu/menu-keys";
+import { Popover } from "../Popover/Popover";
 
 interface Props {
   options: ExportOptions;
@@ -34,6 +42,8 @@ export function ExportMenu({
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<ExportFormat | null>(null);
   const wrapRef = useRef<HTMLSpanElement | null>(null);
+  const toggleRef = useRef<HTMLButtonElement | null>(null);
+  const progressRef = useRef<HTMLSpanElement | null>(null);
   const documentActive = useDocumentActive();
   const close = useCallback((): void => {
     setOpen(false);
@@ -50,29 +60,46 @@ export function ExportMenu({
 
   const exporting = status.kind === "exporting";
 
-  useEscape(open, close);
   useEffect(() => {
     if (!open || !documentActive) return;
-    function onDoc(e: PointerEvent): void {
-      if (wrapRef.current === null) return;
-      if (!wrapRef.current.contains(e.target as Node)) close();
-    }
-    function onKey(e: KeyboardEvent): void {
+    function onKey(e: globalThis.KeyboardEvent): void {
       if (isMenuKey(e)) close();
     }
-    // In the capture phase, or a press whose propagation is stopped leaves the
-    // menu open.
-    document.addEventListener("pointerdown", onDoc, true);
     document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onDoc, true);
-      document.removeEventListener("keydown", onKey);
-    };
+    return () => document.removeEventListener("keydown", onKey);
   }, [open, documentActive, close]);
+
+  // The button is gone during an export, and the user of a keyboard with it.
+  const keepsFocus = useRef(false);
+  useEffect(() => {
+    if (!keepsFocus.current) return;
+    if (exporting) {
+      progressRef.current?.focus();
+      return;
+    }
+    const { activeElement } = document;
+    const isElsewhere =
+      activeElement !== document.body &&
+      wrapRef.current?.contains(activeElement) === false;
+    if (!isElsewhere) toggleRef.current?.focus();
+  }, [exporting]);
+
+  function onKeyDown(e: KeyboardEvent): void {
+    // Tab goes on as in the page, and closes the menu once it leaves it.
+    if (!open || e.key === "Tab") return;
+    const menu = wrapRef.current?.querySelector<HTMLElement>(".popover");
+    const next = menu == null ? null : controlForKey(menu, e);
+    if (next === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    next.focus();
+  }
 
   // Close the menu after a run is dispatched so the toast (success/error) is
   // the single feedback surface.
   function start(format: ExportFormat): void {
+    keepsFocus.current = isFocusFromKeys();
+    if (keepsFocus.current) toggleRef.current?.focus();
     void onExport(format);
     close();
   }
@@ -96,16 +123,22 @@ export function ExportMenu({
   );
 
   return (
-    <span ref={wrapRef} data-testid="export-menu" className="export-menu">
+    <span
+      ref={wrapRef}
+      data-testid="export-menu"
+      className="export-menu"
+      onKeyDown={onKeyDown}
+    >
       {exporting ? (
-        <ExportProgress {...status} />
+        <ExportProgress ref={progressRef} {...status} />
       ) : (
         <button
+          ref={toggleRef}
           type="button"
           className="btn btn-primary"
           data-testid="export-menu-toggle"
           onClick={() => setOpen((v) => !v)}
-          aria-haspopup="menu"
+          aria-haspopup="dialog"
           aria-expanded={open}
         >
           Export ▾
@@ -121,81 +154,69 @@ export function ExportMenu({
           Cancel
         </button>
       )}
-      {open && (
-        <div
-          className="menu"
-          role="menu"
-          style={{
-            top: "calc(100% + 4px)",
-            right: 0,
-            maxHeight: "calc(100vh - 80px)",
-            overflowY: "auto",
-          }}
+      <Popover anchorRef={toggleRef} open={open} onClose={close} label="Export">
+        <MenuItem format="png" label="PNG ▾" meta={pxLabel} {...item} />
+        {expanded === "png" && (
+          <div className="menu-section">
+            {depthChoice}
+            <StartButton label="PNG" onClick={() => start("png")} />
+          </div>
+        )}
+        <MenuItem format="jpeg" label="JPEG ▾" meta={pxLabel} {...item} />
+        {expanded === "jpeg" && (
+          <div className="menu-section">
+            <label className="field" style={{ gap: 4 }}>
+              <span className="field-label">
+                Quality: {settings.jpegQuality.toFixed(2)}
+              </span>
+              <input
+                type="range"
+                min={0.5}
+                max={1}
+                step={0.01}
+                value={settings.jpegQuality}
+                onChange={(e) =>
+                  onSettingsChange({
+                    ...settings,
+                    jpegQuality: Number(e.target.value),
+                  })
+                }
+                data-testid="export-jpeg-quality"
+                style={{ accentColor: "var(--c-accent)" }}
+              />
+            </label>
+            <StartButton label="JPEG" onClick={() => start("jpeg")} />
+          </div>
+        )}
+        <MenuItem
+          format="tiff"
+          label="TIFF ▾"
+          meta={`${pixelLabel(options.tiff)} · ${PIXEL_DPI} dpi`}
+          {...item}
+        />
+        {expanded === "tiff" && (
+          <div className="menu-section">
+            {depthChoice}
+            {options.isLimited && (
+              <TiffSizeChoice
+                options={options}
+                settings={settings}
+                onSettingsChange={onSettingsChange}
+              />
+            )}
+            <StartButton label="TIFF" onClick={() => start("tiff")} />
+          </div>
+        )}
+        <button
+          type="button"
+          className="menu-item"
+          data-testid="export-pdf-btn"
+          onClick={() => start("pdf")}
         >
-          <MenuItem format="png" label="PNG ▾" meta={pxLabel} {...item} />
-          {expanded === "png" && (
-            <div className="menu-section">
-              {depthChoice}
-              <StartButton label="PNG" onClick={() => start("png")} />
-            </div>
-          )}
-          <MenuItem format="jpeg" label="JPEG ▾" meta={pxLabel} {...item} />
-          {expanded === "jpeg" && (
-            <div className="menu-section">
-              <label className="field" style={{ gap: 4 }}>
-                <span className="field-label">
-                  Quality: {settings.jpegQuality.toFixed(2)}
-                </span>
-                <input
-                  type="range"
-                  min={0.5}
-                  max={1}
-                  step={0.01}
-                  value={settings.jpegQuality}
-                  onChange={(e) =>
-                    onSettingsChange({
-                      ...settings,
-                      jpegQuality: Number(e.target.value),
-                    })
-                  }
-                  data-testid="export-jpeg-quality"
-                  style={{ accentColor: "var(--c-accent)" }}
-                />
-              </label>
-              <StartButton label="JPEG" onClick={() => start("jpeg")} />
-            </div>
-          )}
-          <MenuItem
-            format="tiff"
-            label="TIFF ▾"
-            meta={`${pixelLabel(options.tiff)} · ${PIXEL_DPI} dpi`}
-            {...item}
-          />
-          {expanded === "tiff" && (
-            <div className="menu-section">
-              {depthChoice}
-              {options.isLimited && (
-                <TiffSizeChoice
-                  options={options}
-                  settings={settings}
-                  onSettingsChange={onSettingsChange}
-                />
-              )}
-              <StartButton label="TIFF" onClick={() => start("tiff")} />
-            </div>
-          )}
-          <button
-            type="button"
-            className="menu-item"
-            role="menuitem"
-            data-testid="export-pdf-btn"
-            onClick={() => start("pdf")}
-          >
-            PDF…
-            <span className="export-meta">{pdfLabel}</span>
-          </button>
-        </div>
-      )}
+          PDF…
+          <span className="export-meta">{pdfLabel}</span>
+        </button>
+      </Popover>
     </span>
   );
 }
@@ -217,7 +238,6 @@ function MenuItem({
     <button
       type="button"
       className="menu-item"
-      role="menuitem"
       data-testid={`export-${format}-btn`}
       onClick={() => onToggle(format)}
       aria-expanded={expanded === format}
@@ -311,15 +331,20 @@ function Choice<T extends number | boolean>({
   );
 }
 
-function ExportProgress({
-  format,
-  share,
-}: ExportStatus & { kind: "exporting" }): JSX.Element {
+const ExportProgress = forwardRef<
+  HTMLSpanElement,
+  ExportStatus & { kind: "exporting" }
+>(function ExportProgress({ format, share }, ref) {
   const name = `Exporting ${format}`;
   return (
-    <span className="export-progress" data-testid="export-progress">
+    <span
+      ref={ref}
+      tabIndex={-1}
+      className="export-progress"
+      data-testid="export-progress"
+    >
       <span className="export-progress-name">{name}</span>…
       {share !== null && ` ${Math.floor(share * 100)}%`}
     </span>
   );
-}
+});

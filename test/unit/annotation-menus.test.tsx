@@ -14,7 +14,7 @@ import {
 } from "../../src/renderer/model/figure-state";
 import { openInApp, stubBrowser } from "../helpers/app";
 import * as figures from "../helpers/figures";
-import { item, menu, openMenuOf, renderMenu } from "../helpers/menus";
+import { control, item, menu, openMenuOf, renderMenu } from "../helpers/menus";
 
 // Read once on import, for the glyph of the Delete key.
 vi.hoisted(() =>
@@ -65,6 +65,18 @@ const controls = () =>
   Array.from(menu()!.querySelectorAll("button, input, textarea")).map(
     (el) => el.getAttribute("aria-label") ?? el.textContent,
   );
+
+it("one with fields is a dialog, where they may stand (F-4.31)", async () => {
+  await openInApp({
+    ...initialFigureState(),
+    annotations: [label("t1", 20)],
+  });
+  openMenuOf("anno-hit-t1");
+  expect(menu()?.getAttribute("role")).toBe("dialog");
+  expect(menu()?.getAttribute("aria-label")).toBe("Text");
+  expect(menu()?.querySelector('[role^="menuitem"]')).toBeNull();
+  expect(control("Halo").getAttribute("role")).toBe("checkbox");
+});
 
 describe("the items and their undo steps", () => {
   afterEach(() => {
@@ -146,7 +158,7 @@ describe("the items and their undo steps", () => {
     open(label("t1"));
     fireEvent.click(button("Italic"));
     fireEvent.click(button("Increase size"));
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Halo" }));
+    fireEvent.click(control("Halo"));
     expect(shown()).toMatchObject({ italic: true, sizePt: 13, halo: true });
     undo();
     expect(shown<TextAnnotation>().halo).not.toBe(true);

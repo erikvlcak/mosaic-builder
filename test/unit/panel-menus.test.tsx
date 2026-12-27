@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import type { MenuEnv } from "../../src/renderer/components/ContextMenu/DocumentMenu";
 import type { MenuTarget } from "../../src/renderer/interaction/intents";
 import {
@@ -15,7 +15,14 @@ import {
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { openInApp, stubBrowser } from "../helpers/app";
 import { image } from "../helpers/figures";
-import { isGray, item, menu, renderMenu } from "../helpers/menus";
+import {
+  control as button,
+  isGray,
+  isOn,
+  item,
+  menu,
+  renderMenu,
+} from "../helpers/menus";
 
 // Read once on import: a Mac shows ⌫ for the key that removes.
 vi.hoisted(() =>
@@ -45,8 +52,6 @@ function figureWith(
   };
   return { ...BLANK, pool: [item], panels: [placed, B, C, D] };
 }
-
-const button = (name: string) => screen.getByRole("button", { name });
 
 /** The menu's lines: a row as `label: a | b`, a divider as `—`. */
 const lines = () =>
@@ -99,6 +104,18 @@ describe("the items", () => {
       "—",
       "Remove from panel⌫",
     ]);
+  });
+
+  it("are all announced as items of the menu, also those in a row (F-4.31)", () => {
+    for (const target of [IMAGE, EMPTY]) {
+      const { unmount } = open(target);
+      expect(menu()?.getAttribute("role")).toBe("menu");
+      for (const el of Array.from(menu()!.querySelectorAll("button"))) {
+        expect(el.getAttribute("role")).toMatch(/^menuitem(checkbox|radio)?$/);
+        expect(el.hasAttribute("aria-pressed")).toBe(false);
+      }
+      unmount();
+    }
   });
 
   it("a cropped, merged image's in Frame mode", () => {
@@ -156,8 +173,8 @@ describe("the items", () => {
       flipV: true,
       fit: "cover",
     });
-    const pressed = ["Fit", "Fill", "Stretch"].filter(
-      (name) => button(name).getAttribute("aria-pressed") === "true",
+    const pressed = ["Fit", "Fill", "Stretch"].filter((name) =>
+      isOn(button(name)),
     );
     expect(pressed).toEqual(["Fill"]);
     fireEvent.click(button("Reset"));
@@ -244,8 +261,6 @@ describe("in the app", () => {
   const openMenu = ([clientX, clientY]: Point) =>
     fireEvent.contextMenu(pane(), { clientX, clientY });
   // The toolbar has a Text and a Symbol too.
-  const inMenu = (name: string) =>
-    within(menu()!).getByRole("button", { name });
   const undo = () => fireEvent.click(screen.getByTestId("undo-btn"));
   const selected = () =>
     Array.from(
@@ -258,13 +273,13 @@ describe("in the app", () => {
   it("Text opens the field at the clicked point, Symbol places there", async () => {
     await openInApp(figureWith());
     openMenu(ON_IMAGE);
-    fireEvent.click(inMenu("Text"));
+    fireEvent.click(button("Text"));
     expect(menu()).toBeNull();
     expect(fieldAt()).toEqual(["300px", "150px"]);
     fireEvent.change(field(), { target: { value: "hello" } });
     fireEvent.keyDown(field(), { key: "Enter" });
     openMenu(ON_B);
-    fireEvent.click(inMenu("Symbol"));
+    fireEvent.click(button("Symbol"));
     expect(annotations()).toHaveLength(2);
     // A symbol is painted below a label, and is 60 px large around its point.
     expect(annotations()[0]!.style).toMatchObject({
@@ -279,11 +294,11 @@ describe("in the app", () => {
     fireEvent.click(item("Adjust framing"));
     expect(isFraming()).toBe(true);
     openMenu(ON_IMAGE);
-    fireEvent.click(inMenu("Text"));
+    fireEvent.click(button("Text"));
     expect(fieldAt()).toEqual(["300px", "150px"]);
     fireEvent.keyDown(field(), { key: "Escape" });
     openMenu(ON_D);
-    fireEvent.click(inMenu("Text"));
+    fireEvent.click(button("Text"));
     // Of columns 12–394 and rows 12–294.
     expect(fieldAt()).toEqual(["203px", "153px"]);
     const pan = () => document.querySelector(".prop-readout dd")!.textContent;
@@ -308,7 +323,7 @@ describe("in the app", () => {
   it("Scale bar calibrates first when it has to, in a step of its own", async () => {
     await openInApp(figureWith());
     openMenu(ON_IMAGE);
-    fireEvent.click(inMenu("Scale bar"));
+    fireEvent.click(button("Scale bar"));
     expect(annotations()).toHaveLength(0);
     const canvas = screen.getByTestId("calibration-canvas");
     fireEvent.click(canvas, { clientX: 10, clientY: 10 });
@@ -319,7 +334,7 @@ describe("in the app", () => {
     expect(annotations()).toHaveLength(0);
     // Undo left the calibration, so now it asks nothing.
     openMenu(ON_IMAGE);
-    fireEvent.click(inMenu("Scale bar"));
+    fireEvent.click(button("Scale bar"));
     expect(screen.queryByTestId("calibration-modal")).toBeNull();
     expect(annotations()).toHaveLength(1);
     openMenu(ON_IMAGE);
@@ -368,6 +383,8 @@ describe("in the app", () => {
   it("the sidebar's Reset says all it resets", async () => {
     await openInApp(figureWith());
     fireEvent.click(panel("0-0")!);
-    expect(button("Reset").title).toBe(`${RESET_TOOLTIP} (0)`);
+    expect(screen.getByRole("button", { name: "Reset" }).title).toBe(
+      `${RESET_TOOLTIP} (0)`,
+    );
   });
 });

@@ -9,20 +9,37 @@ import { isPressedByEnter } from "./hit-test";
  * with the first key after the click.
  */
 let cameByTab = false;
+let isTabDown = false;
+
+/** Whether the keyboard is where the user is now, and not only the focus. */
+export function isFocusFromKeys(): boolean {
+  return cameByTab;
+}
+
+/**
+ * Whether the focus is moving because of the Tab key. It also comes back to
+ * where it was when a menu closes or the window is active again.
+ */
+export function isTabbing(): boolean {
+  return isTabDown;
+}
 
 /** Follows the focus, for `ownsKey`. For the whole window, once. */
 export function useFocusOrigin(): void {
   useEffect(() => {
     function onPointerDown(): void {
       cameByTab = false;
+      isTabDown = false;
     }
     function onKeyDown(e: KeyboardEvent): void {
-      if (e.key === "Tab") cameByTab = true;
+      isTabDown = e.key === "Tab";
+      if (isTabDown) cameByTab = true;
     }
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
       cameByTab = false;
+      isTabDown = false;
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("keydown", onKeyDown, true);
     };

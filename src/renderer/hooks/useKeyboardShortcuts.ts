@@ -1,6 +1,15 @@
 import { useEffect, useRef } from "react";
 import { ownsKey } from "../interaction/key-owner";
 
+const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+/** In figure px, as for a picture in Frame mode. */
+const LONG_NUDGE_PX = 10;
+
 export interface ShortcutHandlers {
   onMerge: () => void;
   onUnmerge: () => void;
@@ -20,6 +29,11 @@ export interface ShortcutHandlers {
   onUnplacePanel?: () => void;
   /** Enter with a placed panel selected: enter Frame mode. */
   onEnterFrame?: () => void;
+  /**
+   * An arrow key, with Shift for a longer way: moves the selected labels. False
+   * without any, and the key does what it does in a browser.
+   */
+  onNudge?: (dx: number, dy: number) => boolean;
   /** Cmd/Ctrl-Z. */
   onUndo?: () => void;
   /** Cmd/Ctrl-Shift-Z. */
@@ -93,6 +107,10 @@ export function useKeyboardShortcuts(
           const consumed = handlers.onDeleteAnnotation?.() === true;
           if (!consumed) handlers.onUnplacePanel?.();
         }
+      } else if (e.key in ARROWS) {
+        const [dx, dy] = ARROWS[e.key]!;
+        const px = e.shiftKey ? LONG_NUDGE_PX : 1;
+        if (handlers.onNudge?.(dx * px, dy * px) === true) e.preventDefault();
       } else if (e.key === "Enter") {
         if (handlers.onEnterFrame) handlers.onEnterFrame();
       } else if (e.key === "Escape") {

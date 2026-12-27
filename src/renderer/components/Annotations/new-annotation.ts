@@ -232,6 +232,26 @@ export function movePatch(
   } as Partial<PointAnnotation>;
 }
 
+/**
+ * One press of an arrow key. A scale bar goes to the corner in that direction,
+ * but not together with others, as in a drag.
+ */
+export function nudgePatch(
+  a: UserAnno,
+  dx: number,
+  dy: number,
+  hit: HitFigure,
+  isAlone: boolean,
+): Partial<Annotation> | null {
+  if (a.kind !== "scalebar") return movePatch(a, dx, dy, hit);
+  if (!isAlone) return null;
+  const now = a.cornerOverride ?? hit.figure.globalStyle.scalebar.corner;
+  const isTop = dy === 0 ? now.startsWith("t") : dy < 0;
+  const isLeft = dx === 0 ? now.endsWith("l") : dx < 0;
+  const corner = `${isTop ? "t" : "b"}${isLeft ? "l" : "r"}` as const;
+  return corner === now ? null : { cornerOverride: corner };
+}
+
 function movedCopy(
   a: PointAnnotation,
   [dx, dy]: readonly [number, number],

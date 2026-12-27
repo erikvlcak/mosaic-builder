@@ -89,6 +89,7 @@ export function DocumentMenu({
       y={menu.y}
       beside={menu.beside}
       label={content.label}
+      hasFields={content.hasFields ?? false}
       onClose={onClose}
       onSettle={onSettle}
     >
@@ -100,7 +101,7 @@ export function DocumentMenu({
 function contentFor(
   { target, fx, fy }: OpenMenu,
   env: MenuEnv,
-): { label: string; items: JSX.Element } | null {
+): { label: string; hasFields?: boolean; items: JSX.Element } | null {
   switch (target.kind) {
     case "pane":
       return {
@@ -113,10 +114,18 @@ function contentFor(
         (a) => a.id === target.annotationId,
       );
       if (anno?.kind === "text") {
-        return { label: "Text", items: <TextMenu anno={anno} env={env} /> };
+        return {
+          label: "Text",
+          hasFields: true,
+          items: <TextMenu anno={anno} env={env} />,
+        };
       }
       if (anno?.kind === "symbol") {
-        return { label: "Symbol", items: <SymbolMenu anno={anno} env={env} /> };
+        return {
+          label: "Symbol",
+          hasFields: true,
+          items: <SymbolMenu anno={anno} env={env} />,
+        };
       }
       return null;
     }
@@ -126,6 +135,7 @@ function contentFor(
       );
       return {
         label: "Annotations",
+        hasFields: true,
         items: <SeveralMenu annos={annos} env={env} />,
       };
     }
@@ -156,7 +166,11 @@ function contentFor(
         ),
       };
     case "gutter":
-      return { label: "Gutter", items: <GutterMenu env={env} /> };
+      return {
+        label: "Gutter",
+        hasFields: true,
+        items: <GutterMenu env={env} />,
+      };
     case "scalebar": {
       const anno = env.state.annotations.find(
         (a) => a.id === target.annotationId,
@@ -164,12 +178,14 @@ function contentFor(
       if (anno?.kind !== "scalebar") return null;
       return {
         label: "Scale bar",
+        hasFields: true,
         items: <ScaleBarMenu anno={anno} env={env} />,
       };
     }
     case "letter":
       return {
         label: "Letter",
+        hasFields: true,
         items: <LetterMenu panelId={target.panelId} env={env} />,
       };
     case "file":
