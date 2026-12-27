@@ -22,7 +22,7 @@ import {
 import type { FigureAction } from "../../model/figure-actions";
 import { setImageCalibration } from "../../model/figure-actions";
 import type { Calibration, ImagePoolItem } from "../../model/pool";
-import { useDocumentActive } from "../../tabs/DocumentActiveContext";
+import { Dialog } from "../Modals/Dialog";
 
 interface Props {
   bitmap: ImageBitmap;
@@ -106,7 +106,7 @@ export function CalibrationModal({
   const [length, setLength] = useState<string>("100");
   const [unit, setUnit] = useState<"um" | "mm">("um");
   const [error, setError] = useState<string | null>(null);
-  const documentActive = useDocumentActive();
+  const lengthRef = useRef<HTMLInputElement | null>(null);
   const lengthId = useId();
 
   // The file was replaced while the window is open. Nobody knows where the
@@ -188,7 +188,11 @@ export function CalibrationModal({
     });
     setError(null);
     // A 3rd click starts over.
-    setPoints((prev) => (prev.length >= 2 ? [point] : [...prev, point]));
+    setPoints(points.length >= 2 ? [point] : [...points, point]);
+    if (points.length !== 1) return;
+    // The length comes next, and typing it replaces the one shown.
+    lengthRef.current?.focus({ preventScroll: true });
+    lengthRef.current?.select();
   }
 
   function movePoint(index: number, to: Point): void {
@@ -222,8 +226,6 @@ export function CalibrationModal({
       save({ unit: "um", pixelsPerUnit: distancePx / lengthUm });
     }
   }
-  const onSaveRef = useRef(onSave);
-  onSaveRef.current = onSave;
 
   function save({ unit, pixelsPerUnit }: Omit<Calibration, "source">): void {
     dispatch(
@@ -233,220 +235,192 @@ export function CalibrationModal({
     onClose();
   }
 
-  // Keyboard: Escape closes; Enter in a field saves.
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  useEffect(() => {
-    if (!documentActive) return;
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onCloseRef.current();
-      } else if (e.key === "Enter") {
-        const tag = (e.target as HTMLElement | null)?.tagName;
-        // A button that has the focus is pressed by the browser.
-        if (tag === "INPUT" || tag === "SELECT") {
-          e.preventDefault();
-          onSaveRef.current();
-        }
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [documentActive]);
-
   const offer = scaleOffer(image);
 
   return (
-    <div
-      data-testid="calibration-backdrop"
-      className="dialog-backdrop"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <Dialog
+      title="Calibrate scale"
+      name="calibration"
+      style={{ padding: 20, width: VIEW_PX + 42 }}
+      onClose={onClose}
+      onSubmit={onSave}
     >
+      <p className="dialog-body">
+        Click two points on a feature of known length (e.g. an existing scale
+        bar in the image), then enter that length below. Zoom in to set them
+        exactly. A point can be dragged, or moved with the arrow keys.
+      </p>
+      {offer !== null && (
+        <div className="calibration-offer" data-testid="calibration-offer">
+          <span>{offer.text}</span>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => save(offer.scale)}
+          >
+            {offer.label}
+          </button>
+        </div>
+      )}
       <div
-        data-testid="calibration-modal"
-        className="dialog"
-        style={{ padding: 20, width: VIEW_PX + 42 }}
+        ref={viewRef}
+        className="calibration-view"
+        // The same at any zoom: the window is centered, so it would move.
+        style={{ height: Math.max(bitmap.height * fit, MIN_VIEW_PX) + 2 }}
       >
-        <h2 className="dialog-title">Calibrate scale</h2>
-        <p className="dialog-body">
-          Click two points on a feature of known length (e.g. an existing scale
-          bar in the image), then enter that length below. Zoom in to set them
-          exactly. A point can be dragged, or moved with the arrow keys.
-        </p>
-        {offer !== null && (
-          <div className="calibration-offer" data-testid="calibration-offer">
-            <span>{offer.text}</span>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => save(offer.scale)}
-            >
-              {offer.label}
-            </button>
-          </div>
-        )}
         <div
-          ref={viewRef}
-          className="calibration-view"
-          // The same at any zoom: the window is centered, so it would move.
-          style={{ height: Math.max(bitmap.height * fit, MIN_VIEW_PX) + 2 }}
+          className="calibration-image"
+          style={{ width: shownW, height: shownH }}
         >
-          <div
-            className="calibration-image"
-            style={{ width: shownW, height: shownH }}
-          >
-            <canvas
-              ref={canvasRef}
-              width={bitmap.width}
-              height={bitmap.height}
-              onClick={onCanvasClick}
-              data-testid="calibration-canvas"
-              style={{
-                width: shownW,
-                height: shownH,
-                imageRendering: fit * zoom >= 2 ? "pixelated" : "auto",
-              }}
-            />
-            {from !== undefined && to !== undefined && (
-              <svg width={shownW} height={shownH}>
-                <line
-                  x1={from.u * shownW}
-                  y1={from.v * shownH}
-                  x2={to.u * shownW}
-                  y2={to.v * shownH}
-                />
-              </svg>
-            )}
-            {points.map((point, i) => (
-              <PointHandle
-                key={i}
-                label={`Point ${i + 1}`}
-                point={point}
-                shown={{ width: shownW, height: shownH }}
-                image={image}
-                onMove={(to) => movePoint(i, to)}
-              />
-            ))}
-          </div>
-        </div>
-        <div className="calibration-zoom">
-          <button
-            type="button"
-            className="btn"
-            aria-label="Zoom out"
-            disabled={zoom <= 1}
-            onClick={() => zoomBy(1 / ZOOM_STEP)}
-          >
-            −
-          </button>
-          <button
-            type="button"
-            className="btn"
-            aria-label="Zoom in"
-            disabled={zoom >= maxZoom}
-            onClick={() => zoomBy(ZOOM_STEP)}
-          >
-            +
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={zoom === 1}
-            onClick={() => {
-              // A zoom that was at its limit already has left its spot there.
-              anchorRef.current = null;
-              setZoom(1);
-            }}
-          >
-            Fit
-          </button>
-          <span className="calibration-result" data-testid="calibration-result">
-            {distancePx === null
-              ? `Points: ${points.length}/2`
-              : `${short(distancePx)} px${lengthUm === null ? "" : `, ${short(distancePx / lengthUm)} px per µm`}`}
-          </span>
-        </div>
-        <div
-          style={{
-            marginTop: 14,
-            display: "flex",
-            gap: 8,
-            alignItems: "center",
-            flexWrap: "wrap",
-          }}
-        >
-          <label
-            htmlFor={lengthId}
-            className="field-row"
-            style={{ marginRight: 4 }}
-          >
-            Length
-          </label>
-          <input
-            id={lengthId}
-            type="number"
-            className="input input-num"
-            min={0}
-            step="any"
-            value={length}
-            onChange={(e) => setLength(e.target.value)}
-            data-testid="calibration-length"
-            style={{ width: 96 }}
-          />
-          <select
-            value={unit}
-            className="input"
-            onChange={(e) => setUnit(e.target.value as "um" | "mm")}
-            data-testid="calibration-unit"
-            aria-label="Unit"
-          >
-            <option value="um">µm</option>
-            <option value="mm">mm</option>
-          </select>
-        </div>
-        {error !== null && (
-          <p
-            role="alert"
+          <canvas
+            ref={canvasRef}
+            width={bitmap.width}
+            height={bitmap.height}
+            onClick={onCanvasClick}
+            data-testid="calibration-canvas"
             style={{
-              margin: "10px 0 0",
-              color: "var(--c-danger)",
-              fontSize: 12,
+              width: shownW,
+              height: shownH,
+              imageRendering: fit * zoom >= 2 ? "pixelated" : "auto",
             }}
-          >
-            {error}
-          </p>
-        )}
-        <div
-          style={{
-            marginTop: 16,
-            display: "flex",
-            justifyContent: "flex-end",
-            gap: 6,
-          }}
-        >
-          <button
-            type="button"
-            className="btn"
-            onClick={onClose}
-            data-testid="calibration-cancel"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={onSave}
-            disabled={points.length < 2}
-            data-testid="calibration-save"
-          >
-            Save calibration
-          </button>
+          />
+          {from !== undefined && to !== undefined && (
+            <svg width={shownW} height={shownH}>
+              <line
+                x1={from.u * shownW}
+                y1={from.v * shownH}
+                x2={to.u * shownW}
+                y2={to.v * shownH}
+              />
+            </svg>
+          )}
+          {points.map((point, i) => (
+            <PointHandle
+              key={i}
+              label={`Point ${i + 1}`}
+              point={point}
+              shown={{ width: shownW, height: shownH }}
+              image={image}
+              onMove={(to) => movePoint(i, to)}
+            />
+          ))}
         </div>
       </div>
-    </div>
+      <div className="calibration-zoom">
+        <button
+          type="button"
+          className="btn"
+          aria-label="Zoom out"
+          disabled={zoom <= 1}
+          onClick={() => zoomBy(1 / ZOOM_STEP)}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          className="btn"
+          aria-label="Zoom in"
+          disabled={zoom >= maxZoom}
+          onClick={() => zoomBy(ZOOM_STEP)}
+        >
+          +
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={zoom === 1}
+          onClick={() => {
+            // A zoom that was at its limit already has left its spot there.
+            anchorRef.current = null;
+            setZoom(1);
+          }}
+        >
+          Fit
+        </button>
+        <span className="calibration-result" data-testid="calibration-result">
+          {distancePx === null
+            ? `Points: ${points.length}/2`
+            : `${short(distancePx)} px${lengthUm === null ? "" : `, ${short(distancePx / lengthUm)} px per µm`}`}
+        </span>
+      </div>
+      <div
+        style={{
+          marginTop: 14,
+          display: "flex",
+          gap: 8,
+          alignItems: "center",
+          flexWrap: "wrap",
+        }}
+      >
+        <label
+          htmlFor={lengthId}
+          className="field-row"
+          style={{ marginRight: 4 }}
+        >
+          Length
+        </label>
+        <input
+          ref={lengthRef}
+          id={lengthId}
+          type="number"
+          className="input input-num"
+          min={0}
+          step="any"
+          value={length}
+          onChange={(e) => setLength(e.target.value)}
+          data-testid="calibration-length"
+          style={{ width: 96 }}
+        />
+        <select
+          value={unit}
+          className="input"
+          onChange={(e) => setUnit(e.target.value as "um" | "mm")}
+          data-testid="calibration-unit"
+          aria-label="Unit"
+        >
+          <option value="um">µm</option>
+          <option value="mm">mm</option>
+        </select>
+      </div>
+      {error !== null && (
+        <p
+          role="alert"
+          style={{
+            margin: "10px 0 0",
+            color: "var(--c-danger)",
+            fontSize: 12,
+          }}
+        >
+          {error}
+        </p>
+      )}
+      <div
+        style={{
+          marginTop: 16,
+          display: "flex",
+          justifyContent: "flex-end",
+          gap: 6,
+        }}
+      >
+        <button
+          type="button"
+          className="btn"
+          onClick={onClose}
+          data-testid="calibration-cancel"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={onSave}
+          disabled={points.length < 2}
+          data-testid="calibration-save"
+        >
+          Save calibration
+        </button>
+      </div>
+    </Dialog>
   );
 }
 

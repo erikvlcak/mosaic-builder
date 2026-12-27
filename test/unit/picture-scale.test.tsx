@@ -5,6 +5,7 @@ import type {
   FolderEntry,
   MosaicApi,
   OpenedImageDto,
+  ReadPathsResult,
 } from "../../src/preload/api";
 import {
   initialFigureState,
@@ -349,6 +350,40 @@ describe("a picture that couldn't be read", () => {
     expect(crop()).not.toBeNull();
     expect(filePanel().queryByText(/Loading/)).toBeNull();
   });
+});
+
+describe("a picture that goes while a window shows it", () => {
+  it.each(["Crop…", "Calibrate scale…"])(
+    "closes the window of %s for good",
+    async (button) => {
+      let read = (_: ReadPathsResult): void => {};
+      const { loadWorkingCopy } = await start(figureOf(typed()), {
+        readPaths: () => new Promise((done) => (read = done)),
+      });
+      fireEvent.click(panel("0-0"));
+      await dropFiles(panel("0-1"), [PATH], [597, 153]);
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      expect(screen.queryByRole("dialog")).not.toBeNull();
+
+      loadWorkingCopy.mockResolvedValueOnce({
+        ok: false,
+        reason: "unreadable",
+        message: "why",
+      });
+      const file = { ...openedImage(PATH), ...CHANGED };
+      read({ folders: [], files: [file], refused: [] });
+      await settled();
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      fireEvent.focus(window);
+      await settled();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      // Its picture is back, so the button works again.
+      fireEvent.click(panel("0-0"));
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      expect(screen.queryByRole("dialog")).not.toBeNull();
+    },
+  );
 });
 
 describe("a file and a link to it", () => {

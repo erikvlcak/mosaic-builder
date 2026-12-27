@@ -95,7 +95,7 @@ function key(k: string, init: KeyboardEventInit = {}): KeyboardEvent {
     bubbles: true,
     ...init,
   });
-  window.dispatchEvent(e);
+  document.body.dispatchEvent(e);
   return e;
 }
 

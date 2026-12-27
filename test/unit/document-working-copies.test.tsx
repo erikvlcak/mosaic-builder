@@ -564,7 +564,7 @@ describe("Calibrate and Crop without a picture", () => {
   });
 
   it.each(["Calibrate scale…", "Crop…"])(
-    "an open %s window closes for good when Undo takes its image",
+    "an open %s window keeps its image, whatever Undo is asked for",
     async (button) => {
       drawApp();
       await addToPanel("cells.png");
@@ -573,10 +573,7 @@ describe("Calibrate and Crop without a picture", () => {
       expect(windows().filter((w) => w !== null)).toHaveLength(1);
 
       undo();
-      expect(windows()).toEqual([null, null]);
-      redo();
-      await answer(1);
-      expect(windows()).toEqual([null, null]);
+      expect(windows().filter((w) => w !== null)).toHaveLength(1);
     },
   );
 });

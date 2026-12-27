@@ -51,7 +51,7 @@ describe("the left panel", () => {
       name: /undo/i,
     });
     expect(undo.disabled).toBe(true);
-    fireEvent.keyDown(window, { key: "ArrowRight", shiftKey: true });
+    fireEvent.keyDown(document.body, { key: "ArrowRight", shiftKey: true });
     expect(undo.disabled).toBe(false);
     expect(drawn).not.toHaveBeenCalled();
   });

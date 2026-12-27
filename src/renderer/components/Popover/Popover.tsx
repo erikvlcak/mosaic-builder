@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useEscape } from "../../hooks/useEscape";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 
 interface Props {
@@ -19,10 +20,7 @@ interface Props {
  * Non-modal panel under its anchor button (STYLE popovers, design D7/D8).
  * The caller wraps anchor and popover in one `position: relative` element.
  *
- * Esc is caught on `window` in the capture phase and stopped there, so the
- * same press never reaches useKeyboardShortcuts' bubble-phase listener,
- * whose resolveEscape would also clear the selection. The outside
- * pointerdown is listened for in the capture phase (annotation handles stop
+ * The outside pointerdown is listened for in the capture phase (annotation handles stop
  * propagation) and never prevented, so the canvas still gets it.
  */
 export function Popover({
@@ -37,6 +35,8 @@ export function Popover({
   onCloseRef.current = onClose;
   const documentActive = useDocumentActive();
 
+  useEscape(open, onClose);
+
   useEffect(() => {
     if (!open || !documentActive) return;
     function onPointerDown(e: PointerEvent): void {
@@ -46,17 +46,9 @@ export function Popover({
       if (anchorRef.current?.contains(t) === true) return;
       onCloseRef.current();
     }
-    function onKeyDown(e: KeyboardEvent): void {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      onCloseRef.current();
-    }
     document.addEventListener("pointerdown", onPointerDown, true);
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => {
+    return () =>
       document.removeEventListener("pointerdown", onPointerDown, true);
-      window.removeEventListener("keydown", onKeyDown, true);
-    };
   }, [open, documentActive, anchorRef]);
 
   if (!open) return null;

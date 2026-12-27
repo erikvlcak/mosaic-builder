@@ -301,6 +301,16 @@ components own no gestures: `FrameChrome` (scrim + chip + zoom readout),
 no Electron zoom roles, no in-page keydown binding). Placement tools are
 one-shot stamps (auto-return to Select; `Shift`+place keeps them armed).
 
+### Windows (`components/Modals/Dialog.tsx`)
+
+Every window over the app is a `Dialog`. It has the focus and the keyboard:
+`DocumentView` turns off the figure's keys with `hasKeys`, and Undo from the
+menu goes to the text field in the window, never to the figure. A new window
+belongs into `isModalOpen` there. **A key that closes something must stop
+there** (`stopPropagation`): the figure has its keys back before that press is
+over. For Esc, `hooks/useEscape.ts` does it, for windows, popovers and the
+Export menu alike.
+
 ### Context menus (`components/ContextMenu/`)
 
 A menu is a `ContextMenu` with the parts in `menu-items.tsx`: a `MenuItem`

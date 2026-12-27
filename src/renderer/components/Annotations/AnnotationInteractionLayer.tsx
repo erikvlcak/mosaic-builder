@@ -43,6 +43,7 @@ import type {
 import { sameValue } from "../../model/same-value";
 import { isWindowSwitch } from "../../hooks/useFieldCommit";
 import { useOpenField } from "../../hooks/useOpenFields";
+import { changeTyping } from "../../hooks/change-typing";
 import { LABEL_STYLE_ATTR } from "../Properties/TextStylePickerPanel";
 import type { FigureAction } from "../../model/figure-actions";
 import {
@@ -1182,10 +1183,9 @@ export const AnnotationInteractionLayer = forwardRef<
   const finishTextRef = useRef<() => void>(() => undefined);
   finishTextRef.current = () => settleText("leave");
 
-  function changeTyping(command: "undo" | "redo"): void {
-    // The browser keeps the steps of the typing. Nothing else gives access.
+  function changeText(command: "undo" | "redo"): void {
     textInputRef.current?.focus();
-    document.execCommand(command);
+    changeTyping(command);
   }
 
   const ownsPress = (target: Element): boolean =>
@@ -1200,9 +1200,9 @@ export const AnnotationInteractionLayer = forwardRef<
           settle: settleText,
           undo: () => {
             if (pendingTextValue === "") settleText("leave");
-            else changeTyping("undo");
+            else changeText("undo");
           },
-          redo: () => changeTyping("redo"),
+          redo: () => changeText("redo"),
           cancel: () => setPendingText(null),
           owns: ownsPress,
         },

@@ -6,7 +6,7 @@ import {
   type FormEvent,
 } from "react";
 import type { BarLength } from "../../model/annotations";
-import { useDocumentActive } from "../../tabs/DocumentActiveContext";
+import { useEscape } from "../../hooks/useEscape";
 import type { LengthUnits } from "../Properties/ScalebarAnnoForm";
 
 const MARGIN_PX = 8;
@@ -39,7 +39,6 @@ export function ScaleBarPopover({
   const [length, setLength] = useState(String(offered.lengthValue ?? ""));
   const [unit, setUnit] = useState(offered.lengthUnit);
   const [error, setError] = useState<string | null>(null);
-  const documentActive = useDocumentActive();
 
   useLayoutEffect(() => {
     const form = formRef.current;
@@ -68,20 +67,7 @@ export function ScaleBarPopover({
     return () => cancelAnimationFrame(frame);
   }, []);
 
-  // Before the global handlers: one level per press of Esc.
-  const onCancelRef = useRef(onCancel);
-  onCancelRef.current = onCancel;
-  useEffect(() => {
-    if (!documentActive) return;
-    function onKeyDown(e: KeyboardEvent): void {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopPropagation();
-      onCancelRef.current();
-    }
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [documentActive]);
+  useEscape(true, onCancel);
 
   function submit(e: FormEvent): void {
     e.preventDefault();
