@@ -41,6 +41,28 @@ function equalWeights(n: number): number[] {
 }
 
 /**
+ * The layout after a merge, an unmerge or a new number of rows or columns. The
+ * sizes of the tracks stay on an axis with as many as before. A free layout
+ * can't: it holds its rects by panel, and these are other panels.
+ */
+export function layoutFor(
+  layout: GridLayout,
+  rows: number,
+  cols: number,
+): GridLayout {
+  if (layout.kind !== "uniform") return uniformLayoutFor(rows, cols);
+  const { colWeights, rowWeights } = layout;
+  const hasRows = rowWeights.length === rows;
+  const hasCols = colWeights.length === cols;
+  if (hasRows && hasCols) return layout;
+  return {
+    kind: "uniform",
+    colWeights: hasCols ? colWeights : equalWeights(cols),
+    rowWeights: hasRows ? rowWeights : equalWeights(rows),
+  };
+}
+
+/**
  * Whether all rows have the same size, and all columns. Dragging rounds the
  * weights, so a third that was dragged away and back is 0.333333333333.
  */
@@ -89,12 +111,29 @@ export interface UniformRectInput {
 }
 
 /**
+ * Whole pixels for tracks that share `avail`. The edges are rounded, not the
+ * sizes: so equal tracks differ by one pixel at most, and the last one doesn't
+ * get what all the others have lost.
+ */
+function trackSizes(weights: readonly number[], avail: number): number[] {
+  let sum = 0;
+  let start = 0;
+  return weights.map((weight, i) => {
+    sum += weight;
+    // The sum of ten tenths is a little less than 1.
+    const end =
+      i === weights.length - 1 ? avail : Math.floor(avail * sum + 1e-6);
+    const size = end - start;
+    start = end;
+    return size;
+  });
+}
+
+/**
  * Width formula:
  *   availW   = widthPx - gutterPx * (outerGutter ? 2 + (cols-1) : (cols-1))
- *   colW[i]  = floor(availW * weights[i])
  *   colX[i]  = outerOffset + sum(colW[0..i-1]) + i * gutterPx
- * The last column absorbs any rounding remainder so the right edge sits on
- * `widthPx - outerOffset`. Same rule for rows.
+ * The right edge sits on `widthPx - outerOffset`. Same rule for rows.
  */
 export function rectsFromUniform(
   inp: UniformRectInput,
@@ -104,12 +143,8 @@ export function rectsFromUniform(
   const availW = widthPx - gutterPx * ((outerGutter ? 2 : 0) + (cols - 1));
   const availH = heightPx - gutterPx * ((outerGutter ? 2 : 0) + (rows - 1));
 
-  const colWPx = inp.colWeights.map((w) => Math.floor(availW * w));
-  const rowHPx = inp.rowWeights.map((w) => Math.floor(availH * w));
-  const wRem = availW - colWPx.reduce((a, b) => a + b, 0);
-  const hRem = availH - rowHPx.reduce((a, b) => a + b, 0);
-  if (cols > 0) colWPx[cols - 1] = colWPx[cols - 1]! + wRem;
-  if (rows > 0) rowHPx[rows - 1] = rowHPx[rows - 1]! + hRem;
+  const colWPx = trackSizes(inp.colWeights, availW);
+  const rowHPx = trackSizes(inp.rowWeights, availH);
 
   const colX: number[] = Array.from({ length: cols }, () => 0);
   const rowY: number[] = Array.from({ length: rows }, () => 0);

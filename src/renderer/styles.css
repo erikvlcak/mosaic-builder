@@ -1507,6 +1507,15 @@ body {
   pointer-events: none;
 }
 
+/* The picture is on the canvas below, so it is the gutter's color over it that
+   fades it. */
+.grid-panel-dragged {
+  position: absolute;
+  inset: 0;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 .grid-panel-hidden-badge {
   position: absolute;
   top: 6px;

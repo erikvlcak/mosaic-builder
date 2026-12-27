@@ -122,7 +122,7 @@ import { relinkNotes } from "./image/changed-on-disk";
 import { importNotices, oneMessage } from "./image/picked-files";
 import type { PreviewStore } from "./image/preview-store";
 import { dispatchDrop } from "./dnd/dispatch-drop";
-import { canMergeSelection } from "./model/merge";
+import { canBeMarked, canMergeSelection, imagePanelsIn } from "./model/merge";
 import { useDocumentFolders } from "./hooks/useDocumentFolders";
 import type { FolderMemory } from "./folders/useFolderMemory";
 import { stopMenuPress, useDocumentMenu } from "./hooks/useDocumentMenu";
@@ -482,7 +482,7 @@ export const DocumentView = memo(function DocumentView({
     onMetaChange(tabId, { path: projectPath, dirty, untouched });
   }, [onMetaChange, tabId, projectPath, dirty, untouched]);
 
-  const selection = useMergeSelection();
+  const selection = useMergeSelection(state.panels);
 
   // Live drag preview: when the cursor is over a valid drop target, compute
   // the state that *would* result if the user released here and use that
@@ -515,9 +515,12 @@ export const DocumentView = memo(function DocumentView({
     [shownState],
   );
 
+  const isPickingRef = useRef(false);
   const pickImages = useCallback(async (): Promise<
     readonly OpenedImageDto[]
   > => {
+    if (isPickingRef.current) return [];
+    isPickingRef.current = true;
     let result;
     try {
       result = await window.api.openImages();
@@ -527,6 +530,8 @@ export const DocumentView = memo(function DocumentView({
         message: messageOf(err),
       });
       return [];
+    } finally {
+      isPickingRef.current = false;
     }
     if (result.canceled) return [];
     for (const notice of importNotices(result)) pushToast(notice);
@@ -571,19 +576,29 @@ export const DocumentView = memo(function DocumentView({
 
   const onMerge = useCallback(() => {
     const cells = selection.asCoords();
-    const { panels } = stateRef.current;
-    if (!canMergeSelection(panels, cells).ok) return;
+    const { panels, pool } = stateRef.current;
+    const check = canMergeSelection(panels, cells);
+    if (!check.ok) return;
+    const [kept, ...others] = imagePanelsIn(panels, check.rect);
     dispatch(mergeCells(cells));
     selection.clear();
+    if (others.length > 0) {
+      const name = pool.find((item) => item.id === kept?.imageId)?.filename;
+      const taken =
+        others.length === 1
+          ? "1 other image was"
+          : `${others.length} other images were`;
+      pushToast({
+        kind: "info",
+        message: `The merged panel keeps ${name}. ${taken} taken out of the figure.`,
+      });
+    }
     // The merged panel is a new one. Undo would bring an old one back selected.
     setPanelInteraction((pi) => {
-      const focused = panels.find((p) => p.id === focusedIdOf(pi));
-      return focused !== undefined &&
-        selection.isSelected(focused.row, focused.col)
-        ? null
-        : pi;
+      const focused = focusedIdOf(pi);
+      return focused !== null && selection.isSelected(focused) ? null : pi;
     });
-  }, [selection, dispatch]);
+  }, [selection, dispatch, pushToast]);
 
   const unmerge = useCallback(
     (panelId: string) => {
@@ -788,18 +803,19 @@ export const DocumentView = memo(function DocumentView({
   );
 
   // The annotation layer covers empty panels, so their Shift-click comes from
-  // there. A merged panel can't be merged again, and merging a hidden one would
-  // show it.
-  const toggleCell = selection.toggle;
+  // there. As everywhere, a click and then a Shift-click take both.
   const onPanelShiftClick = useCallback(
     (panelId: string) => {
-      const panel = stateRef.current.panels.find((p) => p.id === panelId);
-      if (panel === undefined || panel.hidden === true) return;
-      if (panel.rowSpan === 1 && panel.colSpan === 1) {
-        toggleCell(panel.row, panel.col);
-      }
+      const canMark = (id: string): boolean =>
+        stateRef.current.panels.some((p) => p.id === id && canBeMarked(p));
+      if (!canMark(panelId)) return;
+      const first = selectedIdOf(panelInteraction);
+      const isFirst =
+        selection.selected.size === 0 && first !== null && first !== panelId;
+      if (isFirst && canMark(first)) selection.toggle(first);
+      selection.toggle(panelId);
     },
-    [toggleCell],
+    [selection, panelInteraction],
   );
 
   const onHoleClick = useCallback(
@@ -1390,6 +1406,7 @@ export const DocumentView = memo(function DocumentView({
       savedFoldersRef.current = saved.open;
       setSavedFolders(saved.open);
       setPanelInteraction(null);
+      clearCells();
       zoom.setView({ zoom: 1, mode: "fit" });
       fileRef.current = {
         path: r.filePath,
@@ -1409,7 +1426,15 @@ export const DocumentView = memo(function DocumentView({
         message: `Loaded ${basename(r.filePath)}`,
       });
     },
-    [dispatch, replaceFolders, pushToast, zoom, closeMenu, forgetScales],
+    [
+      dispatch,
+      replaceFolders,
+      pushToast,
+      zoom,
+      closeMenu,
+      forgetScales,
+      clearCells,
+    ],
   );
 
   const onSaveAs = useCallback(async () => {
@@ -1784,7 +1809,7 @@ export const DocumentView = memo(function DocumentView({
                       dragSource={dragSource}
                       onDragSourceChange={setDragSource}
                       selection={selection.selected}
-                      onCellShiftClick={selection.toggle}
+                      onPanelShiftClick={onPanelShiftClick}
                       panelInteraction={panelInteraction}
                       onPanelClick={onPanelSingleClick}
                       onPanelDoubleClick={onPanelDoubleClick}
@@ -1823,17 +1848,22 @@ export const DocumentView = memo(function DocumentView({
                         <SelectedPanelHandles
                           panelId={sid}
                           panelRect={rect}
+                          layout={state.layout}
                           figurePxW={FIGURE_PX_W}
                           figurePxH={FIGURE_PX_H}
                           cssW={zoom.cssW}
                           cssH={zoom.cssH}
                           onCommit={history.commit}
-                          onResizeFreeform={(corner, dx, dy) => {
+                          onResizeFreeform={(corner, dx, dy, from) => {
                             dispatch(
-                              resizePanelFreeformAction(sid, corner, dx, dy, {
-                                widthPx: FIGURE_PX_W,
-                                heightPx: FIGURE_PX_H,
-                              }),
+                              resizePanelFreeformAction(
+                                sid,
+                                corner,
+                                dx,
+                                dy,
+                                { widthPx: FIGURE_PX_W, heightPx: FIGURE_PX_H },
+                                from,
+                              ),
                             );
                             // history.commit() runs on pointer-up via onCommit.
                           }}

@@ -1,9 +1,16 @@
 import * as React from "react";
 import { useRef } from "react";
-import type { Corner } from "../../model/grid-layout";
+import type { Corner, GridLayout } from "../../model/grid-layout";
 import type { PanelRect } from "../../render/coords";
 import { isDrag } from "../../interaction/hit-test";
 import { useSpaceHeld } from "../../interaction/InteractionContext";
+
+type OnResize = (
+  corner: Corner,
+  dx: number,
+  dy: number,
+  from: GridLayout,
+) => void;
 
 interface Props {
   panelId: string;
@@ -13,12 +20,12 @@ interface Props {
   figurePxH: number;
   cssW: number;
   cssH: number;
+  layout: GridLayout;
   /**
-   * Dragging a handle dispatches RESIZE_PANEL_FREEFORM via this callback.
-   * dx/dy are INCREMENTAL figure-px deltas (frame-to-frame); the reducer
-   * applies each atop the current rects.
+   * Dragging a handle dispatches RESIZE_PANEL_FREEFORM via this callback, with
+   * the way since the start of the drag in figure px, and the layout then.
    */
-  onResizeFreeform: (corner: Corner, dx: number, dy: number) => void;
+  onResizeFreeform: OnResize;
   /** Called once on pointer-up so a whole drag is one history entry. */
   onCommit: () => void;
 }
@@ -32,6 +39,7 @@ interface Props {
 export function SelectedPanelHandles({
   panelId,
   panelRect,
+  layout,
   figurePxW,
   figurePxH,
   cssW,
@@ -62,6 +70,7 @@ export function SelectedPanelHandles({
           key={corner}
           panelId={panelId}
           corner={corner}
+          layout={layout}
           cssToFigX={cssToFigX}
           cssToFigY={cssToFigY}
           onResize={onResizeFreeform}
@@ -75,15 +84,17 @@ export function SelectedPanelHandles({
 interface CornerHandleProps {
   panelId: string;
   corner: Corner;
+  layout: GridLayout;
   cssToFigX: number;
   cssToFigY: number;
-  onResize: (corner: Corner, dx: number, dy: number) => void;
+  onResize: OnResize;
   onCommit: () => void;
 }
 
 function CornerHandle({
   panelId,
   corner,
+  layout,
   cssToFigX,
   cssToFigY,
   onResize,
@@ -91,13 +102,11 @@ function CornerHandle({
 }: CornerHandleProps): JSX.Element {
   const ref = useRef<HTMLDivElement | null>(null);
   const spaceHeld = useSpaceHeld();
-  // Track last clientX/Y so each pointermove dispatches an INCREMENTAL delta
-  // (frame-to-frame). The reducer applies each delta atop the current rects,
-  // so cumulative semantics emerge naturally from incremental dispatches.
   const dragRef = useRef<{
     pointerId: number;
-    lastClientX: number;
-    lastClientY: number;
+    startX: number;
+    startY: number;
+    from: GridLayout;
     hasMoved: boolean;
   } | null>(null);
 
@@ -116,8 +125,9 @@ function CornerHandle({
     }
     dragRef.current = {
       pointerId: e.pointerId,
-      lastClientX: e.clientX,
-      lastClientY: e.clientY,
+      startX: e.clientX,
+      startY: e.clientY,
+      from: layout,
       hasMoved: false,
     };
   }
@@ -125,17 +135,11 @@ function CornerHandle({
   function onPointerMove(e: React.PointerEvent<HTMLDivElement>): void {
     const drag = dragRef.current;
     if (drag === null || drag.pointerId !== e.pointerId) return;
-    const dxCss = e.clientX - drag.lastClientX;
-    const dyCss = e.clientY - drag.lastClientY;
+    const dxCss = e.clientX - drag.startX;
+    const dyCss = e.clientY - drag.startY;
     if (!drag.hasMoved && !isDrag(dxCss, dyCss)) return;
     drag.hasMoved = true;
-    const dx = dxCss * cssToFigX;
-    const dy = dyCss * cssToFigY;
-    drag.lastClientX = e.clientX;
-    drag.lastClientY = e.clientY;
-    if (dx !== 0 || dy !== 0) {
-      onResize(corner, dx, dy);
-    }
+    onResize(corner, dxCss * cssToFigX, dyCss * cssToFigY, drag.from);
   }
 
   function onPointerUp(e: React.PointerEvent<HTMLDivElement>): void {

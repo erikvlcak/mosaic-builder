@@ -1,4 +1,4 @@
-import { byPlace, newPanelId, type Panel } from "./panels";
+import { byPlace, findPanelAt, newPanelId, type Panel } from "./panels";
 
 export interface ResizeResult {
   panels: Panel[];
@@ -18,21 +18,17 @@ export interface ResizeResult {
  *    into 1×1 panels covering the intersection. The original imageId is
  *    assigned to the cell that was the panel's top-left if that cell is
  *    inside the intersection; otherwise releasedImageIds receives the image.
- *  - Any cell in [0,toRows) × [0,toCols) not covered by a kept/split panel
- *    gets a new empty 1×1 panel.
+ *  - Every new cell gets an empty 1×1 panel. One that was there before and had
+ *    no panel stays without: the user deleted it.
  */
 export function resizePanels(
   panels: readonly Panel[],
-  _fromRows: number,
-  _fromCols: number,
+  fromRows: number,
+  fromCols: number,
   toRows: number,
   toCols: number,
 ): ResizeResult {
   const released: string[] = [];
-  const cover: (Panel | null)[] = Array.from(
-    { length: toRows * toCols },
-    () => null,
-  );
   const out: Panel[] = [];
 
   for (const p of panels) {
@@ -51,8 +47,6 @@ export function resizePanels(
       c1 === p.col + p.colSpan;
     if (fullyInside) {
       out.push(p);
-      for (let r = r0; r < r1; r++)
-        for (let c = c0; c < c1; c++) cover[r * toCols + c] = p;
       continue;
     }
     // Split: merged panel partially clipped — emit 1x1 panels.
@@ -73,17 +67,17 @@ export function resizePanels(
           if (p.transform !== undefined) np.transform = p.transform;
           imageAssigned = true;
         }
+        if (p.hidden === true) np.hidden = true;
         out.push(np);
-        cover[r * toCols + c] = np;
       }
     }
     if (!imageAssigned && p.imageId !== undefined) released.push(p.imageId);
   }
 
-  // Fill any uncovered cell with a fresh empty 1x1.
   for (let r = 0; r < toRows; r++) {
     for (let c = 0; c < toCols; c++) {
-      if (cover[r * toCols + c] === null) {
+      const isNew = r >= fromRows || c >= fromCols;
+      if (isNew && findPanelAt(panels, r, c) === null) {
         const np: Panel = {
           id: newPanelId(),
           row: r,

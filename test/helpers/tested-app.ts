@@ -66,10 +66,24 @@ export function testedApp(userData: () => string): TestedApp {
       children.push(app.process());
       const page = await app.firstWindow();
       // One event of the real mouse, which can lie over the window, ends a drag
-      // of the test. What Playwright sends doesn't come that way.
-      await app.evaluate(({ BrowserWindow }) => {
+      // of the test. What Playwright sends doesn't come that way. macOS tells
+      // where the mouse is all the same, right after a press, so the window goes
+      // beside it there.
+      await app.evaluate(({ BrowserWindow, screen }) => {
+        const mouse = screen.getCursorScreenPoint();
         for (const window of BrowserWindow.getAllWindows()) {
           window.setIgnoreMouseEvents(true);
+          if (process.platform !== "darwin") continue;
+          const { x, y, width, height } = window.getBounds();
+          const isOver =
+            mouse.x >= x - 10 &&
+            mouse.x <= x + width + 10 &&
+            mouse.y >= y - 10 &&
+            mouse.y <= y + height + 10;
+          if (!isOver) continue;
+          const isInLeftHalf = mouse.x < x + width / 2;
+          const beside = isInLeftHalf ? mouse.x + 20 : mouse.x - width - 20;
+          window.setPosition(beside, y);
         }
       });
       await page.getByRole("tab").first().waitFor();

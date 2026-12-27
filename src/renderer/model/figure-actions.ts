@@ -36,6 +36,7 @@ import { sameValue } from "./same-value";
 import { usedFiles, waitingImages } from "./used-files";
 import {
   hasEqualTracks,
+  layoutFor,
   setTrackWeight,
   uniformLayoutFor,
   resizePanelFreeform,
@@ -122,6 +123,7 @@ export type FigureAction =
       dx: number;
       dy: number;
       canvas: { widthPx: number; heightPx: number };
+      from?: GridLayout | undefined;
     }
   | { type: "RESET_TO_UNIFORM_GRID" };
 
@@ -302,12 +304,18 @@ export const setTrackWeightAction = (
   index: number,
   weight: number,
 ): FigureAction => ({ type: "SET_TRACK_WEIGHT", axis, index, weight });
+/**
+ * `from` is the layout at the start of the drag, and `dx` and `dy` the way
+ * since then. Step by step, the way past a limit would be lost, and the corner
+ * would come back in another place than the pointer.
+ */
 export const resizePanelFreeformAction = (
   panelId: string,
   corner: Corner,
   dx: number,
   dy: number,
   canvas: { widthPx: number; heightPx: number },
+  from?: GridLayout,
 ): FigureAction => ({
   type: "RESIZE_PANEL_FREEFORM",
   panelId,
@@ -315,6 +323,7 @@ export const resizePanelFreeformAction = (
   dx,
   dy,
   canvas,
+  from,
 });
 export const resetToUniformGridAction = (): FigureAction => ({
   type: "RESET_TO_UNIFORM_GRID",
@@ -607,16 +616,13 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       // Released images stay in the pool here; `withoutUnplaced` decides.
       const keptPanelIds = new Set(r.panels.map((p) => p.id));
       const letterOverrides = filterOverrides(s.letterOverrides, keptPanelIds);
-      // Resizing the grid invalidates per-track weights (length changes) and
-      // any free-form rects (some panels may not exist in the new dims).
-      // Easiest correct behavior: revert to a uniform layout.
       return {
         ...s,
         rows,
         cols,
         panels: r.panels,
         letterOverrides,
-        layout: uniformLayoutFor(rows, cols),
+        layout: layoutFor(s.layout, rows, cols),
       };
     }
 
@@ -664,13 +670,11 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
           letterOverrides = { ...letterOverrides, [merged.id]: tlOverride };
         }
       }
-      // Merge mints a fresh panel id; any free-form rects keyed by old ids
-      // would dangle. Reverting to uniform is simpler than rect surgery.
       return {
         ...s,
         panels: nextPanels,
         letterOverrides,
-        layout: uniformLayoutFor(s.rows, s.cols),
+        layout: layoutFor(s.layout, s.rows, s.cols),
       };
     }
 
@@ -678,13 +682,11 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       const next = unmergePanel(s.panels, a.panelId);
       if (next === s.panels) return s;
       const letterOverrides = deleteOverride(s.letterOverrides, a.panelId);
-      // Same rationale as MERGE_CELLS: unmerged panels have fresh ids; revert
-      // to uniform.
       return {
         ...s,
         panels: next,
         letterOverrides,
-        layout: uniformLayoutFor(s.rows, s.cols),
+        layout: layoutFor(s.layout, s.rows, s.cols),
       };
     }
 
@@ -1093,13 +1095,14 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
     case "RESIZE_PANEL_FREEFORM": {
       const target = findPanelById(s.panels, a.panelId);
       if (target === undefined) return s;
+      const layout = a.from ?? s.layout;
 
       // Uniform mode: corner-drag adjusts the col/row track weights so the
       // entire gutter line moves uniformly across the figure. Stair-step
       // layouts and gutter invasion are impossible by construction — every
       // gutter stays at the configured `gutterPx`. This is the common path
       // for new projects and the only path users hit going forward.
-      if (s.layout.kind === "uniform") {
+      if (layout.kind === "uniform") {
         const availW =
           a.canvas.widthPx -
           s.gutterPx * ((s.outerGutter ? 2 : 0) + (s.cols - 1));
@@ -1107,8 +1110,8 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
           a.canvas.heightPx -
           s.gutterPx * ((s.outerGutter ? 2 : 0) + (s.rows - 1));
         const r = resizePanelUniform(
-          s.layout.colWeights,
-          s.layout.rowWeights,
+          layout.colWeights,
+          layout.rowWeights,
           target,
           a.corner,
           a.dx,
@@ -1117,10 +1120,10 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
           availH,
         );
         if (
-          r.colWeights === s.layout.colWeights &&
-          r.rowWeights === s.layout.rowWeights
+          r.colWeights === layout.colWeights &&
+          r.rowWeights === layout.rowWeights
         ) {
-          return s;
+          return withLayout(s, layout);
         }
         return {
           ...s,
@@ -1137,14 +1140,14 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       // can still adjust those projects. New corner-drags from uniform stay
       // uniform per the branch above.
       const r = resizePanelFreeform(
-        s.layout.rects,
+        layout.rects,
         a.panelId,
         a.corner,
         a.dx,
         a.dy,
       );
       if (r.applied.dx === 0 && r.applied.dy === 0) {
-        return s;
+        return withLayout(s, layout);
       }
       return { ...s, layout: { kind: "free", rects: r.rects } };
     }
@@ -1161,6 +1164,10 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       return s;
     }
   }
+}
+
+function withLayout(s: FigureState, layout: GridLayout): FigureState {
+  return layout === s.layout ? s : { ...s, layout };
 }
 
 function omitKey<T>(map: Record<string, T>, key: string): Record<string, T> {

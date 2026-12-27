@@ -74,7 +74,7 @@ function renderGrid(opts: {
   onPanelDoubleClick?: (id: string) => void;
   /** Default false matches SpaceHeldContext's un-provided default. */
   spaceHeld?: boolean;
-  onCellShiftClick?: (row: number, col: number) => void;
+  onPanelShiftClick?: (panelId: string) => void;
 }): {
   state: FigureState;
   onPanelClick: ReturnType<typeof vi.fn>;
@@ -99,7 +99,7 @@ function renderGrid(opts: {
         dragSource={null}
         onDragSourceChange={vi.fn()}
         selection={new Set<string>()}
-        onCellShiftClick={opts.onCellShiftClick ?? vi.fn()}
+        onPanelShiftClick={opts.onPanelShiftClick ?? vi.fn()}
         panelInteraction={opts.interaction}
         onPanelClick={onPanelClick}
         onPanelDoubleClick={onPanelDoubleClick}
@@ -179,7 +179,7 @@ describe("GridCells — selected vs editing modes", () => {
         dragSource={null}
         onDragSourceChange={onDragSourceChange}
         selection={new Set()}
-        onCellShiftClick={vi.fn()}
+        onPanelShiftClick={vi.fn()}
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
@@ -216,7 +216,7 @@ describe("GridCells — selected vs editing modes", () => {
         dragSource={null}
         onDragSourceChange={vi.fn()}
         selection={new Set()}
-        onCellShiftClick={vi.fn()}
+        onPanelShiftClick={vi.fn()}
         panelInteraction={{ mode: "selected", panelId: p.id }}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
@@ -246,7 +246,7 @@ describe("GridCells — selected vs editing modes", () => {
         dragSource={null}
         onDragSourceChange={vi.fn()}
         selection={new Set()}
-        onCellShiftClick={vi.fn()}
+        onPanelShiftClick={vi.fn()}
         panelInteraction={{ mode: "editing", panelId: p.id }}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
@@ -263,7 +263,7 @@ describe("GridCells — selected vs editing modes", () => {
     const p = s.panels[0]!;
     const onPanelClick = vi.fn();
     const onPanelDoubleClick = vi.fn();
-    const onCellShiftClick = vi.fn();
+    const onPanelShiftClick = vi.fn();
     render(
       <GridCells
         state={s}
@@ -277,7 +277,7 @@ describe("GridCells — selected vs editing modes", () => {
         dragSource={null}
         onDragSourceChange={vi.fn()}
         selection={new Set()}
-        onCellShiftClick={onCellShiftClick}
+        onPanelShiftClick={onPanelShiftClick}
         panelInteraction={null}
         onPanelClick={onPanelClick}
         onPanelDoubleClick={onPanelDoubleClick}
@@ -287,7 +287,7 @@ describe("GridCells — selected vs editing modes", () => {
     fireEvent.click(screen.getByTestId(`panel-${p.row}-${p.col}`), {
       shiftKey: true,
     });
-    expect(onCellShiftClick).toHaveBeenCalledWith(p.row, p.col);
+    expect(onPanelShiftClick).toHaveBeenCalledWith(p.id);
     expect(onPanelClick).not.toHaveBeenCalled();
     expect(onPanelDoubleClick).not.toHaveBeenCalled();
   });
@@ -312,7 +312,7 @@ describe("GridCells — selected vs editing modes", () => {
         dragSource={null}
         onDragSourceChange={vi.fn()}
         selection={new Set()}
-        onCellShiftClick={vi.fn()}
+        onPanelShiftClick={vi.fn()}
         panelInteraction={{ mode: "selected", panelId: emptyPanel.id }}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
@@ -344,7 +344,7 @@ describe("GridCells — hidden panels and holes (spec 02)", () => {
         dragSource={null}
         onDragSourceChange={vi.fn()}
         selection={new Set()}
-        onCellShiftClick={vi.fn()}
+        onPanelShiftClick={vi.fn()}
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
@@ -375,7 +375,7 @@ describe("GridCells — hidden panels and holes (spec 02)", () => {
         dragSource={null}
         onDragSourceChange={vi.fn()}
         selection={new Set()}
-        onCellShiftClick={vi.fn()}
+        onPanelShiftClick={vi.fn()}
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
@@ -402,7 +402,7 @@ describe("GridCells — hidden panels and holes (spec 02)", () => {
         dragSource={null}
         onDragSourceChange={vi.fn()}
         selection={new Set()}
-        onCellShiftClick={vi.fn()}
+        onPanelShiftClick={vi.fn()}
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
@@ -430,7 +430,7 @@ describe("GridCells — track-resize handles (spec 11)", () => {
         dragSource={null}
         onDragSourceChange={vi.fn()}
         selection={new Set()}
-        onCellShiftClick={vi.fn()}
+        onPanelShiftClick={vi.fn()}
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
@@ -464,7 +464,7 @@ describe("GridCells — track-resize handles (spec 11)", () => {
         dragSource={null}
         onDragSourceChange={vi.fn()}
         selection={new Set()}
-        onCellShiftClick={vi.fn()}
+        onPanelShiftClick={vi.fn()}
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
@@ -491,7 +491,7 @@ describe("GridCells — track-resize handles (spec 11)", () => {
         dragSource={null}
         onDragSourceChange={vi.fn()}
         selection={new Set()}
-        onCellShiftClick={vi.fn()}
+        onPanelShiftClick={vi.fn()}
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
@@ -569,7 +569,7 @@ describe("GridCells — cells, gaps and strips of an uneven grid", () => {
         dragSource={null}
         onDragSourceChange={vi.fn()}
         selection={new Set(["0,1"])}
-        onCellShiftClick={vi.fn()}
+        onPanelShiftClick={vi.fn()}
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
@@ -685,30 +685,30 @@ describe("GridCells — empty-panel browse zone", () => {
   });
 
   it("Shift-click on the browse zone marks the panel for merging", () => {
-    const onCellShiftClick = vi.fn();
+    const onPanelShiftClick = vi.fn();
     const { state, onPanelBrowseClick, onPanelClick } = renderGrid({
       interaction: null,
-      onCellShiftClick,
+      onPanelShiftClick,
     });
     const empty = state.panels.find((p) => p.imageId === undefined)!;
     const zone = screen.getByTestId(`browse-zone-${empty.row}-${empty.col}`);
     fireEvent.click(zone, { shiftKey: true });
-    expect(onCellShiftClick.mock.calls).toEqual([[empty.row, empty.col]]);
+    expect(onPanelShiftClick.mock.calls).toEqual([[empty.id]]);
     expect(onPanelBrowseClick).not.toHaveBeenCalled();
     expect(onPanelClick).not.toHaveBeenCalled();
   });
 
   it("does nothing on a Shift-click there when Space is held", () => {
-    const onCellShiftClick = vi.fn();
+    const onPanelShiftClick = vi.fn();
     const { state, onPanelBrowseClick } = renderGrid({
       interaction: null,
       spaceHeld: true,
-      onCellShiftClick,
+      onPanelShiftClick,
     });
     const empty = state.panels.find((p) => p.imageId === undefined)!;
     const zone = screen.getByTestId(`browse-zone-${empty.row}-${empty.col}`);
     fireEvent.click(zone, { shiftKey: true });
-    expect(onCellShiftClick).not.toHaveBeenCalled();
+    expect(onPanelShiftClick).not.toHaveBeenCalled();
     expect(onPanelBrowseClick).not.toHaveBeenCalled();
   });
 
@@ -724,11 +724,11 @@ describe("GridCells — empty-panel browse zone", () => {
     expect(onPanelBrowseClick).toHaveBeenCalledWith(empty.id);
   });
 
-  it("stamps the browse zone data-interactive so the pan owner skips it", () => {
+  it("leaves a drag in the middle of an empty panel to the view", () => {
     const { state } = renderGrid({ interaction: null });
     const empty = state.panels.find((p) => p.imageId === undefined)!;
     const el = screen.getByTestId(`browse-zone-${empty.row}-${empty.col}`);
-    expect(el.getAttribute("data-interactive")).toBe("browse");
+    expect(el.closest("[data-interactive]")).toBeNull();
     expect(el.tagName).toBe("BUTTON");
   });
 
@@ -777,7 +777,7 @@ describe("GridCells — empty-panel browse zone", () => {
         dragSource={null}
         onDragSourceChange={vi.fn()}
         selection={new Set<string>()}
-        onCellShiftClick={vi.fn()}
+        onPanelShiftClick={vi.fn()}
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
@@ -814,7 +814,7 @@ describe("GridCells — empty-panel browse zone", () => {
         dragSource={null}
         onDragSourceChange={vi.fn()}
         selection={new Set<string>()}
-        onCellShiftClick={vi.fn()}
+        onPanelShiftClick={vi.fn()}
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
@@ -849,7 +849,7 @@ describe("GridCells — empty-panel browse zone", () => {
         dragSource={null}
         onDragSourceChange={vi.fn()}
         selection={new Set<string>()}
-        onCellShiftClick={vi.fn()}
+        onPanelShiftClick={vi.fn()}
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}

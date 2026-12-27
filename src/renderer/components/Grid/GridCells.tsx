@@ -45,9 +45,9 @@ interface Props {
   /** Drag source, held there for the same reason. */
   dragSource: DragPayload | null;
   onDragSourceChange: (src: DragPayload | null) => void;
-  /** Per-cell merge selection. Shift-click toggles. */
+  /** The cells marked for a merge, by `cellKey`. */
   selection: ReadonlySet<string>;
-  onCellShiftClick: (row: number, col: number) => void;
+  onPanelShiftClick: (panelId: string) => void;
   /** Tristate: which panel (if any) is selected or editing. */
   panelInteraction: PanelInteraction;
   onPanelClick: (panelId: string) => void;
@@ -92,7 +92,7 @@ function GridCellsImpl({
   dragSource,
   onDragSourceChange,
   selection,
-  onCellShiftClick,
+  onPanelShiftClick,
   panelInteraction,
   onPanelClick,
   onPanelDoubleClick,
@@ -110,9 +110,16 @@ function GridCellsImpl({
   // live inside the state.panels.map callback.
   const spaceHeld = useSpaceHeld();
 
-  // Its image is being dragged; the panel is dimmed.
-  const sourcePanelId =
-    dragSource === null ? undefined : sourcePanelOf(state, dragSource)?.id;
+  const canDropOn = (panelId: string): boolean =>
+    dragSource !== null &&
+    dispatchDrop(state, { from: dragSource, targetPanelId: panelId }) !== null;
+  // Its image is being dragged; the panel is dimmed. Not over a panel that
+  // takes the image: there the figure is shown as it would be after the drop.
+  const dimmedPanelId =
+    dragSource === null || (hoverPanelId !== null && canDropOn(hoverPanelId))
+      ? undefined
+      : sourcePanelOf(state, dragSource)?.id;
+  const browsePress = useRef({ x: 0, y: 0 });
 
   const selectedId = selectedIdOf(panelInteraction);
   const editingId = editingIdOf(panelInteraction);
@@ -233,9 +240,7 @@ function GridCellsImpl({
         const barTooLong = barsTooLong?.get(panel.id);
         const browseZone = browseZoneRect(r);
         const refusesDrag = (): boolean =>
-          dragSource !== null &&
-          dispatchDrop(state, { from: dragSource, targetPanelId: panel.id }) ===
-            null;
+          dragSource !== null && !canDropOn(panel.id);
 
         function onDragOver(e: React.DragEvent<HTMLDivElement>): void {
           if (!e.dataTransfer.types.includes(DRAG_MIME)) return;
@@ -284,9 +289,7 @@ function GridCellsImpl({
 
         function onClick(e: React.MouseEvent<HTMLDivElement>): void {
           if (e.shiftKey) {
-            if (panel.rowSpan === 1 && panel.colSpan === 1) {
-              onCellShiftClick(panel.row, panel.col);
-            }
+            onPanelShiftClick(panel.id);
             return;
           }
           // Fires for empty panels too — they can't be dragged but still
@@ -367,11 +370,16 @@ function GridCellsImpl({
               cursor,
               outline,
               outlineOffset: -2,
-              opacity: panel.id === sourcePanelId ? 0.5 : 1,
-              transition: "outline-color 80ms ease, opacity 80ms ease",
+              transition: "outline-color 80ms ease",
               boxSizing: "border-box",
             }}
           >
+            {panel.id === dimmedPanelId && (
+              <div
+                className="grid-panel-dragged"
+                style={{ background: state.gutterColor }}
+              />
+            )}
             {isHidden && (
               <span className="grid-panel-hidden-badge">hidden</span>
             )}
@@ -426,13 +434,21 @@ function GridCellsImpl({
               <button
                 type="button"
                 className="panel-browse-zone"
-                // Stamped interactive so useViewportGestures never starts a
-                // background pan here; Space+drag and middle-drag still pan.
-                data-interactive="browse"
                 data-testid={`browse-zone-${panel.row}-${panel.col}`}
                 aria-label={`Add image to panel at row ${panel.row + 1}, column ${panel.col + 1}`}
                 title="Click to browse for an image"
+                // In the capture phase: Frame mode stops the press.
+                onPointerDownCapture={(e) => {
+                  browsePress.current = { x: e.clientX, y: e.clientY };
+                }}
                 onClick={(e) => {
+                  // A drag has moved the view, and this button with it. A key
+                  // clicks without a press, and has no count.
+                  const { x, y } = browsePress.current;
+                  if (e.detail > 0 && isDrag(e.clientX - x, e.clientY - y)) {
+                    e.stopPropagation();
+                    return;
+                  }
                   // Shift marks the panel for merging, as beside this button:
                   // the panel's own onClick does it.
                   if (e.shiftKey && !spaceHeld) return;
@@ -445,6 +461,9 @@ function GridCellsImpl({
                   // fires a terminal click; without this guard the picker
                   // would open on top of the pan the user actually asked for.
                   if (spaceHeld) return;
+                  // The second click of a double-click, whose first one can
+                  // have restored this panel.
+                  if (e.detail > 1) return;
                   onPanelBrowseClick(panel.id);
                 }}
                 style={{
