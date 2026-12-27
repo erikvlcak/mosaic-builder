@@ -82,7 +82,11 @@ async function kill(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = once(child, "exit");
   if (process.platform === "win32") {
-    execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"]);
+    try {
+      execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"]);
+    } catch {
+      // A helper can end by itself in between. What counts is the exit below.
+    }
   } else {
     child.kill("SIGKILL");
   }

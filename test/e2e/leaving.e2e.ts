@@ -149,6 +149,11 @@ it("offers a way out when the page hangs", async () => {
   await closed;
   expect(output).toContain("asked: The window doesn't answer.");
   await expect.poll(() => isRunning(pagePid), { timeout: 10_000 }).toBe(false);
+  // On a Mac the app stays without a window.
+  if (process.platform !== "darwin") {
+    const { pid } = running().process();
+    await expect.poll(() => isRunning(pid!), { timeout: 10_000 }).toBe(false);
+  }
 });
 
 it("stays on its own page", async () => {
