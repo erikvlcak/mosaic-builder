@@ -552,6 +552,7 @@ describe("Calibrate and Crop without a picture", () => {
     expect(windows()).toEqual([null, null]);
 
     // Calibrating by the button must not place the bar asked for before.
+    fireEvent.click(screen.getByTestId("anno-tool-select"));
     press("Calibrate scale…");
     const canvas = screen.getByTestId("calibration-canvas");
     fireEvent.click(canvas, { clientX: 1, clientY: 1 });

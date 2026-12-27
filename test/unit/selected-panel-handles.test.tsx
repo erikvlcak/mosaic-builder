@@ -27,6 +27,7 @@ afterEach(() => cleanup());
 function renderHandles(onResizeFreeform = vi.fn(), onCommit = vi.fn()) {
   render(
     <SelectedPanelHandles
+      panelId="p1"
       panelRect={{ x: 0, y: 0, w: 200, h: 200 }}
       figurePxW={800}
       figurePxH={600}

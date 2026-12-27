@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   annotationRect,
   clickAreas,
@@ -32,7 +32,7 @@ import {
 } from "../../src/renderer/model/grid-layout";
 import { DEFAULT_TRANSFORM, type Panel } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
-import { hitFigure, panel } from "../helpers/figures";
+import { hitFigure, label, panel } from "../helpers/figures";
 
 /** The size of what `hitFigure` gives. */
 const W = 800;
@@ -313,30 +313,30 @@ describe("gutterStrips", () => {
   const COLS_0_1 = {
     axis: "col",
     index: 0,
-    pairStart: 12,
-    pairSize: 388,
+    pairSize: 376,
     pairWeight: 0.5,
+    weight: 0.25,
   };
   const COLS_1_2 = {
     axis: "col",
     index: 1,
-    pairStart: 212,
-    pairSize: 576,
+    pairSize: 564,
     pairWeight: 0.75,
+    weight: 0.25,
   };
   const ROWS_0_1 = {
     axis: "row",
     index: 0,
-    pairStart: 12,
-    pairSize: 426,
+    pairSize: 414,
     pairWeight: 0.75,
+    weight: 0.5,
   };
   const ROWS_1_2 = {
     axis: "row",
     index: 1,
-    pairStart: 300,
-    pairSize: 288,
+    pairSize: 276,
     pairWeight: 0.5,
+    weight: 0.25,
   };
 
   it("splits a column boundary around a panel merged across it", () => {
@@ -560,5 +560,39 @@ describe("menuHitsAt", () => {
     expect(at(291, 200, 10).annotation).toBeNull();
     expect(at(179, 200, 10).annotation).toBeNull();
     expect(at(251, 200, 0.1).annotation).toBeNull();
+  });
+});
+
+describe("the size of words", () => {
+  /** Measures in the drawn font: bold letters are twice as wide. */
+  class WideWhenBold {
+    font = "";
+    getContext() {
+      return this;
+    }
+    measureText = (text: string) => ({
+      width: text.length * (this.font.includes("bold") ? 20 : 10),
+    });
+  }
+
+  it("is measured, for labels and letters alike", async () => {
+    vi.stubGlobal("OffscreenCanvas", WideWhenBold);
+    vi.resetModules();
+    const measured = await import("../../src/renderer/interaction/figure-hit");
+    const blank = initialFigureState();
+    const { letters } = blank.globalStyle;
+    const hit = hitFigure({
+      ...blank,
+      annotations: [label("t", 100, 100), { ...label("b", 0, 0), bold: true }],
+      globalStyle: {
+        ...blank.globalStyle,
+        letters: { ...letters, enabled: true, bold: true },
+      },
+    });
+    const { annotations, letters: shown } = measured.clickAreas(hit, 1);
+    expect(annotations.map(({ rect }) => rect.w)).toEqual([50, 100]);
+    expect(shown[0]!.w).toBe(20);
+    vi.unstubAllGlobals();
+    vi.resetModules();
   });
 });

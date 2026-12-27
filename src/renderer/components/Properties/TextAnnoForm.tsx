@@ -1,9 +1,9 @@
-import type { Dispatch } from "react";
+import type { Dispatch, Ref } from "react";
 import type { TextAnnotation } from "../../model/annotations";
 import type { FigureAction } from "../../model/figure-actions";
 import { updateAnnotation, removeAnnotation } from "../../model/figure-actions";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
-import { TextField } from "./inputs/TextField";
+import { TextField, type LabelTextField } from "./inputs/TextField";
 import { NumberField } from "./inputs/NumberField";
 import { ColorField, TRANSPARENT_HEX } from "./inputs/ColorField";
 import { SelectField } from "./inputs/SelectField";
@@ -14,9 +14,15 @@ interface Props {
   anno: TextAnnotation;
   dispatch: Dispatch<FigureAction>;
   commit: FieldCommit;
+  textRef?: Ref<LabelTextField> | undefined;
 }
 
-export function TextAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
+export function TextAnnoForm({
+  anno,
+  dispatch,
+  commit,
+  textRef,
+}: Props): JSX.Element {
   function patch(p: Partial<TextAnnotation>, immediate = false): void {
     dispatch(updateAnnotation(anno.id, p));
     commit.markDirty();
@@ -28,6 +34,7 @@ export function TextAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
         label="Text"
         value={anno.text}
         multiline
+        inputRef={textRef}
         onChange={(text) => patch({ text })}
         onBlur={commit.flush}
       />

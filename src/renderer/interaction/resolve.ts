@@ -44,13 +44,17 @@ export function resolvePointerDown(input: {
   button: number;
   /** The press opens a menu (`isMenuPress`); on a Mac it can be button 0. */
   menuPress?: boolean;
+  /** A placement tool places on a framed picture too. */
+  toolArmed?: boolean;
   hit: PointerHit;
 }): PointerIntent {
   if (input.menuPress === true) return "click-through";
   if (input.button === 1) return "pan-view";
   if (input.button !== 0) return "click-through";
   if (input.spaceHeld) return "pan-view";
-  if (input.frameMode) return "frame-drag";
+  if (input.frameMode) {
+    return input.toolArmed === true ? "object-drag-passthrough" : "frame-drag";
+  }
   switch (input.hit) {
     case "interactive":
       return "object-drag-passthrough";

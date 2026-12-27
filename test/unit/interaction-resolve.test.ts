@@ -91,6 +91,15 @@ describe("resolveWheel", () => {
 });
 
 describe("resolvePointerDown", () => {
+  it("leaves a press on a framed picture to an armed tool", () => {
+    const press = { frameMode: true, spaceHeld: false, button: 0 };
+    const hit = "background";
+    expect(resolvePointerDown({ ...press, hit })).toBe("frame-drag");
+    expect(resolvePointerDown({ ...press, hit, toolArmed: true })).toBe(
+      "object-drag-passthrough",
+    );
+  });
+
   const HITS: PointerHit[] = ["interactive", "placed-panel", "background"];
 
   it("middle button pans the view from anywhere, in any mode", () => {

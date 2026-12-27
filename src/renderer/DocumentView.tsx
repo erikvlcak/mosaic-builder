@@ -105,8 +105,14 @@ import {
 } from "./state/anno-selection";
 import type { ImagePoolItem } from "./model/pool";
 import { deriveFigure } from "./model/figure-derivations";
-import { labelsOutOfView } from "./model/relocate-anno";
-import { barsTooLong, gridHitAt, hitFigureOf } from "./interaction/figure-hit";
+import {
+  barsTooLong,
+  gridHitAt,
+  gutterStrips,
+  hitFigureOf,
+} from "./interaction/figure-hit";
+import { isDrag } from "./interaction/hit-test";
+import type { LabelTextField } from "./components/Properties/inputs/TextField";
 import type { CanvasSelection } from "./interaction/menu-target";
 import {
   DEFAULT_EXPORT_SETTINGS,
@@ -538,7 +544,21 @@ export const DocumentView = memo(function DocumentView({
       setHoverPanelRaf.clear();
       setDragSource(null);
       const action = dispatchDrop(stateRef.current, ev);
-      if (action !== null) dispatch(action);
+      if (action === null) return;
+      const from = ev.from.panelId;
+      const to = ev.targetPanelId;
+      const isSwap = stateRef.current.panels.some(
+        (p) => p.id === to && p.imageId !== undefined,
+      );
+      dispatch(action);
+      // The selection goes along with the picture, whichever of the two it is.
+      setPanelInteraction((pi) => {
+        const focused = focusedIdOf(pi);
+        if (focused === from) return { mode: "selected", panelId: to };
+        return focused === to && isSwap
+          ? { mode: "selected", panelId: from }
+          : pi;
+      });
     },
     [dispatch, setHoverPanelRaf],
   );
@@ -605,15 +625,20 @@ export const DocumentView = memo(function DocumentView({
         : state.annotations.find((a) => a.id === singleSelectedAnnoId),
     [state.annotations, singleSelectedAnnoId],
   );
-  // Delete and the other edits must not reach a label that nobody can see.
+  // Delete and the other edits must not reach a label that nobody can see, and
+  // one that Undo took away must not use up a key.
   useEffect(() => {
-    const outOfView = labelsOutOfView(state);
-    if (outOfView.size === 0) return;
+    const areLettersOn = figure.globalStyle.letters.enabled;
+    const shown = new Set(
+      figure.annotations
+        .filter((a) => a.kind !== "letter" || areLettersOn)
+        .map((a) => a.id),
+    );
     setSelectedAnnotationIds((ids) => {
-      const seen = [...ids].filter((id) => !outOfView.has(id));
-      return seen.length === ids.size ? ids : new Set(seen);
+      const left = [...ids].filter((id) => shown.has(id));
+      return left.length === ids.size ? ids : new Set(left);
     });
-  }, [state]);
+  }, [figure]);
 
   // Annotations for the multi-select form. Computed only when the set has
   // > 1 entry; otherwise we leave it undefined so PropertiesPanel falls
@@ -746,6 +771,10 @@ export const DocumentView = memo(function DocumentView({
     if (sid !== null) onPanelDoubleClick(sid);
   }, [panelInteraction, onPanelDoubleClick]);
 
+  const dividerRects = useMemo(
+    () => gutterStrips(state, FIGURE_PX_W, FIGURE_PX_H).map((s) => s.rect),
+    [state],
+  );
   const gridHit = useCallback(
     (fx: number, fy: number) =>
       gridHitAt(stateRef.current, FIGURE_PX_W, FIGURE_PX_H, fx, fy),
@@ -797,6 +826,32 @@ export const DocumentView = memo(function DocumentView({
   // a fresh inline closure on every parent render.
   const onToolAutoReturn = useCallback(() => setActiveTool("select"), []);
 
+  const { clear: clearCells } = selection;
+  const clearSelections = useCallback(() => {
+    clearCells();
+    setPanelInteraction(null);
+    setSelectedAnnotationIds(emptySelection());
+    clearSelectedFiles();
+  }, [clearCells, clearSelectedFiles]);
+
+  const onGutterClick = useCallback(
+    (isShift: boolean) => {
+      if (!isShift) clearSelections();
+    },
+    [clearSelections],
+  );
+
+  // Where a press on the gray area began: moving the view ends in a click too.
+  const panePressRef = useRef({ x: 0, y: 0 });
+
+  const labelTextRef = useRef<LabelTextField>(null);
+  const onEditLabel = useCallback(() => {
+    const field = labelTextRef.current;
+    if (field === null) return;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  }, []);
+
   // Esc unwinds ONE level per press. Modals, the inline text editor, the
   // scale-bar popover, and Frame mode all consume Esc before it reaches
   // this global handler; what remains is armed tool → selections → nothing
@@ -817,19 +872,14 @@ export const DocumentView = memo(function DocumentView({
       setActiveTool("select");
       return;
     }
-    if (intent === "clear-selections") {
-      selection.clear();
-      setPanelInteraction(null);
-      setSelectedAnnotationIds(emptySelection());
-      clearSelectedFiles();
-    }
+    if (intent === "clear-selections") clearSelections();
   }, [
     activeTool,
     panelInteraction,
     selectedAnnotationIds,
     selection,
     hasSelectedFiles,
-    clearSelectedFiles,
+    clearSelections,
   ]);
 
   const removeAnnotations = useCallback(
@@ -1035,6 +1085,8 @@ export const DocumentView = memo(function DocumentView({
     dispatch,
     onCommit: history.commit,
     onExit: onExitFrame,
+    onClickBeside: (fx, fy, isShift) =>
+      annotationLayerRef.current?.clickAt(fx, fy, isShift),
     enabled: hasKeys,
   });
 
@@ -1185,7 +1237,6 @@ export const DocumentView = memo(function DocumentView({
     [requirePicture],
   );
 
-  const { clear: clearCells } = selection;
   const selectAnnotation = useCallback(
     (id: string) => {
       setPanelInteraction(null);
@@ -1648,13 +1699,16 @@ export const DocumentView = memo(function DocumentView({
                   ]
                     .filter(Boolean)
                     .join(" ")}
-                  onPointerDownCapture={stopMenuPress}
+                  onPointerDownCapture={(e) => {
+                    panePressRef.current = { x: e.clientX, y: e.clientY };
+                    stopMenuPress(e);
+                  }}
                   onContextMenu={documentMenu.onContextMenu}
                   onClick={(e) => {
-                    if (e.target === e.currentTarget) {
-                      setPanelInteraction(null);
-                      clearSelectedFiles();
-                    }
+                    if (e.target !== e.currentTarget || e.shiftKey) return;
+                    const { x, y } = panePressRef.current;
+                    if (!isDrag(e.clientX - x, e.clientY - y))
+                      clearSelections();
                   }}
                   style={{
                     flex: 1,
@@ -1722,6 +1776,7 @@ export const DocumentView = memo(function DocumentView({
                       onPanelBrowseClick={onPanelBrowseClick}
                       onTrackWeightChange={onTrackWeightChange}
                       onTrackWeightDone={history.commit}
+                      onGutterClick={onGutterClick}
                     />
                     {frameTarget !== null && (
                       <FrameChrome
@@ -1737,7 +1792,8 @@ export const DocumentView = memo(function DocumentView({
                       // Corner resize handles belong to SELECTION (layout ops),
                       // not Frame mode (content framing).
                       const sid = selectedIdOf(panelInteraction);
-                      if (sid === null) return null;
+                      // An armed tool places on the corners too.
+                      if (sid === null || activeTool !== "select") return null;
                       const panel = state.panels.find((p) => p.id === sid);
                       if (panel === undefined || panel.hidden === true)
                         return null;
@@ -1745,6 +1801,7 @@ export const DocumentView = memo(function DocumentView({
                       if (rect === undefined) return null;
                       return (
                         <SelectedPanelHandles
+                          panelId={sid}
                           panelRect={rect}
                           figurePxW={FIGURE_PX_W}
                           figurePxH={FIGURE_PX_H}
@@ -1789,6 +1846,9 @@ export const DocumentView = memo(function DocumentView({
                       onPanelClick={onPanelSingleClick}
                       onPanelShiftClick={onPanelShiftClick}
                       onHoleClick={onHoleClick}
+                      onBackgroundClick={clearSelections}
+                      dividerRects={dividerRects}
+                      onEditLabel={onEditLabel}
                       onToolAutoReturn={onToolAutoReturn}
                       onRequestCalibration={onRequestCalibration}
                     />
@@ -1828,6 +1888,7 @@ export const DocumentView = memo(function DocumentView({
                   void onAddImagesClick();
                 }}
                 onEditGlobalLetterStyle={() => setOpenStylePopover("letters")}
+                labelTextRef={labelTextRef}
               />
             </div>
             {documentMenu.menu !== null && (

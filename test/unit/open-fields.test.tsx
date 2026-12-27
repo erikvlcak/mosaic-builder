@@ -204,14 +204,12 @@ describe("a label that is still being typed", () => {
     expect(labels(await save())).toEqual(["Control 100,100"]);
   });
 
-  it("lets a click into the right panel reach its field", async () => {
-    press(screen.getByTestId("panel-0-0"), [200, 150]);
+  it("lets a click into the toolbar reach its field", async () => {
     startLabel("Control");
-    const letter = properties().getByLabelText("Subpanel letter");
-    press(letter);
+    const gutter = screen.getByTestId("gutter-px-input");
+    press(gutter);
     expect(field()).toBeNull();
-    expect(document.activeElement).toBe(letter);
-    expect(letter.isConnected).toBe(true);
+    expect(document.activeElement).toBe(gutter);
     expect(labels(await save())).toContain("Control 100,100");
   });
 
@@ -308,10 +306,10 @@ describe.each([
     type(input(), "3");
     const at = { button: 0, clientX: 62, clientY: 452 };
     fireEvent.pointerDown(hit(), at);
-    fireEvent.pointerMove(hit(), { ...at, clientX: 64 });
-    fireEvent.pointerUp(hit(), { ...at, clientX: 64 });
+    fireEvent.pointerMove(hit(), { ...at, clientX: 72 });
+    fireEvent.pointerUp(hit(), { ...at, clientX: 72 });
     expect((await save())[key]).toBe(3);
-    expect(labels()).toEqual(["hello 62,450"]);
+    expect(labels()).toEqual(["hello 70,450"]);
   });
 });
 

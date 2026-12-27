@@ -499,6 +499,8 @@ describe("GridCells — track-resize handles (spec 11)", () => {
         onTrackWeightChange={onTrackWeightChange}
       />,
     );
+    // jsdom has no pointer events.
+    vi.stubGlobal("PointerEvent", MouseEvent);
     const handle = screen.getByTestId("track-handle-col-0");
     fireEvent.pointerDown(handle, {
       pointerId: 1,
@@ -516,7 +518,8 @@ describe("GridCells — track-resize handles (spec 11)", () => {
     const call = onTrackWeightChange.mock.calls[0]!;
     expect(call[0]).toBe("col");
     expect(call[1]).toBe(0);
-    expect(typeof call[2]).toBe("number");
+    expect(call[2]).toBeGreaterThan(0.5);
+    vi.unstubAllGlobals();
   });
 });
 
@@ -611,11 +614,12 @@ describe("GridCells — cells, gaps and strips of an uneven grid", () => {
     expect(boxes("track-handle-row-0")).toEqual([[12, 294, 776, 12]]);
     // jsdom has no pointer events.
     vi.stubGlobal("PointerEvent", MouseEvent);
-    // Both columns share the 776 px from 12 on, so a quarter of them is at 206.
-    fireEvent.pointerDown(screen.getByTestId("track-handle-col-0"), {
-      clientX: 206,
-      button: 0,
-    });
+    const strip = screen.getByTestId("track-handle-col-0");
+    fireEvent.pointerDown(strip, { clientX: 397, button: 0 });
+    fireEvent.pointerMove(strip, { clientX: 399 });
+    expect(onTrackWeightChange).not.toHaveBeenCalled();
+    // The columns share 764 px, so a quarter of them is 191 px.
+    fireEvent.pointerMove(strip, { clientX: 397 - 191 });
     expect(onTrackWeightChange.mock.calls).toEqual([["col", 0, 0.25]]);
   });
 

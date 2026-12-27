@@ -399,7 +399,7 @@ function drawScaleBar(
  * letter placement consistent across the figure even when a single letter
  * customizes its appearance.
  */
-function mergeLetterStyle(
+export function mergeLetterStyle(
   base: LetterStyle,
   patch:
     | Partial<{

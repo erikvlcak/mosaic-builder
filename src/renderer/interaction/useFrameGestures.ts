@@ -10,14 +10,12 @@ import {
   snapTransform,
   type PanelRect,
 } from "../render/coords";
-import { isInContextMenu, isMenuPress } from "./hit-test";
+import { isDrag, isInContextMenu, isMenuPress } from "./hit-test";
 import { isTypingTarget, ownsKey } from "./key-owner";
 import { resolvePointerDown } from "./resolve";
 
 /** Zoom multiplier for the +/− key steps in Frame mode. */
 const FRAME_ZOOM_STEP = 1.25;
-/** A press that moves less than this many CSS px is a click, not a drag. */
-const CLICK_DRAG_THRESHOLD_PX = 4;
 /** Wheel/key bursts seal into ONE undo step after this settle delay. */
 const COMMIT_SETTLE_MS = 250;
 
@@ -46,9 +44,10 @@ export interface FrameGestures {
  * Pointerdown is intercepted in the CAPTURE phase so object-local
  * handlers (annotation drags, track handles) can't compete while framing;
  * Space/middle still fall through to the viewport pan owner per the
- * resolver. Click events are NOT suppressed, so a click outside the panel
- * exits frame mode AND still selects whatever was clicked, and
- * double-click switches the frame target through the existing handlers.
+ * resolver. Click events are NOT suppressed, so a click on another picture
+ * exits frame mode AND still selects it, and double-click switches the frame
+ * target through the existing handlers. `onClickBeside` does the same for what
+ * selects on `pointerdown`.
  */
 export function useFrameGestures(args: {
   scrollRef: RefObject<HTMLElement>;
@@ -57,8 +56,8 @@ export function useFrameGestures(args: {
   /** null when not framing. */
   target: FrameTarget | null;
   spaceHeld: boolean;
-  /** An armed placement tool outranks Frame mode in the Esc unwind order —
-   *  when true, Esc is left for the global handler to disarm the tool. */
+  /** An armed placement tool outranks Frame mode: a press is for the tool, and
+   *  Esc is left for the global handler to disarm it. */
   toolArmed: boolean;
   figurePxW: number;
   figurePxH: number;
@@ -68,6 +67,11 @@ export function useFrameGestures(args: {
   onCommit: () => void;
   /** Exit frame mode (the panel stays selected). */
   onExit: () => void;
+  /**
+   * The click that ended framing, in figure px. Its press never reached the
+   * objects, which select on `pointerdown`.
+   */
+  onClickBeside: (fx: number, fy: number, isShift: boolean) => void;
   /** False while the document is a background tab (design D15): no
    *  listeners, and a pending burst is sealed as if framing ended. */
   enabled?: boolean;
@@ -217,6 +221,7 @@ export function useFrameGestures(args: {
         spaceHeld: cur.spaceHeld,
         button: e.button,
         menuPress: isMenuPress(e),
+        toolArmed: cur.toolArmed,
         hit: "background", // hit-testing is irrelevant while framing
       });
       if (intent !== "frame-drag") return; // Space/middle → viewport pan owner; a menu press → none
@@ -238,9 +243,7 @@ export function useFrameGestures(args: {
       const cur = s.current;
       const dxCss = e.clientX - drag.x;
       const dyCss = e.clientY - drag.y;
-      if (!drag.moved && Math.hypot(dxCss, dyCss) < CLICK_DRAG_THRESHOLD_PX) {
-        return;
-      }
+      if (!drag.moved && !isDrag(dxCss, dyCss)) return;
       drag.moved = true;
       const next = snappedPan(
         drag.startPanX + dxCss * (cur.figurePxW / cur.cssW),
@@ -258,8 +261,7 @@ export function useFrameGestures(args: {
         return;
       }
       // A click: inside the framed panel it's a no-op (stay framing);
-      // outside it exits — the click event that follows selects whatever
-      // was clicked.
+      // outside it exits, and selects what was clicked.
       const cur = s.current;
       const t = cur.target;
       const wrapper = cur.wrapperRef.current;
@@ -267,7 +269,9 @@ export function useFrameGestures(args: {
       const rect = wrapper.getBoundingClientRect();
       const fx = (clientX - rect.left) * (cur.figurePxW / cur.cssW);
       const fy = (clientY - rect.top) * (cur.figurePxH / cur.cssH);
-      if (!rectContains(t.panelRect, fx, fy)) cur.onExit();
+      if (rectContains(t.panelRect, fx, fy)) return;
+      cur.onExit();
+      cur.onClickBeside(fx, fy, e.shiftKey);
     }
     function onCancel(): void {
       if (drag?.moved === true) s.current.onCommit();

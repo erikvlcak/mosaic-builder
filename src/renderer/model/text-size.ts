@@ -38,6 +38,17 @@ export function fontString({ bold, italic, sizePx, family }: TextFont): string {
   return parts.join(" ");
 }
 
+/** 1pt is 1px in the figure. A scale bar's label is always regular. */
+export function fontOf(style: {
+  font: string;
+  sizePt: number;
+  bold?: boolean;
+  italic?: boolean;
+}): TextFont {
+  const { font: family, sizePt: sizePx, bold = false, italic = false } = style;
+  return { family, sizePx, bold, italic };
+}
+
 let measuring: Measuring | null | undefined;
 
 /** Main compiles this file too, without the types of the page. */
@@ -64,7 +75,7 @@ export function textWidth(text: string, font: TextFont): number {
   return ctx.measureText(text).width;
 }
 
-/** The size of a text annotation in figure px: 1pt is 1px there. */
+/** The size of a text annotation in figure px. */
 export function textSize(t: {
   text: string;
   font: string;
@@ -73,12 +84,7 @@ export function textSize(t: {
   italic: boolean;
 }): { w: number; h: number } {
   const lines = textLines(t.text);
-  const font = {
-    bold: t.bold,
-    italic: t.italic,
-    sizePx: t.sizePt,
-    family: t.font,
-  };
+  const font = fontOf(t);
   return {
     w: Math.max(...lines.map((line) => textWidth(line, font))),
     h: lines.length * lineHeight(t.sizePt),

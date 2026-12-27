@@ -299,6 +299,12 @@ element (`data-handle-of`). One DOM owner per global gesture:
   Object-local `pointerdown` handlers early-return when Space is held so
   the hand tool always wins.
 
+A press is a drag only once `isDrag` says so (`interaction/hit-test.ts`), so a
+click moves nothing. The dividers lie below the annotation layer, which lets the
+press through (`dividerRects`) except on a label and while a tool is armed: a new
+handle in the grid needs the same. What selects on `pointerdown` never sees the
+click that ends Frame mode, so `clickAt` of the layer does it.
+
 Object-local handlers (annotation move/resize/rotate, track and corner
 handles, HTML5 dnd, popovers) stay local, using pointer capture +
 `stopPropagation`. **Never** reintroduce cursor-position-dependent wheel

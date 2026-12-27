@@ -21,6 +21,7 @@ import {
 } from "../../dnd/drag-payload";
 import { dispatchDrop, sourcePanelOf } from "../../dnd/dispatch-drop";
 import { gutterStrips, type GutterStrip } from "../../interaction/figure-hit";
+import { isDrag } from "../../interaction/hit-test";
 import { useSpaceHeld } from "../../interaction/InteractionContext";
 import { resolvePointerDown } from "../../interaction/resolve";
 
@@ -75,6 +76,8 @@ interface Props {
   ) => void;
   /** A track handle was let go: the whole drag is one undo step. */
   onTrackWeightDone?: () => void;
+  /** A click on the gap between two rows or columns, which is background. */
+  onGutterClick?: (isShift: boolean) => void;
 }
 
 function GridCellsImpl({
@@ -101,6 +104,7 @@ function GridCellsImpl({
   onPanelBrowseClick,
   onTrackWeightChange,
   onTrackWeightDone,
+  onGutterClick,
 }: Props): JSX.Element {
   // Read here (not inside the browse-zone button below) because hooks can't
   // live inside the state.panels.map callback.
@@ -213,14 +217,11 @@ function GridCellsImpl({
             strip={strip}
             sx={sx}
             sy={sy}
-            cssW={cssW}
-            cssH={cssH}
-            figurePxW={figurePxW}
-            figurePxH={figurePxH}
             onChange={(weight) =>
               onTrackWeightChange(strip.axis, strip.index, weight)
             }
             onDone={onTrackWeightDone}
+            onClick={onGutterClick}
           />
         ))}
 
@@ -477,42 +478,29 @@ interface TrackHandleProps {
   strip: GutterStrip;
   sx: number;
   sy: number;
-  cssW: number;
-  cssH: number;
-  figurePxW: number;
-  figurePxH: number;
   onChange: (weight: number) => void;
   onDone: (() => void) | undefined;
+  onClick: ((isShift: boolean) => void) | undefined;
 }
 
 function TrackHandle({
-  strip: { axis, index, rect, pairStart, pairSize, pairWeight },
+  strip: { axis, index, rect, pairSize, pairWeight, weight },
   sx,
   sy,
-  cssW,
-  cssH,
-  figurePxW,
-  figurePxH,
   onChange,
   onDone,
+  onClick,
 }: TrackHandleProps): JSX.Element {
   const ref = useRef<HTMLDivElement | null>(null);
   const spaceHeld = useSpaceHeld();
-  const dragRef = useRef<{ pointerId: number } | null>(null);
-
-  function handleMove(e: React.PointerEvent<HTMLDivElement>): void {
-    const wrapper = ref.current?.parentElement?.getBoundingClientRect();
-    if (wrapper === undefined) return;
-    if (axis === "col") {
-      const figX = ((e.clientX - wrapper.left) / cssW) * figurePxW;
-      const fraction = (figX - pairStart) / pairSize;
-      onChange(fraction * pairWeight);
-    } else {
-      const figY = ((e.clientY - wrapper.top) / cssH) * figurePxH;
-      const fraction = (figY - pairStart) / pairSize;
-      onChange(fraction * pairWeight);
-    }
-  }
+  const dragRef = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    weight: number;
+  } | null>(null);
+  // Outlives the drag: the browser's click comes after the release.
+  const hasMoved = useRef(false);
 
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>): void {
     // Space = hand tool: yield to the viewport pan owner.
@@ -524,12 +512,18 @@ function TrackHandle({
     if (typeof ref.current.setPointerCapture === "function") {
       ref.current.setPointerCapture(e.pointerId);
     }
-    dragRef.current = { pointerId: e.pointerId };
-    handleMove(e);
+    const { pointerId, clientX: x, clientY: y } = e;
+    dragRef.current = { pointerId, x, y, weight };
+    hasMoved.current = false;
   }
   function onPointerMove(e: React.PointerEvent<HTMLDivElement>): void {
-    if (dragRef.current?.pointerId !== e.pointerId) return;
-    handleMove(e);
+    const drag = dragRef.current;
+    if (drag?.pointerId !== e.pointerId) return;
+    const [dx, dy] = [e.clientX - drag.x, e.clientY - drag.y];
+    if (!hasMoved.current && !isDrag(dx, dy)) return;
+    hasMoved.current = true;
+    const moved = axis === "col" ? dx / sx : dy / sy;
+    onChange(drag.weight + (moved / pairSize) * pairWeight);
   }
   function onPointerUp(e: React.PointerEvent<HTMLDivElement>): void {
     if (dragRef.current?.pointerId !== e.pointerId) return;
@@ -553,6 +547,10 @@ function TrackHandle({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onClick={(e) => {
+        if (!hasMoved.current) onClick?.(e.shiftKey);
+        hasMoved.current = false;
+      }}
       className={
         axis === "col"
           ? "track-handle track-handle-col"
@@ -567,7 +565,9 @@ function TrackHandle({
         cursor: axis === "col" ? "col-resize" : "row-resize",
         pointerEvents: "auto",
         touchAction: "none",
-        zIndex: 4,
+        // Above the panels, whose edges it covers, and below the annotation
+        // layer: a label on the gutter gets the press.
+        zIndex: 1,
       }}
     />
   );

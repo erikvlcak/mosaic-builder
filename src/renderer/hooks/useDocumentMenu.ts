@@ -13,6 +13,7 @@ import {
   annotationHit,
   menuHitsAt,
   panelAt,
+  panelMenuKind,
   type HitFigure,
 } from "../interaction/figure-hit";
 import { isMenuPress } from "../interaction/hit-test";
@@ -169,12 +170,22 @@ export function stopMenuPress(e: PointerEvent): void {
   if (isMenuPress(e)) e.stopPropagation();
 }
 
-/** A symbol's handles stick out of it, and are drawn on top of the rest. */
+/** Handles and the × stick out of their object, and lie on top of the rest. */
 function handleHit(
   el: EventTarget,
   state: FigureState,
-): Pick<MenuHits, "annotation"> | null {
-  const id = el instanceof HTMLElement ? el.dataset.handleOf : undefined;
+): Partial<MenuHits> | null {
+  if (!(el instanceof HTMLElement)) return null;
+  const { handleOf: id, handleOfPanel } = el.dataset;
+  const panel = state.panels.find((p) => p.id === handleOfPanel);
+  if (panel !== undefined) {
+    return {
+      annotation: null,
+      letterPanelId: null,
+      gutterStrip: false,
+      panel: { id: panel.id, kind: panelMenuKind(panel) },
+    };
+  }
   const annotation = annotationHit(state.annotations.find((a) => a.id === id));
   // Null rather than a null `annotation`, which would replace the one found by
   // its position.
