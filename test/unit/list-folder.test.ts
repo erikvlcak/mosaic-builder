@@ -5,6 +5,9 @@ import { tempDir } from "../helpers/temp-dir";
 
 const at = tempDir("list");
 
+// Windows has no permission bits: after `chmod 000` a folder reads as before.
+const itWithPermissions = it.skipIf(process.platform === "win32");
+
 async function names(folder: string): Promise<string[]> {
   const listing = await listFolder(folder);
   if (!listing.ok) throw new Error(listing.reason);
@@ -77,13 +80,16 @@ describe("listFolder", () => {
     });
   });
 
-  it("tells a folder that is gone from one that can't be read", async () => {
+  it("says that a folder is gone, also when a file has its place", async () => {
     await writeFile(at("file.png"), "");
-    await mkdir(at("locked"));
-    await chmod(at("locked"), 0o000);
     const missing = { ok: false, reason: "missing" };
     expect(await listFolder(at("gone"))).toEqual(missing);
     expect(await listFolder(at("file.png"))).toEqual(missing);
+  });
+
+  itWithPermissions("says that a folder can't be read", async () => {
+    await mkdir(at("locked"));
+    await chmod(at("locked"), 0o000);
     expect(await listFolder(at("locked"))).toEqual({
       ok: false,
       reason: "unreadable",
@@ -92,14 +98,21 @@ describe("listFolder", () => {
 });
 
 describe("missingFolders", () => {
-  it("gives those that are gone, not those that can't be read", async () => {
+  it("gives those that are gone", async () => {
     await mkdir(at("there"));
-    await mkdir(at("shut/inner"), { recursive: true });
     await writeFile(at("a-file"), "");
+    const folders = ["there", "no-more", "a-file"].map((name) => at(name));
+    expect(await missingFolders(folders)).toEqual([
+      at("no-more"),
+      at("a-file"),
+    ]);
+  });
+
+  itWithPermissions("leaves out those that can't be read", async () => {
+    await mkdir(at("shut/inner"), { recursive: true });
     await chmod(at("shut"), 0o000);
-    const folders = ["there", "no-more", "a-file", "shut", "shut/inner"];
-    const missing = await missingFolders(folders.map((name) => at(name)));
+    const missing = await missingFolders([at("shut"), at("shut/inner")]);
     await chmod(at("shut"), 0o700);
-    expect(missing).toEqual([at("no-more"), at("a-file")]);
+    expect(missing).toEqual([]);
   });
 });

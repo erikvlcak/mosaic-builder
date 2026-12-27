@@ -36,6 +36,7 @@ export default tseslint.config(
             "eslint.config.mjs",
             "vite.config.ts",
             "vitest.config.ts",
+            "vitest.e2e.config.ts",
             "scripts/generate-icons.mjs",
             "scripts/sync-version.mjs",
           ],
