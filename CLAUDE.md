@@ -22,7 +22,7 @@ pnpm dev         # Vite + Electron with HMR (vite-plugin-electron)
 pnpm typecheck   # tsc -b across the 4 project refs
 pnpm test        # vitest run (single pass)
 pnpm test:watch
-pnpm test:e2e    # builds, then drives the real app; opens a window (~40 s)
+pnpm test:e2e    # builds, then drives the real app; opens windows (~20 s)
 pnpm lint        # eslint --max-warnings 0  (zero-warning policy)
 pnpm format      # prettier --write .
 pnpm build       # tsc -b && vite build (preps dist/ + dist-electron/)
@@ -70,6 +70,14 @@ there: `API_CHANNELS`, `APP_EVENTS`, and `MENU_EVENT_CHANNEL`, which carries the
 `OPEN_RECENT_FOLDER_CHANNEL`, `FOLDER_CHANGED_CHANNEL` and
 `EXPORT_PROGRESS_CHANNEL`.
 Add a feature touching IPC? Update `api.ts` first, then both sides.
+
+**Every way out of a window goes through `src/main/leave-guard.ts`**: Close and
+Quit, the end of a Windows session, a page that hangs or crashed, and another
+address. The page asks about unsaved tabs, the guard only when the page can't.
+Reload is in the menu for development only, because it asks nothing. The page's
+content policy (`index.html`) allows no `fetch`: loaded from a file, `'self'`
+would mean the whole disk. Replace a user's file with `replace-file.ts`, not
+`rename`, which Windows refuses while a virus scanner holds the file.
 
 ### Renderer architecture
 

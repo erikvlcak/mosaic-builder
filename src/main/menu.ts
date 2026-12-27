@@ -27,6 +27,8 @@ export interface BuildMenuArgs {
   recentFolders?: readonly RecentFolder[];
   /** File ▸ Open Recent Folder ▸ <folder>. Injected for testability. */
   openRecentFolder?: (folder: string) => void;
+  /** For development: a reload drops every tab without asking. */
+  canReload?: boolean;
 }
 
 export function buildMenuTemplate({
@@ -37,21 +39,25 @@ export function buildMenuTemplate({
   selectTab = () => {},
   recentFolders = [],
   openRecentFolder = () => {},
+  canReload = false,
 }: BuildMenuArgs): MenuItemConstructorOptions[] {
   const file: MenuItemConstructorOptions = {
     label: "File",
     submenu: [
       {
+        id: MENU_EVENTS.new,
         label: "New",
         accelerator: "CommandOrControl+N",
         click: () => send(MENU_EVENTS.new),
       },
       {
+        id: MENU_EVENTS.open,
         label: "Open…",
         accelerator: "CommandOrControl+O",
         click: () => send(MENU_EVENTS.open),
       },
       {
+        id: MENU_EVENTS.openFolder,
         label: "Open Folder…",
         accelerator: "CommandOrControl+Shift+O",
         click: () => send(MENU_EVENTS.openFolder),
@@ -134,7 +140,7 @@ export function buildMenuTemplate({
   const view: MenuItemConstructorOptions = {
     label: "View",
     submenu: [
-      { role: "reload" },
+      ...(canReload ? [{ role: "reload" as const }] : []),
       { role: "toggleDevTools" },
       { type: "separator" },
       {
@@ -207,10 +213,10 @@ export function buildMenuTemplate({
   return [file, edit, view, windowMenu, help];
 }
 
-/** The parts of a window's menu that come from its page. */
+/** What can differ from one window's menu to the next. */
 type MenuContent = Pick<
   BuildMenuArgs,
-  "tabs" | "activeTabId" | "recentFolders"
+  "tabs" | "activeTabId" | "recentFolders" | "canReload"
 >;
 
 const contentOf = new WeakMap<BrowserWindow, MenuContent>();
@@ -243,4 +249,33 @@ export function installMenu(
     ...content,
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate(tpl));
+}
+
+/** The items, by `id`, that make sense without a window: they open one. */
+const OPENS_WINDOW: ReadonlySet<string | undefined> = new Set([
+  MENU_EVENTS.new,
+  MENU_EVENTS.open,
+  MENU_EVENTS.openFolder,
+]);
+
+/**
+ * macOS keeps the app and its menu when the last window closes. `openWindow`
+ * gets the chosen command, for the new window to carry out.
+ */
+export function installMenuWithoutWindow(
+  openWindow: (command: MenuEvent) => void,
+): void {
+  const [appMenu, ...menus] = buildMenuTemplate({
+    isMac: true,
+    send: openWindow,
+  });
+  const tpl = menus.map((menu) => ({
+    ...menu,
+    submenu: (menu.submenu as MenuItemConstructorOptions[]).map((item) =>
+      OPENS_WINDOW.has(item.id) || item.role === "about"
+        ? item
+        : { ...item, enabled: false },
+    ),
+  }));
+  Menu.setApplicationMenu(Menu.buildFromTemplate([appMenu!, ...tpl]));
 }

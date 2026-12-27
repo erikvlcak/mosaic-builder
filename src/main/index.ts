@@ -9,16 +9,19 @@ import {
 import path from "node:path";
 import { resolveWindowConfig } from "./window";
 import { installEditMenu } from "./edit-menu";
-import { installMenu } from "./menu";
+import { createLeaveGuard, type LeaveGuard } from "./leave-guard";
+import { installMenu, installMenuWithoutWindow } from "./menu";
 import {
   API_CHANNELS,
-  APP_EVENTS,
   EXPORT_PROGRESS_CHANNEL,
   FOLDER_CHANGED_CHANNEL,
+  MENU_EVENT_CHANNEL,
+  MENU_EVENTS,
   type DiscardChoice,
   type ExportOverlay,
   type ExportProgress,
   type ExportRequest,
+  type MenuEvent,
   type TabSummary,
 } from "../preload/api";
 import {
@@ -88,19 +91,12 @@ const figureExports = createExports({
   tempDir: app.getPath("temp"),
 });
 
-// The open tabs each window last pushed (api.syncTabs), keyed by window id.
-// The window `close` handler holds the close while any of them is dirty.
-const tabsByWindow = new Map<number, TabSummary[]>();
+const guardsByWindow = new Map<number, LeaveGuard>();
 const watchesByWindow = new Map<number, FolderWatches>();
 let lastFolderSync = 0;
-// Set true once the renderer has resolved every unsaved tab (requestClose),
-// so the next `close` proceeds without asking again.
-let allowClose = false;
-// Set by `before-quit`. A close held for unsaved tabs cancels the quit, so
-// the close handler moves it to `quitAfterClose`, and requestClose resumes
-// the quit instead of only closing the window (B14).
-let quitting = false;
-let quitAfterClose = false;
+// A menu command chosen without a window, for the one it opened. The page can
+// take it once it has pushed its tabs.
+let firstCommand: MenuEvent | null = null;
 
 /**
  * Native three-choice unsaved-changes prompt. Returns the user's decision.
@@ -140,9 +136,24 @@ function createWindow(): void {
     webPreferences: cfg.webPreferences,
   });
 
-  installMenu(mainWindow);
+  installMenu(mainWindow, { canReload: DEV_URL !== undefined });
   installEditMenu(mainWindow);
   const windowId = mainWindow.id;
+  const window = mainWindow;
+  const guard = createLeaveGuard(window, {
+    ask: async (question, signal) => {
+      const { response } = await dialog.showMessageBox(window, {
+        type: "warning",
+        noLink: true,
+        signal,
+        ...question,
+      });
+      return response;
+    },
+    quit: () => app.quit(),
+    devUrl: DEV_URL,
+  });
+  guardsByWindow.set(windowId, guard);
   // A file dropped on a text field asks for a window (file tree, design D19).
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
@@ -157,23 +168,6 @@ function createWindow(): void {
     const indexHtml = path.join(__dirname, "../../dist/renderer/index.html");
     void mainWindow.loadFile(indexHtml);
   }
-
-  mainWindow.on("close", (event) => {
-    const anyDirty = (tabsByWindow.get(windowId) ?? []).some((t) => t.dirty);
-    if (allowClose || !anyDirty || mainWindow === null) return;
-    // Hold the window open; the renderer asks about each unsaved tab in turn
-    // and calls requestClose() once all are saved or discarded.
-    event.preventDefault();
-    quitAfterClose = quitting;
-    quitting = false;
-    mainWindow.webContents.send(APP_EVENTS.beforeClose);
-  });
-
-  // A dead renderer can't answer `beforeClose`; drop its tabs so the window
-  // can still close (and the app quit) without asking.
-  mainWindow.webContents.on("render-process-gone", () => {
-    tabsByWindow.delete(windowId);
-  });
 
   // Nobody is left to finish an export, or to cancel it, once the page that
   // started it is gone (large images, design D21). `did-navigate` is Reload.
@@ -196,9 +190,15 @@ function createWindow(): void {
     stopWatching();
     watchesByWindow.delete(windowId);
     mainWindow = null;
-    tabsByWindow.delete(windowId);
-    allowClose = false;
-    quitAfterClose = false;
+    guardsByWindow.delete(windowId);
+    // Elsewhere the app ends with its window.
+    if (process.platform === "darwin") {
+      installMenuWithoutWindow((command) => {
+        // A new window starts with a new figure.
+        firstCommand = command === MENU_EVENTS.new ? null : command;
+        createWindow();
+      });
+    }
   });
 }
 
@@ -320,18 +320,18 @@ function registerIpc(): void {
     (event, tabs: TabSummary[], activeId: string) => {
       const senderWindow = BrowserWindow.fromWebContents(event.sender);
       if (senderWindow === null) return;
-      tabsByWindow.set(senderWindow.id, tabs);
+      guardsByWindow.get(senderWindow.id)?.setTabs(tabs);
       installMenu(senderWindow, { tabs, activeTabId: activeId });
+      if (firstCommand === null) return;
+      event.sender.send(MENU_EVENT_CHANNEL, firstCommand);
+      firstCommand = null;
     },
   );
 
   ipcMain.on(API_CHANNELS.requestClose, (event) => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
     if (senderWindow === null) return;
-    // Every unsaved tab was saved or discarded; bypass the guard.
-    allowClose = true;
-    if (quitAfterClose) app.quit();
-    else senderWindow.close();
+    guardsByWindow.get(senderWindow.id)?.leave();
   });
 
   ipcMain.handle(API_CHANNELS.projectLoad, async (event) => {
@@ -379,7 +379,7 @@ app
   });
 
 app.on("before-quit", () => {
-  quitting = true;
+  for (const guard of guardsByWindow.values()) guard.quitting();
 });
 
 // Quitting ends the export process, but only main can remove its files.
