@@ -57,6 +57,7 @@ export function toMosaicFile(inp: ToMosaicInput): MosaicFileV5 {
 function savedImage({
   stamp: _stamp,
   printScale: _printScale,
+  realPath: _realPath,
   ...item
 }: ImagePoolItem): ImagePoolItem {
   return item;

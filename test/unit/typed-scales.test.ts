@@ -49,6 +49,16 @@ describe("the typed scales of a tab", () => {
     expect(typedScaleFor(known, again)?.pixelsPerUnit).toBe(5);
   });
 
+  it("go by the file, also through a link to it", () => {
+    const known = rememberScales(NO_TYPED_SCALES, [typed("a", 5)]);
+    const link = {
+      ...image("b"),
+      filePath: "/x/link.png",
+      realPath: image("a").filePath,
+    };
+    expect(typedScaleFor(known, link)?.pixelsPerUnit).toBe(5);
+  });
+
   it("leave out a scale that comes with the file", () => {
     const item: ImagePoolItem = {
       ...image("a"),

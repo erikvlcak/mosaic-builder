@@ -27,6 +27,14 @@ Until now placing, opening, relinking, reloading and Undo each had their own.
 `withFile` (`model/original-file.ts`) is rules 2 and 3, for every way a file is
 read. `REFRESH_FILES` applies it to all images of a file.
 
+## One file
+
+Two paths are one file when they differ only in accents or capitals (not on
+Linux), or when one leads to the other through a link or another name of its
+drive. Main says where a path really leads (`realPath`), and `fileKey` compares
+that. Such files share the scale, the ✓ and the menu in the left panel. The tree
+still lists each of them where it lies.
+
 ## Print resolutions
 
 A TIFF's resolution tags can describe the paper instead of the object. Up to

@@ -259,6 +259,61 @@ describe("figureReducer (panel-id actions)", () => {
     expect(s.pool[0]).toMatchObject({ width: 7, filePath: "/x/Zl\u00e1.png" });
   });
 
+  describe("a file and a link to it", () => {
+    const link: ImagePoolItem = {
+      ...IMG_A,
+      id: "link",
+      filename: "link.png",
+      filePath: "/lk/link.png",
+      realPath: IMG_A.filePath,
+    };
+    const blank = { ...initialFigureState(), pool: [IMG_A, link] };
+    const onPanels = { ...blank, panels: showing(blank, "a", "link") };
+    const now = {
+      mime: IMG_A.mime,
+      width: 7,
+      height: 9,
+      bitDepth: 8 as const,
+      stamp: { bytes: 2, mtimeMs: 2 },
+    };
+
+    it("change together, and each keeps its path", () => {
+      const { filePath } = IMG_A;
+      const s = figureReducer(onPanels, refreshFiles([{ ...now, filePath }]));
+      expect(s.pool).toMatchObject([
+        { width: 7, filePath },
+        { width: 7, filePath: link.filePath, realPath: filePath },
+      ]);
+    });
+
+    it("part when the link leads elsewhere by now", () => {
+      const moved = {
+        ...now,
+        filePath: link.filePath,
+        realPath: "/lk/other.png",
+      };
+      const s = figureReducer(onPanels, refreshFiles([moved]));
+      expect(s.pool).toMatchObject([
+        IMG_A,
+        { width: 7, realPath: "/lk/other.png" },
+      ]);
+    });
+
+    it("have one scale", () => {
+      const typed = { unit: "um", pixelsPerUnit: 5, source: "manual" } as const;
+      const s = figureReducer(onPanels, setImageCalibration("link", typed));
+      expect(s.pool.map((i) => i.calibration)).toEqual([typed, typed]);
+    });
+
+    it("keep one image that no panel shows", () => {
+      const s = figureReducer(
+        onPanels,
+        unplacePanels([onPanels.panels[1]!.id]),
+      );
+      expect(s.pool.map((i) => i.id)).toEqual(["a"]);
+    });
+  });
+
   it("SET_IMAGE_CALIBRATION counts for every image of the file", () => {
     const other: ImagePoolItem = { ...IMG_A, id: "a2" };
     const blank = { ...initialFigureState(), pool: [IMG_A, IMG_B, other] };

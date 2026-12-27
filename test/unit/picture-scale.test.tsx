@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, screen } from "@testing-library/react";
-import type { MosaicApi, OpenedImageDto } from "../../src/preload/api";
+import type {
+  FolderEntry,
+  MosaicApi,
+  OpenedImageDto,
+} from "../../src/preload/api";
 import {
   initialFigureState,
   type FigureState,
@@ -20,6 +24,7 @@ import {
   projectOf,
   settled,
   stubBrowser,
+  treeLines,
 } from "../helpers/app";
 import type { LoadedProject } from "../../src/renderer/tabs/useTabs";
 import { image } from "../helpers/figures";
@@ -300,5 +305,52 @@ describe("a picture that couldn't be read", () => {
     await settled();
     expect(crop()).not.toBeNull();
     expect(filePanel().queryByText(/Loading/)).toBeNull();
+  });
+});
+
+describe("a file and a link to it", () => {
+  const entry = (name: string): FolderEntry => ({
+    kind: "image",
+    name,
+    path: `/pics/${name}`,
+    mime: "image/png",
+    stamp: { bytes: 1, mtimeMs: 1 },
+    ...(name === "link.png" ? { realPath: PATH } : {}),
+  });
+  const read = (path: string): OpenedImageDto => ({
+    ...openedImage(path),
+    ...(path === PATH ? {} : { realPath: PATH }),
+  });
+  const startWithLink = async (figure: FigureState) => {
+    const started = await start(figure, {
+      listFolder: () =>
+        Promise.resolve({
+          ok: true,
+          entries: ["a.png", "link.png"].map(entry),
+        }),
+      readPaths: (paths) =>
+        Promise.resolve({ folders: [], files: paths.map(read), refused: [] }),
+      loadWorkingCopy: (path) => Promise.resolve(copyWith(read(path))),
+    });
+    await started.disk.open("/pics");
+    return started;
+  };
+
+  it("have one tick and one scale", async () => {
+    const { scales } = await startWithLink(figureOf(typed()));
+    expect(treeLines()).toEqual(["pics", "a.png✓", "link.png✓"]);
+    fireEvent.doubleClick(fileRow("link.png"), { detail: 2 });
+    await settled();
+    expect(treeLines()).toEqual(["pics", "a.png✓ 2", "link.png✓ 2"]);
+    expect(await scales()).toEqual([scale(5), scale(5)]);
+  });
+
+  it("have one menu", async () => {
+    await startWithLink(figureOf(typed()));
+    fireEvent.contextMenu(fileRow("link.png"));
+    const remove = screen.getByRole("menuitem", { name: "Remove from figure" });
+    expect(remove.getAttribute("aria-disabled")).not.toBe("true");
+    fireEvent.click(remove);
+    expect(treeLines()).toEqual(["pics", "a.png", "link.png"]);
   });
 });

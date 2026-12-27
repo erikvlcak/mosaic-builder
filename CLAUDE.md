@@ -215,7 +215,8 @@ the open folders, in a hidden folder or one that can't be read, or gone.
   `commit()` gives there, never by the state last drawn.
 - **Compare paths only through `model/paths.ts`**, never with `===`: macOS and
   Windows spell one folder in several ways. The original spelling is what is
-  shown, saved and sent to main.
+  shown, saved and sent to main. Whether two images have one file is a
+  question for `fileKey`, which also knows links (`realPath`, from main).
 
 ### Reading images (`src/main/images/`)
 

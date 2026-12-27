@@ -1,9 +1,17 @@
 /**
  * How paths are compared. The system hands back one folder in several
- * spellings: macOS with an accent joined to its letter or on its own, Windows
- * in any case. The spelling that came stays what is shown, saved and sent to
- * main; only a comparison goes through here.
+ * spellings: macOS with an accent joined to its letter or on its own, macOS and
+ * Windows in any case. The spelling that came stays what is shown, saved and
+ * sent to main; only a comparison goes through here.
  */
+
+/**
+ * A Mac's disk can be set up to tell capitals apart, but hardly any is, and
+ * nothing in a path says so. The main process has a `navigator` too, which its
+ * types don't know.
+ */
+const { navigator } = globalThis as { navigator?: { platform: string } };
+const ON_MAC = navigator?.platform.startsWith("Mac") === true;
 
 /** With a drive letter, or on a share. */
 function isWindowsPath(path: string): boolean {
@@ -14,10 +22,18 @@ function isWindowsPath(path: string): boolean {
 export function pathKey(path: string): string {
   const joined = path.normalize("NFC");
   // Elsewhere a backslash is an ordinary character of a name.
-  const key = isWindowsPath(joined)
-    ? joined.replaceAll("\\", "/").toLowerCase()
-    : joined;
+  const onWindows = isWindowsPath(joined);
+  const slashed = onWindows ? joined.replaceAll("\\", "/") : joined;
+  const key = onWindows || ON_MAC ? slashed.toLowerCase() : slashed;
   return key.replace(/\/+$/, "");
+}
+
+/**
+ * The same for every path that leads to one file, also through a link.
+ * `realPath` is what main says of it (`ImageHeader`).
+ */
+export function fileKey(path: string, realPath?: string): string {
+  return pathKey(realPath ?? path);
 }
 
 export function samePath(a: string, b: string): boolean {

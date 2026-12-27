@@ -124,6 +124,11 @@ export interface ImageHeader {
   printScale?: Calibration;
   /** The file it was read from, as it was just before. */
   stamp: FileStamp;
+  /**
+   * The file itself, where its path leads there through a link, or through
+   * another name of its drive. Only for telling whether two are one file.
+   */
+  realPath?: string;
 }
 
 /** Tells whether a file is still the one that was read. */
@@ -196,6 +201,8 @@ export type FolderEntry =
       path: string;
       mime: OpenImagesMime;
       stamp: FileStamp;
+      /** As in `ImageHeader`. */
+      realPath?: string;
     };
 
 export type FolderListing =

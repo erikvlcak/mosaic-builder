@@ -1,9 +1,8 @@
-import { memo, useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import type { DocumentFolders } from "../../hooks/useDocumentFolders";
 import type { PlaceableFiles } from "../../hooks/usePlaceableFiles";
 import type { PreviewStore } from "../../image/preview-store";
-import { pathKey } from "../../model/paths";
-import { usedBelow } from "../../model/used-files";
+import { fileKey, pathKey } from "../../model/paths";
 import { FileRow } from "./FileRow";
 import { FolderRow } from "./FolderRow";
 import { rowIndent } from "./row-indent";
@@ -13,6 +12,8 @@ interface Props {
   folders: DocumentFolders;
   /** `usedFiles` of the figure. */
   used: ReadonlyMap<string, number>;
+  /** `usedFolders` of the figure. */
+  usedFolders: ReadonlyMap<string, number>;
   /** The `pathKey` of `folders.shown`. */
   shownKey: string | null;
   /** The selected panel's file. */
@@ -34,6 +35,7 @@ const NOTES = {
 export const FileTree = memo(function FileTree({
   folders: { rows, shown, toggle, pickAndOpen },
   used,
+  usedFolders,
   shownKey,
   currentKey,
   files: { selected, actions },
@@ -58,8 +60,6 @@ export const FileTree = memo(function FileTree({
       block: row.kind === "folder" ? "start" : "nearest",
     });
   }, [rows, shown, shownKey]);
-
-  const below = useMemo(() => usedBelow(used), [used]);
 
   if (rows.length === 0) return null;
 
@@ -93,7 +93,7 @@ export const FileTree = memo(function FileTree({
           depth={depth}
           isOpenFolder={row.isOpenFolder}
           expanded={row.expanded}
-          used={below.get(key) ?? 0}
+          used={usedFolders.get(key) ?? 0}
           isHighlighted={key === shownKey}
           onToggle={toggle}
         />
@@ -106,7 +106,7 @@ export const FileTree = memo(function FileTree({
         stamp={row.stamp}
         name={name}
         depth={depth}
-        used={used.get(key) ?? 0}
+        used={used.get(fileKey(path, row.realPath)) ?? 0}
         isHighlighted={key === shownKey || key === currentKey}
         isSelected={selected.has(key)}
         actions={actions}

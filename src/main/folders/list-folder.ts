@@ -4,6 +4,7 @@ import path from "node:path";
 import type { FolderEntry, FolderListing } from "../../preload/api";
 import { isHiddenName } from "../../renderer/model/paths";
 import { mimeFromExt } from "../mime";
+import { realPathOf } from "../real-path";
 
 const byName = new Intl.Collator(undefined, { numeric: true });
 
@@ -15,7 +16,11 @@ export async function listFolder(folder: string): Promise<FolderListing> {
   } catch (err) {
     return { ok: false, reason: isGone(err) ? "missing" : "unreadable" };
   }
-  const found = await Promise.all(items.map((item) => entryOf(folder, item)));
+  // Once for all its files, because a folder can hold thousands.
+  const realFolder = await realPathOf(folder);
+  const found = await Promise.all(
+    items.map((item) => entryOf(folder, item, realFolder)),
+  );
   const entries = found
     .filter((entry) => entry !== null)
     .sort(
@@ -62,6 +67,7 @@ function isGone(err: unknown): boolean {
 async function entryOf(
   folder: string,
   item: Dirent,
+  realFolder: string | undefined,
 ): Promise<FolderEntry | null> {
   const { name } = item;
   if (isHiddenName(name)) return null;
@@ -75,7 +81,17 @@ async function entryOf(
     if (target.isDirectory()) return { kind: "folder", name, path: entryPath };
     if (mime === null || !target.isFile()) return null;
     const stamp = { bytes: target.size, mtimeMs: target.mtimeMs };
-    return { kind: "image", name, path: entryPath, mime, stamp };
+    const realPath = item.isSymbolicLink()
+      ? await realPathOf(entryPath)
+      : realFolder && path.join(realFolder, name);
+    return {
+      kind: "image",
+      name,
+      path: entryPath,
+      mime,
+      stamp,
+      ...(realPath !== undefined ? { realPath } : {}),
+    };
   } catch {
     // Deleted since the folder was read, or a link to nothing.
     return null;

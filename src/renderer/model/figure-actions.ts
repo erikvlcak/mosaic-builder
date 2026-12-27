@@ -28,7 +28,7 @@ import {
 } from "./merge";
 import type { Annotation, AnnotationKind } from "./annotations";
 import { withFile, type OriginalFile } from "./original-file";
-import { isTreeFile, pathKey } from "./paths";
+import { fileKey, isTreeFile, pathKey } from "./paths";
 import type { Corner as AnnoCorner, GlobalAnnoStyle } from "./global-style";
 import { followImages, followPanels } from "./relocate-anno";
 import { sameValue } from "./same-value";
@@ -460,9 +460,9 @@ export function withoutUnplaced(
   if (unplaced.length === 0) return s;
   const shown = usedFiles(s);
   const waiting = new Map<string, string>();
-  for (const { id, filePath, calibration } of unplaced) {
+  for (const { id, filePath, realPath, calibration } of unplaced) {
     if (isTreeFile(openFolders, filePath)) continue;
-    const key = pathKey(filePath);
+    const key = fileKey(filePath, realPath);
     if (shown.has(key)) continue;
     if (!waiting.has(key) || calibration?.source === "manual") {
       waiting.set(key, id);
@@ -518,11 +518,23 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
     }
 
     case "REFRESH_FILES": {
-      const files = new Map(a.files.map((f) => [pathKey(f.filePath), f]));
+      const byPath = new Map(a.files.map((f) => [pathKey(f.filePath), f]));
+      const byFile = new Map(
+        a.files.map((f) => [fileKey(f.filePath, f.realPath), f]),
+      );
       return withPool(s, (item) => {
-        const file = files.get(pathKey(item.filePath));
-        if (file === undefined) return item;
-        return withFile(item, { ...file, filePath: item.filePath });
+        const { filePath, realPath } = item;
+        // First by the path: it can lead to another file by now.
+        const same = byPath.get(pathKey(filePath));
+        if (same !== undefined) return withFile(item, { ...same, filePath });
+        const linked = byFile.get(fileKey(filePath, realPath));
+        if (linked === undefined) return item;
+        const { realPath: _theirs, ...file } = linked;
+        return withFile(item, {
+          ...file,
+          filePath,
+          ...(realPath !== undefined ? { realPath } : {}),
+        });
       });
     }
 
@@ -949,10 +961,10 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       const { calibration } = a;
       const ppu = calibration?.pixelsPerUnit ?? 1;
       if (!Number.isFinite(ppu) || ppu <= 0) return s;
-      const key = pathKey(target.filePath);
+      const key = fileKey(target.filePath, target.realPath);
       // One file has one scale, however many panels show it.
       return withPool(s, (item) => {
-        if (pathKey(item.filePath) !== key) return item;
+        if (fileKey(item.filePath, item.realPath) !== key) return item;
         const { calibration: old, ...rest } = item;
         if (sameValue(old, calibration ?? undefined)) return item;
         return calibration === null ? rest : { ...rest, calibration };

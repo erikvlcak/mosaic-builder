@@ -17,7 +17,7 @@ import {
 import type { FigureState } from "../model/figure-state";
 import { messageOf } from "../model/message-of";
 import { firstEmptyPanel, isEmptyPanel, panelsToFill } from "../model/panels";
-import { pathKey } from "../model/paths";
+import { fileKey } from "../model/paths";
 import type { TypedScales } from "../model/typed-scales";
 import { waitingImages } from "../model/used-files";
 import type { Toast } from "./useToasts";
@@ -164,8 +164,8 @@ export function useFilePlacement({
       if (first === undefined) return;
       noteRead(files);
       const { pool } = commit();
-      const listed = new Set(pool.map((item) => pathKey(item.filePath)));
-      const added = files.filter((file) => !listed.has(pathKey(file.filePath)));
+      const listed = new Set(pool.map(keyOf));
+      const added = files.filter((file) => !listed.has(keyOf(file)));
       dispatch(importImages(poolItemsFrom(added, typedScales())));
       reveal(first.filePath);
     },
@@ -205,6 +205,10 @@ export function useFilePlacement({
   );
 }
 
+function keyOf(file: Pick<OpenedImageDto, "filePath" | "realPath">): string {
+  return fileKey(file.filePath, file.realPath);
+}
+
 /**
  * Those that joined the project all the same are in "Other images". Any others
  * stay where they came from, which is then the one thing true of all.
@@ -213,10 +217,8 @@ function noRoomFor(
   files: readonly OpenedImageDto[],
   state: Pick<FigureState, "pool" | "panels">,
 ): string {
-  const waiting = new Set(
-    waitingImages(state).map((item) => pathKey(item.filePath)),
-  );
-  const areListed = files.every((file) => waiting.has(pathKey(file.filePath)));
+  const waiting = new Set(waitingImages(state).map(keyOf));
+  const areListed = files.every((file) => waiting.has(keyOf(file)));
   const one = files.length === 1;
   const images = one ? "1 image" : `${files.length} images`;
   const where = areListed

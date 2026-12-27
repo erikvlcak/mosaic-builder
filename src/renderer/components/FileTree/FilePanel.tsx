@@ -8,6 +8,7 @@ import type { LoadProgress } from "../../image/working-copy-store";
 import type { MenuTarget } from "../../interaction/intents";
 import type { OtherImage } from "../../model/other-images";
 import { pathKey, samePath } from "../../model/paths";
+import type { ListedFile } from "../../model/used-files";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 import { isMenuKey } from "../ContextMenu/menu-keys";
 import { FileTree } from "./FileTree";
@@ -21,6 +22,8 @@ export interface FilePanelProps {
   folderMemory: FolderMemory;
   /** `usedFiles` of the figure. */
   used: ReadonlyMap<string, number>;
+  /** `usedFolders` of the figure. */
+  usedFolders: ReadonlyMap<string, number>;
   others: readonly OtherImage[];
   /** The selected panel's file; its row is highlighted. */
   currentFile: string | null;
@@ -41,6 +44,7 @@ export function FilePanel({
   folders,
   folderMemory,
   used,
+  usedFolders,
   others,
   currentFile,
   files,
@@ -59,7 +63,7 @@ export function FilePanel({
   const [draggedWidth, setDraggedWidth] = useState<number | null>(null);
   const shownWidth = draggedWidth ?? width;
 
-  function sourceOf(path: string): PreviewSource | undefined {
+  function sourceOf(path: string): (PreviewSource & ListedFile) | undefined {
     const key = pathKey(path);
     for (const row of folders.rows) {
       if (row.kind === "file" && pathKey(row.path) === key) return row;
@@ -80,7 +84,12 @@ export function FilePanel({
     const { file, folder } = row?.dataset ?? {};
     if (file !== undefined) {
       const isOther = others.some((image) => samePath(image.path, file));
-      return { kind: isOther ? "other-image" : "file", path: file };
+      const realPath = sourceOf(file)?.realPath;
+      return {
+        kind: isOther ? "other-image" : "file",
+        path: file,
+        ...(realPath !== undefined ? { realPath } : {}),
+      };
     }
     if (folder === undefined) return null;
     const isOpenFolder = folders.folders.open.some((open) =>
@@ -142,6 +151,7 @@ export function FilePanel({
         <FileTree
           folders={folders}
           used={used}
+          usedFolders={usedFolders}
           shownKey={shownKey}
           currentKey={currentKey}
           files={files}

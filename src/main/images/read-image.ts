@@ -12,6 +12,7 @@ import {
 } from "../../renderer/model/file-size";
 import { fileStamp } from "../file-stamp";
 import type { ImageMime } from "../mime";
+import { realPathOf } from "../real-path";
 import { ImageRefusedError } from "./refused";
 import {
   calibrationFromTags,
@@ -63,13 +64,15 @@ export function probeImage(
 ): Promise<ImageHeader> {
   return refusing(filePath, async () => {
     const stamp = await fileStamp(filePath);
-    return headerOf(await openImage(filePath, mime), stamp);
+    const realPath = await realPathOf(filePath);
+    return headerOf(await openImage(filePath, mime), stamp, realPath);
   });
 }
 
 function headerOf(
   { metadata, width, height, tags }: OpenedImage,
   stamp: FileStamp,
+  realPath: string | undefined,
 ): ImageHeader {
   const scale = tags && calibrationFromTags(tags);
   return {
@@ -83,6 +86,7 @@ function headerOf(
         ? { printScale: scale }
         : { calibration: scale }),
     stamp,
+    ...(realPath !== undefined ? { realPath } : {}),
   };
 }
 
@@ -92,6 +96,7 @@ export function makeWorkingCopy(
 ): Promise<WorkingCopyDto> {
   return refusing(filePath, async () => {
     const stamp = await fileStamp(filePath);
+    const realPath = await realPathOf(filePath);
     const opened = await openImage(filePath, mime);
     const copy = await opened.image
       .resize(WORKING_COPY_MAX_PX, WORKING_COPY_MAX_PX, {
@@ -106,7 +111,7 @@ export function makeWorkingCopy(
       height: copy.info.height,
       // sharp's types name a generic Buffer that this @types/node lacks.
       rgba: copy.data as Buffer,
-      header: headerOf(opened, stamp),
+      header: headerOf(opened, stamp, realPath),
     };
   });
 }

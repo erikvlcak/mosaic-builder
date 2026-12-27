@@ -2,6 +2,7 @@ import type { Dispatch } from "react";
 import type { CanvasZoom } from "../../hooks/useCanvasZoom";
 import type { OpenMenu } from "../../hooks/useDocumentMenu";
 import type { FigureAction } from "../../model/figure-actions";
+import type { ListedFile } from "../../model/used-files";
 import type { FigureState } from "../../model/figure-state";
 import type { CellCoord } from "../../model/merge";
 import { SeveralMenu, SymbolMenu, TextMenu } from "./AnnotationMenus";
@@ -52,7 +53,7 @@ export interface MenuEnv {
   /** Into the first empty panel, with the others when it is selected. */
   onPlaceFile: (path: string) => void;
   /** Selects the next panel that shows the file. */
-  onShowInFigure: (path: string) => void;
+  onShowInFigure: (file: ListedFile) => void;
   /** In the Finder or the File Explorer. */
   onShowOnDisk: (path: string) => void;
   onCloseFolder: (folder: string) => void;
@@ -167,7 +168,7 @@ function contentFor(
       const isOther = target.kind === "other-image";
       return {
         label: isOther ? "Other image" : "File",
-        items: <FileMenu path={target.path} isOther={isOther} env={env} />,
+        items: <FileMenu file={target} isOther={isOther} env={env} />,
       };
     }
     case "folder":

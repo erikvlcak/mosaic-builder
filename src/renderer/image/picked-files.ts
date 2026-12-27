@@ -2,7 +2,7 @@ import type { OpenedImageDto } from "../../preload/api";
 import { basename } from "../basename";
 import type { FigureState } from "../model/figure-state";
 import { fileFields } from "../model/original-file";
-import { samePath } from "../model/paths";
+import { fileKey } from "../model/paths";
 import { newImageId, type ImagePoolItem } from "../model/pool";
 import { typedScaleFor, type TypedScales } from "../model/typed-scales";
 import { waitingImages } from "../model/used-files";
@@ -38,8 +38,9 @@ export function itemsToPlace(
 ): ImagePoolItem[] {
   const waiting = waitingImages(state);
   return files.flatMap((file) => {
-    const at = waiting.findIndex((item) =>
-      samePath(item.filePath, file.filePath),
+    const key = fileKey(file.filePath, file.realPath);
+    const at = waiting.findIndex(
+      (item) => fileKey(item.filePath, item.realPath) === key,
     );
     return at === -1 ? poolItemsFrom([file], typed) : waiting.splice(at, 1);
   });

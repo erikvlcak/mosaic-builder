@@ -110,3 +110,15 @@ it("doesn't save over the project of another tab", async () => {
   );
   expect(await rowsIn("a.mosaic")).toBe(3);
 });
+
+it("goes to the tab that has the project, in whatever capitals it is chosen", async () => {
+  const page = await start();
+  await saveNew(page, "plate.mosaic");
+  await chooseFromMenu("File", "New");
+  await answerDialogs(at("PLATE.mosaic"));
+  await chooseFromMenu("File", "Open…");
+  await page
+    .getByRole("tab", { name: "plate.mosaic", exact: true, selected: true })
+    .waitFor();
+  expect(await page.getByRole("tab").count()).toBe(2);
+});
