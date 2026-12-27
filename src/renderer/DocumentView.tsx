@@ -142,6 +142,7 @@ import { changeTyping } from "./hooks/change-typing";
 import { useOpenDrag } from "./interaction/useOpenDrag";
 import { usePlaceableFiles } from "./hooks/usePlaceableFiles";
 import { useOriginalFiles } from "./hooks/useOriginalFiles";
+import { useUnreadableNotices } from "./hooks/useUnreadableNotices";
 import { useWorkingCopies } from "./hooks/useWorkingCopies";
 import type { OriginalFile } from "./model/original-file";
 import { foldersFrom, toMosaicFile } from "./model/serialize";
@@ -265,6 +266,7 @@ export const DocumentView = memo(function DocumentView({
   const {
     bitmaps,
     status: imageStatus,
+    reasons,
     stamps,
     progress,
     reload: reloadPictures,
@@ -273,6 +275,7 @@ export const DocumentView = memo(function DocumentView({
     state.pool,
     useCallback((file: OriginalFile) => noteRead([file]), [noteRead]),
   );
+  useUnreadableNotices({ pool: state.pool, reasons, progress, pushToast });
   useEffect(() => {
     if (!isActive) return;
     retryFailed();

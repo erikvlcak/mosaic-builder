@@ -72,8 +72,12 @@ function setup() {
       await settled();
       return made;
     },
-    fail: async (index: number, reason: "missing" | "unreadable") => {
-      request(index).resolve({ ok: false, reason });
+    fail: async (
+      index: number,
+      reason: "missing" | "unreadable",
+      message = "why",
+    ) => {
+      request(index).resolve({ ok: false, reason, message });
       await settled();
     },
     crash: async (index: number) => {
@@ -218,6 +222,19 @@ describe("working-copy store: images that can't be loaded", () => {
     ]);
     expect([...bitmaps]).toEqual([["d", bitmap]]);
     expect(progress).toBeNull();
+  });
+
+  it("keeps the reason of each unreadable image until it has a picture", async () => {
+    const { store, succeed, fail } = setup();
+    store.sync([img("a"), img("b")]);
+    await fail(0, "unreadable", "it is damaged");
+    await fail(1, "missing", "it is gone");
+    // The panel of a missing one says so itself.
+    expect([...store.getSnapshot().reasons]).toEqual([["a", "it is damaged"]]);
+    store.retryFailed();
+    expect(store.getSnapshot().reasons.get("a")).toBe("it is damaged");
+    await succeed(2);
+    expect(store.getSnapshot().reasons.size).toBe(0);
   });
 
   it("does not try a failed image again by itself", async () => {

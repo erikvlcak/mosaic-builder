@@ -12,7 +12,7 @@ export async function loadCopy(
 ): Promise<LoadedCopy> {
   try {
     const result = await window.api.loadWorkingCopy(filePath, mime);
-    if (!result.ok) return { ok: false, reason: result.reason };
+    if (!result.ok) return result;
     const { width, height, rgba, header } = result.copy;
     // `rgba` can be a window onto a larger buffer, so its offset counts.
     const pixels = new Uint8ClampedArray(
@@ -25,6 +25,10 @@ export async function loadCopy(
     );
     return { ok: true, bitmap, header };
   } catch {
-    return { ok: false, reason: "unreadable" };
+    return {
+      ok: false,
+      reason: "unreadable",
+      message: "its picture could not be made",
+    };
   }
 }

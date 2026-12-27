@@ -1,4 +1,4 @@
-import type { FileStamp, ImageHeader } from "../../preload/api";
+import type { FileStamp, ImageHeader, ReadFailure } from "../../preload/api";
 import type { OriginalFile } from "../model/original-file";
 import type { ImageMime, ImagePoolItem } from "../model/pool";
 import { sameValue } from "../model/same-value";
@@ -13,12 +13,14 @@ export interface LoadProgress {
 
 export type LoadedCopy =
   | { ok: true; bitmap: ImageBitmap; header: ImageHeader }
-  | { ok: false; reason: "missing" | "unreadable" };
+  | ReadFailure;
 
 /** An image is in `bitmaps` or in `status`, never in both. */
 export interface WorkingCopySnapshot {
   bitmaps: Map<string, ImageBitmap>;
   status: ReadonlyMap<string, ImageLoadStatus>;
+  /** Why the unreadable ones are: a phrase for a sentence with their name. */
+  reasons: ReadonlyMap<string, string>;
   /**
    * The file each picture was read from. An image that loads again has a
    * picture and no stamp, because the picture may be out of date.
@@ -57,7 +59,7 @@ interface Entry {
   bitmap: ImageBitmap | null;
   stamp: FileStamp | null;
   /** Of the last try, also while the next one waits. */
-  failure: "missing" | "unreadable" | null;
+  failure: ReadFailure | null;
 }
 
 interface RunningLoad {
@@ -83,6 +85,7 @@ export function createWorkingCopyStore(
   let snapshot: WorkingCopySnapshot = {
     bitmaps: new Map(),
     status: new Map(),
+    reasons: new Map(),
     stamps: new Map(),
     progress: null,
   };
@@ -139,7 +142,11 @@ export function createWorkingCopyStore(
     try {
       copy = await load(filePath, mime);
     } catch {
-      copy = { ok: false, reason: "unreadable" };
+      copy = {
+        ok: false,
+        reason: "unreadable",
+        message: "the image reader stopped",
+      };
     }
     finish(copy);
   }
@@ -157,13 +164,13 @@ export function createWorkingCopyStore(
       retireBitmap(served);
       served.waiting = false;
       if (copy.ok) {
-        const { pages: _pages, ...header } = copy.header;
+        const { pages: _pages, channels: _channels, ...header } = copy.header;
         served.bitmap = copy.bitmap;
         served.stamp = header.stamp;
         served.failure = null;
         onRead({ ...header, filePath: served.filePath, mime: served.mime });
       } else {
-        served.failure = copy.reason;
+        served.failure = copy;
       }
     } else if (copy.ok) {
       copy.bitmap.close();
@@ -176,6 +183,7 @@ export function createWorkingCopyStore(
   function buildSnapshot(): WorkingCopySnapshot {
     const bitmaps = new Map<string, ImageBitmap>();
     const status = new Map<string, ImageLoadStatus>();
+    const reasons = new Map<string, string>();
     const stamps = new Map<string, FileStamp>();
     let anyWaiting = false;
     let toStart = 0;
@@ -186,12 +194,17 @@ export function createWorkingCopyStore(
       }
       if (entry.stamp !== null) stamps.set(id, entry.stamp);
       if (entry.bitmap !== null) bitmaps.set(id, entry.bitmap);
-      else if (entry.failure !== null) status.set(id, entry.failure);
-      else if (entry.waiting) status.set(id, "loading");
+      else if (entry.failure !== null) {
+        status.set(id, entry.failure.reason);
+        if (entry.failure.reason === "unreadable") {
+          reasons.set(id, entry.failure.message);
+        }
+      } else if (entry.waiting) status.set(id, "loading");
     }
     return {
       bitmaps,
       status,
+      reasons,
       stamps,
       progress: anyWaiting
         ? {

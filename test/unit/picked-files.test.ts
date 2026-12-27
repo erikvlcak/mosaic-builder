@@ -130,6 +130,7 @@ describe("importNotices", () => {
         file("/x/stack.tif", { pages: 20 }),
         file("/x/one.tif"),
         file("/x/pair.tif", { pages: 2 }),
+        file("/x/stains.tif", { channels: 3 }),
       ],
       refused: ["First refusal.", "Second refusal."],
     });
@@ -139,7 +140,8 @@ describe("importNotices", () => {
         kind: "info",
         message:
           "stack.tif has 20 pages. Only the first one is used.\n" +
-          "pair.tif has 2 pages. Only the first one is used.",
+          "pair.tif has 2 pages. Only the first one is used.\n" +
+          "stains.tif has 3 channels. Only the first one is used.",
       },
     ]);
   });

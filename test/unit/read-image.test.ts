@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { mkdir, stat, symlink, truncate, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  readdir,
+  stat,
+  symlink,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { deflateSync } from "node:zlib";
 import sharp, { type Sharp } from "sharp";
 import type { ImageMime } from "../../src/main/mime";
@@ -10,6 +19,7 @@ import {
   probeImage,
 } from "../../src/main/images/read-image";
 import { ImageRefusedError } from "../../src/main/images/refused";
+import { grayProfile, type GrayCurve } from "../helpers/gray-profile";
 import { tiffBytes, type TiffBytesOptions } from "../helpers/tiff-bytes";
 import { tempDir } from "../helpers/temp-dir";
 
@@ -219,6 +229,129 @@ describe("makeWorkingCopy", () => {
   });
 });
 
+/** A TIFF whose pixels all have these values, one per channel. */
+function filled(
+  values: readonly number[],
+  opts: Partial<TiffBytesOptions> = {},
+  [width, height] = [40, 30],
+): Buffer {
+  const all = Array.from({ length: width * height }, () => values).flat();
+  const samples =
+    opts.bitsPerSample === 16 ? new Uint16Array(all) : new Uint8Array(all);
+  const pixels = new Uint8Array(samples.buffer);
+  return tiff({ width, height, channels: values.length, pixels, ...opts });
+}
+
+describe("channels beyond the colours", () => {
+  const RGB = 2;
+  const CMYK = 5;
+  const SMALL: [number, number] = [40, 30];
+  const LARGE: [number, number] = [3000, 20];
+
+  it.each<[string, number[], Partial<TiffBytesOptions>, number[]]>([
+    ["a second stain", [100, 200], { extraSamples: [0] }, [100, 100, 100]],
+    ["one without a tag", [100, 0], {}, [100, 100, 100]],
+    ["five stains", [100, 1, 2, 3, 4], {}, [100, 100, 100]],
+    ["a 16-bit stain", [12345, 0], { bitsPerSample: 16 }, [48, 48, 48]],
+    [
+      "a saved selection",
+      [200, 100, 50, 0],
+      { photometric: RGB, extraSamples: [0] },
+      [200, 100, 50],
+    ],
+    [
+      "two saved selections",
+      [200, 100, 50, 0, 9],
+      { photometric: RGB, extraSamples: [0, 0] },
+      [200, 100, 50],
+    ],
+    [
+      "a selection beside CMYK",
+      [0, 0, 0, 0, 0],
+      { photometric: CMYK, extraSamples: [0] },
+      [255, 255, 255],
+    ],
+  ])("leave the picture opaque: %s", async (_name, values, opts, colour) => {
+    // Reduced too, because sharp takes the channel into account for that.
+    for (const size of [SMALL, LARGE]) {
+      const file = await saved("extra.tif", filled(values, opts, size));
+      const copy = await makeWorkingCopy(file, TIFF);
+      expect(copy.rgba.length).toBe(copy.width * copy.height * 4);
+      expect(pixel(copy, 9, 9)).toEqual([...colour, 255]);
+      const shown = pixel(
+        await decoded((await preview(file, TIFF)).webp),
+        5,
+        5,
+      );
+      shown.forEach((value, i) => {
+        expect(Math.abs(value - [...colour, 255][i]!)).toBeLessThanOrEqual(3);
+      });
+    }
+  });
+
+  it("are kept when they are transparency", async () => {
+    const opts: Partial<TiffBytesOptions> = { extraSamples: [2] };
+    const file = await saved("clear.tif", filled([100, 200], opts));
+    expect(pixel(await makeWorkingCopy(file, TIFF), 9, 9)).toEqual([
+      100, 100, 100, 200,
+    ]);
+  });
+
+  it("are counted for a gray file, whose other channels the user misses", async () => {
+    const channelsOf = async (bytes: Buffer) =>
+      (await probeImage(await saved("counted.tif", bytes), TIFF)).channels;
+    expect(await channelsOf(filled([1, 2, 3]))).toBe(3);
+    expect(await channelsOf(filled([1]))).toBeUndefined();
+    expect(await channelsOf(filled([1, 2], { extraSamples: [2] }))).toBe(
+      undefined,
+    );
+    expect(await channelsOf(filled([1, 2, 3, 4], { photometric: RGB }))).toBe(
+      undefined,
+    );
+  });
+
+  it("leave nothing behind in the temporary folder", async () => {
+    const file = await saved("extra.tif", filled([100, 200]));
+    const ours = async () =>
+      (await readdir(tmpdir())).filter((f) => f.startsWith("mosaic-picture-"));
+    const before = await ours();
+    await makeWorkingCopy(file, TIFF);
+    await preview(file, TIFF);
+    expect(await ours()).toEqual(before);
+  });
+});
+
+describe("a 16-bit gray picture with a colour profile", () => {
+  const table = Array.from({ length: 64 }, (_, i) => (i / 63) ** 3);
+  const srgb = [2.4, 1 / 1.055, 0.055 / 1.055, 1 / 12.92, 0.04045] as const;
+
+  it.each<[string, GrayCurve]>([
+    ["a gamma of 1.8", { gamma: 1.8 }],
+    ["a table", { table }],
+    ["sRGB's own curve", { parametric: srgb }],
+  ])("has the gray of its 8-bit copy: %s", async (_name, curve) => {
+    const icc = grayProfile(curve);
+    for (const value of [0, 20, 120, 200, 255]) {
+      const of8 = await saved("p8.tif", filled([value], { icc }));
+      const of16 = await saved(
+        "p16.tif",
+        filled([value * 257], { icc, bitsPerSample: 16 }),
+      );
+      const [want] = pixel(await makeWorkingCopy(of8, TIFF), 9, 9);
+      const [got, , , alpha] = pixel(await makeWorkingCopy(of16, TIFF), 9, 9);
+      expect(Math.abs(got! - want!)).toBeLessThanOrEqual(1);
+      expect(alpha).toBe(255);
+    }
+  });
+
+  it("is lighter with a gamma of 1.8, as the system shows it", async () => {
+    const icc = grayProfile({ gamma: 1.8 });
+    const bytes = filled([30840], { icc, bitsPerSample: 16 });
+    const copy = await makeWorkingCopy(await saved("p.tif", bytes), TIFF);
+    expect(pixel(copy, 9, 9)).toEqual([139, 139, 139, 255]);
+  });
+});
+
 describe("rotation tags", () => {
   // Orientation 6 asks for a quarter turn clockwise: left becomes top.
   const rotated = () => redBlue(100, 50).withMetadata({ orientation: 6 });
@@ -344,6 +477,33 @@ describe("refusals", () => {
     expect(await refusal(makeWorkingCopy(file, TIFF))).toEqual(expected);
     expect(await refusal(preview(file, TIFF))).toEqual(expected);
   });
+
+  it.each<[string, Partial<TiffBytesOptions>, number[]]>([
+    ["CIELab images are not supported", { photometric: 8 }, [150, 20, 236]],
+    [
+      "transparency beside other extra channels is not supported",
+      { photometric: 2, extraSamples: [2, 0] },
+      [200, 100, 50, 128, 9],
+    ],
+  ])("refuses a TIFF: %s", async (reason, opts, values) => {
+    const file = await saved("refused.tif", filled(values, opts));
+    const expected = { code: "refused", reason };
+    expect(await refusal(probeImage(file, TIFF))).toEqual(expected);
+    expect(await refusal(makeWorkingCopy(file, TIFF))).toEqual(expected);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "says that a file may not be read, instead of calling it damaged",
+    async () => {
+      const file = await saved("locked.png", flat(4, 3).png());
+      await chmod(file, 0o000);
+      expect(await refusal(probeImage(file, PNG))).toEqual({
+        code: "refused",
+        reason: "you don't have permission to read it",
+      });
+      await chmod(file, 0o600);
+    },
+  );
 
   it.each<[string, ImageMime]>([
     ["text.png", PNG],

@@ -4,7 +4,7 @@ import type { Calibration, ImagePoolItem } from "./pool";
 import { sameValue } from "./same-value";
 
 /** A file on disk, as one reading of it found it. */
-export type OriginalFile = Omit<ImageHeader, "pages"> & {
+export type OriginalFile = Omit<ImageHeader, "pages" | "channels"> & {
   filePath: string;
   mime: OpenImagesMime;
 };

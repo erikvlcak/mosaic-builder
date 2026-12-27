@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync } from "node:fs";
-import { truncate } from "node:fs/promises";
+import { truncate, writeFile } from "node:fs/promises";
 import sharp from "sharp";
 import { FigureFile } from "../../src/main/export/figure-file";
 import { paintPicture } from "../../src/main/export/paint-picture";
@@ -22,7 +22,9 @@ import {
 } from "../../src/renderer/render/coords";
 import { exportLayout } from "../../src/renderer/render/export-layout";
 import { picturesOf } from "../helpers/export-pictures";
+import { grayProfile } from "../helpers/gray-profile";
 import { tempDir } from "../helpers/temp-dir";
+import { tiffBytes } from "../helpers/tiff-bytes";
 import { pixelsOf } from "../helpers/image-pixels";
 
 const inDir = tempDir("paint-picture");
@@ -359,6 +361,64 @@ describe("paintPicture: values", () => {
     expect(at(5, 5).map((value) => Math.round(value / 257))).toEqual([
       ...editor.rgba.subarray(0, 3),
     ]);
+  });
+
+  it.each([1, 0.5, 1.7])(
+    "gives a gray 16-bit image with a profile that profile's values, at %f",
+    async (scale) => {
+      const file = inDir("gray-profile.tif");
+      const samples = new Uint16Array(40 * 40).fill(30840);
+      await writeFile(
+        file,
+        tiffBytes({
+          width: 40,
+          height: 40,
+          bitsPerSample: 16,
+          icc: grayProfile({ gamma: 1.8 }),
+          pixels: new Uint8Array(samples.buffer),
+        }),
+      );
+      const side = 40 * scale;
+      const picture = { filePath: file, mime: "image/tiff" as const };
+      const deep = await painted({
+        width: side,
+        height: side,
+        depth: 16,
+        picture,
+      });
+      // (30840 / 65535) ** 1.8 is the light, which sRGB then encodes.
+      expect(deep.at(5, 5)).toEqual([35669, 35669, 35669]);
+      const flat = await painted({ width: side, height: side, picture });
+      expect(flat.at(5, 5)).toEqual([139, 139, 139]);
+      expect(readdirSync(inDir())).not.toContain("scratch.tif.plain");
+    },
+  );
+
+  it("paints a picture with a second gray channel from its first alone", async () => {
+    const file = inDir("two.tif");
+    const samples = new Uint16Array(2 * 40 * 40).map((_, i) =>
+      i % 2 === 0 ? 12345 : 32768,
+    );
+    await writeFile(
+      file,
+      tiffBytes({
+        width: 40,
+        height: 40,
+        channels: 2,
+        bitsPerSample: 16,
+        pixels: new Uint8Array(samples.buffer),
+      }),
+    );
+    for (const side of [40, 20]) {
+      const picture = { filePath: file, mime: "image/tiff" as const };
+      const { at } = await painted({
+        width: side,
+        height: side,
+        depth: 16,
+        picture,
+      });
+      expect(at(9, 9)).toEqual([12345, 12345, 12345]);
+    }
   });
 
   it("enlarges an edge without values beyond either side of it", async () => {

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { OpenedImageDto } from "../../../preload/api";
 import { basename } from "../../basename";
-import { oneMessage, pageNotices } from "../../image/picked-files";
+import { oneMessage, unusedNotices } from "../../image/picked-files";
 import { messageOf } from "../../model/message-of";
 import type { OriginalFile } from "../../model/original-file";
 import { Dialog } from "./Dialog";
@@ -63,7 +63,7 @@ export function RelinkModal({
     }
   }
 
-  const notices = pageNotices([...located.values()]);
+  const notices = unusedNotices([...located.values()]);
 
   return (
     <Dialog

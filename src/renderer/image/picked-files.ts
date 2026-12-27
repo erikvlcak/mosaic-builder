@@ -57,7 +57,7 @@ export function importNotices(
   },
   infos: readonly string[] = [],
 ): { kind: "error" | "info"; message: string }[] {
-  const allInfos = [...infos, ...pageNotices(r.files)];
+  const allInfos = [...infos, ...unusedNotices(r.files)];
   const notices: ReturnType<typeof importNotices> = [];
   if (r.refused.length > 0) {
     notices.push({ kind: "error", message: oneMessage(r.refused) });
@@ -68,14 +68,18 @@ export function importNotices(
   return notices;
 }
 
-/** A sentence for each file that has more pages than the app uses (design D5). */
-export function pageNotices(files: readonly OpenedImageDto[]): string[] {
-  return files
-    .filter((f) => f.pages > 1)
-    .map(
-      (f) =>
-        `${basename(f.filePath)} has ${f.pages} pages. Only the first one is used.`,
+/** For the files that hold more than the app shows (design D5). */
+export function unusedNotices(files: readonly OpenedImageDto[]): string[] {
+  return files.flatMap(({ filePath, pages, channels = 1 }) => {
+    const more = [
+      ...(pages > 1 ? [`${pages} pages`] : []),
+      ...(channels > 1 ? [`${channels} channels`] : []),
+    ];
+    return more.map(
+      (what) =>
+        `${basename(filePath)} has ${what}. Only the first one is used.`,
     );
+  });
 }
 
 /** One sentence per line, short enough for a toast. */
