@@ -137,6 +137,21 @@ describe("combinedReducer — an edit that ends where it began", () => {
   });
 });
 
+describe("combinedReducer — a command right after an open edit", () => {
+  it("is a step of its own", () => {
+    const start = startCombined();
+    const run = (c: Combined, action: FigureAction): Combined =>
+      combinedReducer(c, { kind: "dispatch", action });
+    const edited = run(start, setGutterPx(30));
+    const both = run(edited, setOuterGutter(!start.state.outerGutter));
+
+    const once = combinedReducer(both, { kind: "undo" });
+    expect(once.state).toEqual(edited.state);
+    const twice = combinedReducer(once, { kind: "undo" });
+    expect(twice.state).toEqual(start.state);
+  });
+});
+
 describe("combinedReducer — undo/redo", () => {
   it("non-transient action pushes prev state onto past", () => {
     const c0 = startCombined();

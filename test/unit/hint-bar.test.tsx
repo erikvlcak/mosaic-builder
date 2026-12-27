@@ -15,6 +15,7 @@ const BASE: HintContext = {
   frameMode: false,
   toolArmed: false,
   selection: "none",
+  framing: "possible",
 };
 
 // Glyphs are injected, never sniffed, so the table pins BOTH platforms rather
@@ -43,6 +44,30 @@ describe("hintFor — one hint per interaction state (spec Part 3 table)", () =>
       ctx: { ...BASE, selection: "empty-panel" },
       mac: "Drag an image from the left panel here · Click the centre to browse · Right-click for actions · Shift-click cells to merge",
       pc: "Drag an image from the left panel here · Click the centre to browse · Right-click for actions · Shift-click cells to merge",
+    },
+    {
+      name: "nothing selected, and no picture to frame",
+      ctx: { ...BASE, framing: "impossible" },
+      mac: "Click a panel to select · Right-click for actions · Scroll to pan · ⌘Scroll to zoom",
+      pc: "Click a panel to select · Right-click for actions · Scroll to pan · Ctrl+Scroll to zoom",
+    },
+    {
+      name: "stretched picture selected",
+      ctx: { ...BASE, selection: "placed-panel", framing: "stretched" },
+      mac: "Drag image to another panel to move or swap · Stretch can't be framed, Fit and Fill can · Right-click for actions · Delete removes · Shift-click cells to merge",
+      pc: "Drag image to another panel to move or swap · Stretch can't be framed, Fit and Fill can · Right-click for actions · Delete removes · Shift-click cells to merge",
+    },
+    {
+      name: "unreadable picture selected",
+      ctx: { ...BASE, selection: "placed-panel", framing: "impossible" },
+      mac: "Drag image to another panel to move or swap · Right-click for actions · Delete removes · Shift-click cells to merge",
+      pc: "Drag image to another panel to move or swap · Right-click for actions · Delete removes · Shift-click cells to merge",
+    },
+    {
+      name: "hidden panel selected",
+      ctx: { ...BASE, selection: "hidden-panel", framing: "impossible" },
+      mac: "Drag an image from the left panel here · Right-click to show or delete the panel",
+      pc: "Drag an image from the left panel here · Right-click to show or delete the panel",
     },
     {
       name: "frame mode",
@@ -105,6 +130,7 @@ describe("hintFor — one hint per interaction state (spec Part 3 table)", () =>
   it("Space held wins over every other state", () => {
     expect(
       hintFor({
+        ...BASE,
         spaceHeld: true,
         frameMode: true,
         toolArmed: true,
@@ -116,7 +142,7 @@ describe("hintFor — one hint per interaction state (spec Part 3 table)", () =>
   it("armed tool wins over frame mode and selection (matches the Esc unwind order)", () => {
     expect(
       hintFor({
-        spaceHeld: false,
+        ...BASE,
         frameMode: true,
         toolArmed: true,
         selection: "placed-panel",

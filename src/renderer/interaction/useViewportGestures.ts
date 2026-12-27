@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { hitFromTarget, isMenuPress } from "./hit-test";
+import { guardClicks } from "./click-guard";
+import { hitFromTarget, isDrag, isMenuPress, isOnScrollBar } from "./hit-test";
 import { normalizeWheelPan, resolvePointerDown, resolveWheel } from "./resolve";
 
 export interface ViewportGestureArgs {
@@ -89,8 +90,10 @@ export function useViewportGestures(args: ViewportGestureArgs): {
       }
     }
 
+    const clicks = guardClicks(el);
     let drag: { x: number; y: number; sl: number; st: number } | null = null;
     function onDown(e: PointerEvent): void {
+      if (isOnScrollBar(el!, e)) return;
       const cur = s.current;
       const intent = resolvePointerDown({
         frameMode: cur.frameMode,
@@ -103,6 +106,8 @@ export function useViewportGestures(args: ViewportGestureArgs): {
       // Middle-button: suppress the browser/OS autoscroll widget. Canceling
       // pointerdown also suppresses the compatibility mousedown default.
       if (e.button === 1) e.preventDefault();
+      // The hand tool is only for the view, also when it stays where it is.
+      if (cur.spaceHeld) clicks.spendPress();
       drag = {
         x: e.clientX,
         y: e.clientY,
@@ -113,6 +118,7 @@ export function useViewportGestures(args: ViewportGestureArgs): {
     }
     function onMove(e: PointerEvent): void {
       if (drag === null) return;
+      if (isDrag(e.clientX - drag.x, e.clientY - drag.y)) clicks.spendPress();
       el!.scrollLeft = drag.sl - (e.clientX - drag.x);
       el!.scrollTop = drag.st - (e.clientY - drag.y);
     }
@@ -129,6 +135,7 @@ export function useViewportGestures(args: ViewportGestureArgs): {
     window.addEventListener("pointercancel", onUp);
     window.addEventListener("blur", onUp);
     return () => {
+      clicks.remove();
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);

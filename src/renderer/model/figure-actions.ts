@@ -10,6 +10,7 @@ import {
   byPlace,
   DEFAULT_TRANSFORM,
   findPanelAt,
+  flippedAsShown,
   isValidCrop,
   newPanelId,
   panelsToFill,
@@ -742,7 +743,7 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       const r = mapPanel(s.panels, a.panelId, (p) =>
         p.transform === undefined
           ? p
-          : { ...p, transform: { ...p.transform, flipH: !p.transform.flipH } },
+          : { ...p, transform: flippedAsShown(p.transform, "h") },
       );
       return r.changed ? { ...s, panels: r.panels } : s;
     }
@@ -751,7 +752,7 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       const r = mapPanel(s.panels, a.panelId, (p) =>
         p.transform === undefined
           ? p
-          : { ...p, transform: { ...p.transform, flipV: !p.transform.flipV } },
+          : { ...p, transform: flippedAsShown(p.transform, "v") },
       );
       return r.changed ? { ...s, panels: r.panels } : s;
     }

@@ -28,6 +28,26 @@ export function isDrag(dxCss: number, dyCss: number): boolean {
 }
 
 /**
+ * A press on a scroll bar of the pane. It has the pane as its target, and no
+ * moves follow it. On a Mac a bar can lie over the figure, where it has no width
+ * to go by.
+ */
+export function isOnScrollBar(
+  pane: HTMLElement,
+  e: { target: EventTarget | null; clientX: number; clientY: number },
+): boolean {
+  if (e.target !== pane) return false;
+  const { left, top } = pane.getBoundingClientRect();
+  const { clientLeft, clientTop, clientWidth, clientHeight } = pane;
+  const hasBarRight = pane.offsetWidth - 2 * clientLeft > clientWidth;
+  const hasBarBelow = pane.offsetHeight - 2 * clientTop > clientHeight;
+  return (
+    (hasBarRight && e.clientX - left - clientLeft >= clientWidth) ||
+    (hasBarBelow && e.clientY - top - clientTop >= clientHeight)
+  );
+}
+
+/**
  * A press whose `contextmenu` opens a menu (right-click menu, design D8). On a
  * Mac, Ctrl+click arrives as button 0.
  */

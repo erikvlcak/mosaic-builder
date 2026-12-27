@@ -52,6 +52,26 @@ export const DEFAULT_TRANSFORM: PanelTransform = {
   flipV: false,
 };
 
+/** At 90° and 270°, the picture's own sides lie across those of the panel. */
+function isAcross({ rotation }: PanelTransform): boolean {
+  return rotation === 90 || rotation === 270;
+}
+
+/** Whether the picture is flipped as the user sees it: after its rotation. */
+export function shownFlips(t: PanelTransform): { h: boolean; v: boolean } {
+  return isAcross(t) ? { h: t.flipV, v: t.flipH } : { h: t.flipH, v: t.flipV };
+}
+
+/** `t` with left and right on the screen changed over, or top and bottom. */
+export function flippedAsShown(
+  t: PanelTransform,
+  axis: "h" | "v",
+): PanelTransform {
+  return (axis === "h") !== isAcross(t)
+    ? { ...t, flipH: !t.flipH }
+    : { ...t, flipV: !t.flipV };
+}
+
 /**
  * A `PanelCrop` is valid when its rect is strictly positive and stays
  * within the unit square. The reducer rejects out-of-range crops as no-ops.

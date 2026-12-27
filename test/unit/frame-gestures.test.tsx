@@ -61,11 +61,17 @@ function setup(target: FrameTarget | null = TARGET) {
   const onCommit = vi.fn();
   const onExit = vi.fn();
   const onClickBeside = vi.fn();
+  // As the reducer: up to date before the next render.
+  let transform = target?.transform;
+  dispatch.mockImplementation((a) => {
+    if (a.type === "SET_PANEL_TRANSFORM") transform = a.transform;
+  });
   const { result } = renderHook(() =>
     useFrameGestures({
       scrollRef: { current: scrollEl },
       wrapperRef: { current: wrapperEl },
       target,
+      transformNow: () => transform,
       spaceHeld: false,
       toolArmed: false,
       figurePxW: 800,
@@ -115,6 +121,7 @@ describe("useFrameGestures — keys", () => {
     expect(lastTransform(dispatch).panX).toBe(1);
     key("ArrowDown", { shiftKey: true });
     expect(lastTransform(dispatch).panY).toBe(10);
+    expect(lastTransform(dispatch).panX).toBe(1);
   });
 
   it("+ / − zoom the image in 1.25× steps about the panel center", () => {
@@ -122,7 +129,7 @@ describe("useFrameGestures — keys", () => {
     key("+");
     expect(lastTransform(dispatch).zoom).toBeCloseTo(2 * 1.25, 6);
     key("-");
-    expect(lastTransform(dispatch).zoom).toBeCloseTo(2 / 1.25, 6);
+    expect(lastTransform(dispatch).zoom).toBeCloseTo(2, 6);
   });
 
   it("Esc exits one level (consumed — never reaches the global clear-everything handler)", () => {
@@ -236,6 +243,23 @@ describe("useFrameGestures — wheel verbs (via useViewportGestures)", () => {
   });
 });
 
+describe("useFrameGestures — several events before the next render", () => {
+  it("scrolling loses none of the way", () => {
+    const { dispatch, frame } = setup();
+    for (let i = 0; i < 5; i++) frame.wheelPan(4, 6);
+    const { panX, panY } = lastTransform(dispatch);
+    expect([panX, panY]).toEqual([-20, -30]);
+  });
+
+  it("nor does zooming", () => {
+    const { dispatch, frame } = setup();
+    for (let i = 0; i < 3; i++) {
+      frame.wheelZoom({ deltaY: -100, clientX: 50, clientY: 50 });
+    }
+    expect(lastTransform(dispatch).zoom).toBeCloseTo(2 * Math.exp(0.45), 6);
+  });
+});
+
 describe("useFrameGestures — drag", () => {
   function pointer(el: HTMLElement, type: string, x: number, y: number): void {
     const target = type === "pointerdown" ? el : window;
@@ -277,6 +301,43 @@ describe("useFrameGestures — drag", () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
+  it("a press on a scroll bar is no click, whether it moves or not", () => {
+    const { scrollEl, onExit, dispatch } = setup();
+    // 15 px of scroll bar on the right.
+    const sizes = { offsetWidth: 415, clientWidth: 400 };
+    for (const [name, value] of Object.entries(sizes)) {
+      Object.defineProperty(scrollEl, name, { value });
+    }
+    pointer(scrollEl, "pointerdown", 408, 300);
+    pointer(scrollEl, "pointerup", 408, 300);
+    expect(onExit).not.toHaveBeenCalled();
+    // One that lies over the figure has no width, and sends no moves.
+    pointer(scrollEl, "pointerdown", 395, 300);
+    pointer(scrollEl, "pointerup", 395, 360);
+    expect(onExit).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("the click that follows a drag reaches nothing, the next one does", () => {
+    const { scrollEl } = setup();
+    const neighbour = scrollEl.appendChild(document.createElement("div"));
+    const onClick = vi.fn();
+    neighbour.addEventListener("click", onClick);
+    const click = () =>
+      neighbour.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, detail: 1 }),
+      );
+    pointer(neighbour, "pointerdown", 400, 300);
+    pointer(neighbour, "pointermove", 430, 300);
+    pointer(neighbour, "pointerup", 430, 300);
+    click();
+    expect(onClick).not.toHaveBeenCalled();
+    pointer(neighbour, "pointerdown", 400, 300);
+    pointer(neighbour, "pointerup", 400, 300);
+    click();
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
   it("Ctrl+click on a Mac, beside the panel or dragged, changes nothing", () => {
     const { scrollEl, dispatch, onExit } = setup();
     const press = { button: 0, ctrlKey: true, clientX: 400, clientY: 300 };
@@ -300,6 +361,7 @@ describe("useFrameGestures — drag", () => {
         scrollRef: { current: scrollEl },
         wrapperRef: { current: wrapperEl },
         target: TARGET,
+        transformNow: () => TRANSFORM,
         spaceHeld: true,
         toolArmed: false,
         figurePxW: 800,

@@ -91,3 +91,24 @@ describe("a click on an empty panel, a hidden one or a gap", () => {
     expect(screen.getByText("Merge (2)")).toBeTruthy();
   });
 });
+
+describe("a drag of the view by what a click acts on", () => {
+  it.each([
+    ["a gap", 250, 100],
+    ["an empty panel", 20, 20],
+  ])("changes nothing: %s", async (_, x, y) => {
+    const [a, , c, d] = UNEVEN.panels;
+    await open({ ...UNEVEN, panels: [a!, c!, d!] });
+    const strip = () => screen.getAllByTestId(/^annotation-backdrop/)[0]!;
+    fireEvent.pointerDown(strip(), { button: 0, clientX: x, clientY: y });
+    // The figure goes with the pointer, so in figure px nothing moved.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(-40, -30, 800, 600),
+    );
+    const up = { button: 0, clientX: x - 40, clientY: y - 30 };
+    fireEvent.pointerMove(strip(), up);
+    fireEvent.pointerUp(strip(), up);
+    expect(screen.queryByTestId("panel-0-1")).toBeNull();
+    expect(screen.getByTestId("panel-0-0").dataset.mode).toBeUndefined();
+  });
+});

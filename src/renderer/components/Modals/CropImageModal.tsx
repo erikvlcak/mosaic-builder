@@ -1,10 +1,10 @@
 /**
  * Non-destructive crop dialog (spec 09).
  *
- * Shows the full source bitmap fit-to-modal with a draggable / resizable
- * crop rectangle overlay. All math is done in normalized 0..1 coords —
- * the modal-canvas px are only a presentation layer. On Apply the crop is
- * dispatched as `SET_PANEL_CROP`.
+ * Shows the full picture, turned and flipped as in its panel, with a crop
+ * rectangle over it that can be dragged and resized. All of it is in shares of
+ * the picture as shown (`model/crop.ts`); the size on the screen is up to the
+ * CSS. On Apply the crop is dispatched as `SET_PANEL_CROP`.
  *
  * The pool item carries a calibration in pixels-per-unit on the original
  * image, so cropping does not affect it (covered by the spec § "Interaction
@@ -12,67 +12,106 @@
  * normalized coords; their re-projection (relocate-anno) is crop-aware.
  */
 
-import { useEffect, useId, useRef, useState, useMemo } from "react";
-import type { Dispatch } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { CSSProperties, Dispatch } from "react";
+import {
+  cropAsShown,
+  cropInSource,
+  cropToRatio,
+  FULL_CROP,
+  resizeCrop,
+  type CropHandle,
+} from "../../model/crop";
 import type { FigureAction } from "../../model/figure-actions";
 import { setPanelCrop } from "../../model/figure-actions";
-import type { PanelCrop, PanelTransform } from "../../model/panels";
-import { isValidCrop } from "../../model/panels";
+import {
+  DEFAULT_TRANSFORM,
+  isValidCrop,
+  type PanelCrop,
+  type PanelTransform,
+} from "../../model/panels";
+import { rotatedImageDims } from "../../render/coords";
+import { drawPanelImage } from "../../render/draw-figure";
 import { Dialog } from "./Dialog";
+
+interface Size {
+  w: number;
+  h: number;
+}
 
 interface Props {
   panelId: string;
+  /** A working copy: its sides are rounded, so sizes come from `image`. */
   bitmap: ImageBitmap;
-  /** Existing crop on the panel (or undefined for "no crop"). */
-  initialCrop: PanelCrop | undefined;
-  /** Aspect of the host panel (panel rect w/h). Used by "Match panel" mode. */
-  panelAspect: number;
-  /** Panel transform — used to render the live preview. */
+  /** The original. */
+  image: { width: number; height: number };
+  /** How the panel shows the picture now. */
   transform: PanelTransform;
+  /** The panel's size in figure px. */
+  panel: Size;
+  /** What is seen in the panel beside the picture. */
+  gutterColor: string;
+  /** How the panel would show the picture with this crop. */
+  transformWith: (crop: PanelCrop) => PanelTransform;
   onClose: () => void;
   dispatch: Dispatch<FigureAction>;
 }
 
-const MAX_W = 480;
-const MAX_H = 480;
-const PREVIEW_W = 160;
-const PREVIEW_H = 120;
+/** The largest sides on the screen, in CSS px. */
+const PICTURE_PX = 480;
+const PREVIEW_PX = 160;
 const HANDLE_PX = 10;
 
-type AspectMode = "free" | "1:1" | "4:3" | "16:9" | "match";
+/** What a ratio is worked out from, or null for any shape. */
+const ASPECTS = {
+  free: () => null,
+  "1:1": () => 1,
+  "4:3": () => 4 / 3,
+  "16:9": () => 16 / 9,
+  match: (panel: Size) => panel.w / panel.h,
+} satisfies Record<string, (panel: Size) => number | null>;
 
-type DragKind =
-  | { kind: "move"; startCrop: PanelCrop; startX: number; startY: number }
-  | {
-      kind: "resize";
-      handle: HandleId;
-      startCrop: PanelCrop;
-      startX: number;
-      startY: number;
-    };
+type AspectMode = keyof typeof ASPECTS;
 
-type HandleId = "nw" | "n" | "ne" | "w" | "e" | "sw" | "s" | "se";
+interface Drag {
+  handle: CropHandle | "move";
+  startCrop: PanelCrop;
+  startX: number;
+  startY: number;
+}
 
-const HANDLES: HandleId[] = ["nw", "n", "ne", "w", "e", "sw", "s", "se"];
+const HANDLES: CropHandle[] = ["nw", "n", "ne", "w", "e", "sw", "s", "se"];
+
+/** As large as fits, and never enlarged. */
+function fitInto({ w, h }: Size, side: number): Size {
+  const scale = Math.min(side / w, side / h, 1);
+  return {
+    w: Math.max(1, Math.round(w * scale)),
+    h: Math.max(1, Math.round(h * scale)),
+  };
+}
 
 export function CropImageModal({
   panelId,
   bitmap,
-  initialCrop,
-  panelAspect,
+  image,
   transform,
+  panel,
+  gutterColor,
+  transformWith,
   onClose,
   dispatch,
 }: Props): JSX.Element {
-  const fitScale = Math.min(MAX_W / bitmap.width, MAX_H / bitmap.height, 1);
-  const canvasW = Math.max(1, Math.round(bitmap.width * fitScale));
-  const canvasH = Math.max(1, Math.round(bitmap.height * fitScale));
+  const { rotation, flipH, flipV } = transform;
+  const shown = rotatedImageDims(image.width, image.height, rotation);
+  const { w: canvasW, h: canvasH } = fitInto(shown, PICTURE_PX);
+  const { w: previewW, h: previewH } = fitInto(panel, PREVIEW_PX);
 
-  const [crop, setCrop] = useState<PanelCrop>(
-    initialCrop ?? { x: 0, y: 0, w: 1, h: 1 },
+  const [crop, setCrop] = useState<PanelCrop>(() =>
+    cropAsShown(transform.crop ?? FULL_CROP, transform),
   );
   const [aspect, setAspect] = useState<AspectMode>("free");
-  const [drag, setDrag] = useState<DragKind | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
   // Each open tab can hold a crop modal; `url(#…)` resolves to the first
   // matching id in the page, so a fixed id would mask the wrong one.
   const holeId = useId();
@@ -80,150 +119,73 @@ export function CropImageModal({
   const imageCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Paint the source image once.
   useEffect(() => {
-    const c = imageCanvasRef.current;
-    if (c === null) return;
-    const ctx = c.getContext("2d");
-    if (ctx === null) return;
+    const ctx = imageCanvasRef.current?.getContext("2d");
+    if (!ctx) return;
     ctx.clearRect(0, 0, canvasW, canvasH);
-    ctx.drawImage(bitmap, 0, 0, canvasW, canvasH);
-  }, [bitmap, canvasW, canvasH]);
+    drawPanelImage(
+      ctx,
+      bitmap,
+      image,
+      { x: 0, y: 0, w: canvasW, h: canvasH },
+      { ...DEFAULT_TRANSFORM, fit: "stretch", rotation, flipH, flipV },
+    );
+  }, [bitmap, image, canvasW, canvasH, rotation, flipH, flipV]);
 
-  // Repaint preview whenever crop or transform changes.
+  const inSource = cropInSource(crop, transform);
+  const framed = transformWith(inSource);
+  // Every render: what it shows is worked out anew by each.
   useEffect(() => {
-    const c = previewCanvasRef.current;
-    if (c === null) return;
-    const ctx = c.getContext("2d");
-    if (ctx === null) return;
-    ctx.clearRect(0, 0, PREVIEW_W, PREVIEW_H);
-    // Background to indicate the panel rect. Canvas can't read CSS vars, so
-    // resolve the surface-muted token at draw time (fallback keeps the old hex
-    // if the var is unset).
-    const previewBg =
-      getComputedStyle(document.documentElement)
-        .getPropertyValue("--c-surface-muted")
-        .trim() || "#F1F5F9";
-    ctx.fillStyle = previewBg;
-    ctx.fillRect(0, 0, PREVIEW_W, PREVIEW_H);
-    const sx = crop.x * bitmap.width;
-    const sy = crop.y * bitmap.height;
-    const cw = crop.w * bitmap.width;
-    const ch = crop.h * bitmap.height;
-    const fit = transform.fit;
-    let dx = 0,
-      dy = 0,
-      dw = PREVIEW_W,
-      dh = PREVIEW_H;
-    if (fit !== "stretch") {
-      const sScale =
-        fit === "cover"
-          ? Math.max(PREVIEW_W / cw, PREVIEW_H / ch)
-          : Math.min(PREVIEW_W / cw, PREVIEW_H / ch);
-      dw = cw * sScale;
-      dh = ch * sScale;
-      dx = (PREVIEW_W - dw) / 2;
-      dy = (PREVIEW_H - dh) / 2;
-    }
-    if (cw > 0 && ch > 0) {
-      ctx.drawImage(bitmap, sx, sy, cw, ch, dx, dy, dw, dh);
-    }
-  }, [bitmap, crop, transform.fit]);
+    const ctx = previewCanvasRef.current?.getContext("2d");
+    if (!ctx) return;
+    ctx.save();
+    ctx.scale(previewW / panel.w, previewH / panel.h);
+    ctx.fillStyle = gutterColor;
+    ctx.fillRect(0, 0, panel.w, panel.h);
+    const rect = { x: 0, y: 0, w: panel.w, h: panel.h };
+    drawPanelImage(ctx, bitmap, image, rect, framed);
+    ctx.restore();
+  });
 
-  const aspectRatio: number | null = useMemo(() => {
-    switch (aspect) {
-      case "free":
-        return null;
-      case "1:1":
-        return 1;
-      case "4:3":
-        return 4 / 3;
-      case "16:9":
-        return 16 / 9;
-      case "match": {
-        if (!Number.isFinite(panelAspect) || panelAspect <= 0) return null;
-        // panelAspect is panel-w / panel-h; we want crop (in source-px) to
-        // match that ratio. Source-px aspect of the crop = (cw_px) / (ch_px)
-        // = (crop.w * imgW) / (crop.h * imgH). Equating to panelAspect:
-        // crop.h = (crop.w * imgW) / (panelAspect * imgH).
-        return (panelAspect * bitmap.height) / bitmap.width;
-      }
-    }
-  }, [aspect, panelAspect, bitmap.width, bitmap.height]);
+  /** In shares of the picture: a square of 800 × 600 px is 0.75. */
+  function ratioOf(mode: AspectMode): number | null {
+    const ratio = ASPECTS[mode](panel);
+    return ratio === null ? null : (ratio * shown.h) / shown.w;
+  }
 
-  // Wherever aspectRatio is set, w/h must satisfy w === h * aspectRatio
-  // (in normalized coords). We re-solve when the user picks a new ratio.
-  useEffect(() => {
-    if (aspectRatio === null) return;
-    setCrop((prev) => {
-      const cx = prev.x + prev.w / 2;
-      const cy = prev.y + prev.h / 2;
-      // Maintain center; pick the largest rect that fits 0..1 with the ratio.
-      // Start from the smaller of the current dims; then constrain.
-      const maxW = Math.min(2 * cx, 2 * (1 - cx));
-      const maxH = Math.min(2 * cy, 2 * (1 - cy));
-      let w = prev.w;
-      let h = w / aspectRatio;
-      if (h > maxH) {
-        h = maxH;
-        w = h * aspectRatio;
-      }
-      if (w > maxW) {
-        w = maxW;
-        h = w / aspectRatio;
-      }
-      const next = {
-        x: clamp01(cx - w / 2),
-        y: clamp01(cy - h / 2),
-        w: Math.max(MIN_NORM, w),
-        h: Math.max(MIN_NORM, h),
-      };
-      return clampToUnit(next);
-    });
-  }, [aspectRatio]);
+  function chooseAspect(mode: AspectMode): void {
+    setAspect(mode);
+    const ratio = ratioOf(mode);
+    if (ratio !== null) setCrop(cropToRatio(crop, ratio));
+  }
 
   function onCanvasPointerDown(
     e: React.PointerEvent<HTMLDivElement>,
-    handle: HandleId | "move",
+    handle: Drag["handle"],
   ): void {
     e.preventDefault();
     e.stopPropagation();
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    const startX = e.clientX;
-    const startY = e.clientY;
-    if (handle === "move") {
-      setDrag({ kind: "move", startCrop: { ...crop }, startX, startY });
-    } else {
-      setDrag({
-        kind: "resize",
-        handle,
-        startCrop: { ...crop },
-        startX,
-        startY,
-      });
-    }
+    setDrag({ handle, startCrop: crop, startX: e.clientX, startY: e.clientY });
   }
 
   function onCanvasPointerMove(e: React.PointerEvent<HTMLDivElement>): void {
     if (drag === null) return;
     e.preventDefault();
-    const dxPx = e.clientX - drag.startX;
-    const dyPx = e.clientY - drag.startY;
-    // px → normalized: divide by canvasW/H.
-    const dxN = dxPx / canvasW;
-    const dyN = dyPx / canvasH;
-    if (drag.kind === "move") {
-      const start = drag.startCrop;
-      const next: PanelCrop = {
-        x: clamp01(start.x + dxN, 1 - start.w),
-        y: clamp01(start.y + dyN, 1 - start.h),
-        w: start.w,
-        h: start.h,
-      };
-      setCrop(next);
+    const { width, height } = e.currentTarget.getBoundingClientRect();
+    if (width === 0 || height === 0) return;
+    const dx = (e.clientX - drag.startX) / width;
+    const dy = (e.clientY - drag.startY) / height;
+    const { handle, startCrop: start } = drag;
+    if (handle === "move") {
+      setCrop({
+        ...start,
+        x: Math.min(Math.max(start.x + dx, 0), 1 - start.w),
+        y: Math.min(Math.max(start.y + dy, 0), 1 - start.h),
+      });
       return;
     }
-    setCrop(resizeCrop(drag.startCrop, drag.handle, dxN, dyN, aspectRatio));
+    setCrop(resizeCrop(start, handle, { dx, dy, ratio: ratioOf(aspect) }));
   }
 
   function onCanvasPointerUp(e: React.PointerEvent<HTMLDivElement>): void {
@@ -233,34 +195,24 @@ export function CropImageModal({
   }
 
   function onApply(): void {
-    if (!isValidCrop(crop)) return;
+    if (!isValidCrop(inSource)) return;
     // If the crop is the full image, treat Apply as "no crop".
-    if (crop.x === 0 && crop.y === 0 && crop.w === 1 && crop.h === 1) {
-      dispatch(setPanelCrop(panelId, null));
-    } else {
-      dispatch(setPanelCrop(panelId, crop));
-    }
+    const { x, y, w, h } = inSource;
+    const isFull = x === 0 && y === 0 && w === 1 && h === 1;
+    dispatch(setPanelCrop(panelId, isFull ? null : inSource));
     onClose();
   }
 
   function onResetCrop(): void {
-    setCrop({ x: 0, y: 0, w: 1, h: 1 });
+    setCrop(FULL_CROP);
     setAspect("free");
   }
-
-  // Crop rect in modal-canvas px.
-  const rectPx = {
-    x: crop.x * canvasW,
-    y: crop.y * canvasH,
-    w: crop.w * canvasW,
-    h: crop.h * canvasH,
-  };
 
   return (
     <Dialog
       title="Crop image"
       name="crop"
-      style={{ padding: 20, minWidth: canvasW + PREVIEW_W + 80 }}
+      className="crop"
       onClose={onClose}
       onSubmit={onApply}
     >
@@ -269,71 +221,37 @@ export function CropImageModal({
         image. The original image is preserved — only this panel&apos;s view
         changes.
       </p>
-      <div style={{ display: "flex", gap: 20, alignItems: "flex-start" }}>
+      <div className="crop-columns">
         <div
+          className="crop-picture"
           data-testid="crop-canvas-wrapper"
-          style={{
-            position: "relative",
-            width: canvasW,
-            height: canvasH,
-            userSelect: "none",
-            touchAction: "none",
-          }}
+          style={
+            {
+              "--crop-width": `${canvasW}px`,
+              "--crop-shape": canvasW / canvasH,
+            } as CSSProperties
+          }
           onPointerMove={onCanvasPointerMove}
           onPointerUp={onCanvasPointerUp}
           onPointerCancel={onCanvasPointerUp}
         >
-          <canvas
-            ref={imageCanvasRef}
-            width={canvasW}
-            height={canvasH}
-            style={{
-              display: "block",
-              border: "1px solid var(--c-border-strong)",
-              borderRadius: "var(--r-sm)",
-            }}
-          />
+          <canvas ref={imageCanvasRef} width={canvasW} height={canvasH} />
           {/* Dimmed overlay outside the crop rect. */}
-          <svg
-            width={canvasW}
-            height={canvasH}
-            style={{
-              position: "absolute",
-              inset: 0,
-              pointerEvents: "none",
-            }}
-          >
+          <svg>
             <defs>
               <mask id={holeId}>
-                <rect
-                  x={0}
-                  y={0}
-                  width={canvasW}
-                  height={canvasH}
-                  fill="white"
-                />
-                <rect
-                  x={rectPx.x}
-                  y={rectPx.y}
-                  width={rectPx.w}
-                  height={rectPx.h}
-                  fill="black"
-                />
+                <rect width="100%" height="100%" fill="white" />
+                <rect {...place(crop)} fill="black" />
               </mask>
             </defs>
             <rect
-              x={0}
-              y={0}
-              width={canvasW}
-              height={canvasH}
+              width="100%"
+              height="100%"
               fill="rgba(15,23,42,0.45)"
               mask={`url(#${holeId})`}
             />
             <rect
-              x={rectPx.x}
-              y={rectPx.y}
-              width={rectPx.w}
-              height={rectPx.h}
+              {...place(crop)}
               fill="none"
               stroke="var(--c-accent)"
               strokeWidth={2}
@@ -346,15 +264,15 @@ export function CropImageModal({
             onPointerDown={(e) => onCanvasPointerDown(e, "move")}
             style={{
               position: "absolute",
-              left: rectPx.x,
-              top: rectPx.y,
-              width: rectPx.w,
-              height: rectPx.h,
+              left: percent(crop.x),
+              top: percent(crop.y),
+              width: percent(crop.w),
+              height: percent(crop.h),
               cursor: "move",
             }}
           />
           {HANDLES.map((h) => {
-            const pos = handlePos(h, rectPx);
+            const pos = handlePos(h, crop);
             return (
               <div
                 key={h}
@@ -363,8 +281,11 @@ export function CropImageModal({
                 onPointerDown={(e) => onCanvasPointerDown(e, h)}
                 style={{
                   position: "absolute",
-                  left: pos.x - HANDLE_PX / 2,
-                  top: pos.y - HANDLE_PX / 2,
+                  left: percent(pos.x),
+                  top: percent(pos.y),
+                  // Not by a transform, which would blur its border.
+                  marginLeft: -HANDLE_PX / 2,
+                  marginTop: -HANDLE_PX / 2,
                   width: HANDLE_PX,
                   height: HANDLE_PX,
                   background: "var(--c-surface)",
@@ -391,14 +312,13 @@ export function CropImageModal({
             </div>
             <canvas
               ref={previewCanvasRef}
-              width={PREVIEW_W}
-              height={PREVIEW_H}
+              width={previewW}
+              height={previewH}
               data-testid="crop-preview"
               style={{
                 display: "block",
                 border: "1px solid var(--c-border-strong)",
                 borderRadius: "var(--r-sm)",
-                background: "var(--c-surface-muted)",
               }}
             />
           </div>
@@ -415,7 +335,7 @@ export function CropImageModal({
               className="input"
               data-testid="crop-aspect"
               value={aspect}
-              onChange={(e) => setAspect(e.target.value as AspectMode)}
+              onChange={(e) => chooseAspect(e.target.value as AspectMode)}
             >
               <option value="free">Free</option>
               <option value="1:1">1 : 1</option>
@@ -475,24 +395,25 @@ export function CropImageModal({
   );
 }
 
-const MIN_NORM = 0.02;
+const percent = (share: number): string => `${share * 100}%`;
 
-function clamp01(v: number, hi: number = 1): number {
-  if (v < 0) return 0;
-  if (v > hi) return hi;
-  return v;
-}
-
-function clampToUnit(c: PanelCrop): PanelCrop {
-  const x = Math.max(0, Math.min(1 - MIN_NORM, c.x));
-  const y = Math.max(0, Math.min(1 - MIN_NORM, c.y));
-  const w = Math.max(MIN_NORM, Math.min(1 - x, c.w));
-  const h = Math.max(MIN_NORM, Math.min(1 - y, c.h));
-  return { x, y, w, h };
+/** For a `rect` of the overlay. */
+function place({ x, y, w, h }: PanelCrop): {
+  x: string;
+  y: string;
+  width: string;
+  height: string;
+} {
+  return {
+    x: percent(x),
+    y: percent(y),
+    width: percent(w),
+    height: percent(h),
+  };
 }
 
 function handlePos(
-  h: HandleId,
+  h: CropHandle,
   r: { x: number; y: number; w: number; h: number },
 ): { x: number; y: number } {
   const xs = { w: r.x, e: r.x + r.w, c: r.x + r.w / 2 };
@@ -517,7 +438,7 @@ function handlePos(
   }
 }
 
-function handleCursor(h: HandleId): string {
+function handleCursor(h: CropHandle): string {
   switch (h) {
     case "nw":
     case "se":
@@ -532,97 +453,4 @@ function handleCursor(h: HandleId): string {
     case "e":
       return "ew-resize";
   }
-}
-
-/**
- * Apply a resize delta from a handle drag, in normalized coords. Honors an
- * optional aspect-ratio constraint (w / h). The opposite corner stays fixed
- * for diagonal handles; the opposite edge stays fixed for orthogonal handles
- * (matching every other crop UI). Result is clamped to the unit square.
- */
-function resizeCrop(
-  start: PanelCrop,
-  handle: HandleId,
-  dx: number,
-  dy: number,
-  aspect: number | null,
-): PanelCrop {
-  let { x, y, w, h } = start;
-  const right = start.x + start.w;
-  const bottom = start.y + start.h;
-  switch (handle) {
-    case "nw": {
-      x = clamp01(start.x + dx, right - MIN_NORM);
-      y = clamp01(start.y + dy, bottom - MIN_NORM);
-      w = right - x;
-      h = bottom - y;
-      break;
-    }
-    case "n": {
-      y = clamp01(start.y + dy, bottom - MIN_NORM);
-      h = bottom - y;
-      break;
-    }
-    case "ne": {
-      y = clamp01(start.y + dy, bottom - MIN_NORM);
-      h = bottom - y;
-      w = clamp01(start.w + dx, 1 - x);
-      break;
-    }
-    case "w": {
-      x = clamp01(start.x + dx, right - MIN_NORM);
-      w = right - x;
-      break;
-    }
-    case "e": {
-      w = clamp01(start.w + dx, 1 - x);
-      break;
-    }
-    case "sw": {
-      x = clamp01(start.x + dx, right - MIN_NORM);
-      w = right - x;
-      h = clamp01(start.h + dy, 1 - y);
-      break;
-    }
-    case "s": {
-      h = clamp01(start.h + dy, 1 - y);
-      break;
-    }
-    case "se": {
-      w = clamp01(start.w + dx, 1 - x);
-      h = clamp01(start.h + dy, 1 - y);
-      break;
-    }
-  }
-  if (aspect !== null && aspect > 0) {
-    // Constrain the crop to the chosen aspect ratio. For orthogonal handles,
-    // only one dim moves directly — recompute the other and re-anchor along
-    // the perpendicular axis around the centerline of the moving edge so the
-    // rect grows symmetrically (matches Photoshop / Affinity behavior).
-    // For diagonal handles, the user's larger delta picks which dim leads.
-    if (handle === "n" || handle === "s") {
-      w = h * aspect;
-      const cx = start.x + start.w / 2;
-      x = clamp01(cx - w / 2, 1 - w);
-    } else if (handle === "w" || handle === "e") {
-      h = w / aspect;
-      const cy = start.y + start.h / 2;
-      y = clamp01(cy - h / 2, 1 - h);
-    } else {
-      // Diagonal: pick whichever axis the user pulled harder, drive the other.
-      const usedW = Math.abs(dx) >= Math.abs(dy);
-      if (usedW) {
-        h = w / aspect;
-        if (handle === "nw" || handle === "ne") {
-          y = bottom - h;
-        }
-      } else {
-        w = h * aspect;
-        if (handle === "nw" || handle === "sw") {
-          x = right - w;
-        }
-      }
-    }
-  }
-  return clampToUnit({ x, y, w, h });
 }

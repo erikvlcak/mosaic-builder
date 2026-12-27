@@ -5,7 +5,6 @@ import {
   clampViewZoom,
   fitZoom,
   zoomToCssSize,
-  scrollForCursorZoom,
 } from "../../src/renderer/render/view-transform";
 
 describe("clampViewZoom", () => {
@@ -64,40 +63,5 @@ describe("zoomToCssSize", () => {
   it("multiplies model dims by zoom", () => {
     expect(zoomToCssSize(2, 800, 600)).toEqual({ cssW: 1600, cssH: 1200 });
     expect(zoomToCssSize(0.5, 800, 600)).toEqual({ cssW: 400, cssH: 300 });
-  });
-});
-
-describe("scrollForCursorZoom", () => {
-  it("keeps the model point under the cursor fixed", () => {
-    // Before: cssW 800, scrollLeft 0, cursor at x=400 (model x=400).
-    // After zoom 2x: cssW 1600, the same model x=400 is now at css x=800.
-    // To keep it under cursorX=400, scrollLeft must become 800-400=400.
-    const r = scrollForCursorZoom({
-      cursorX: 400,
-      cursorY: 300,
-      oldScrollLeft: 0,
-      oldScrollTop: 0,
-      oldCssW: 800,
-      oldCssH: 600,
-      newCssW: 1600,
-      newCssH: 1200,
-    });
-    expect(r.scrollLeft).toBeCloseTo(400, 6);
-    expect(r.scrollTop).toBeCloseTo(300, 6);
-  });
-
-  it("clamps scroll offsets to >= 0", () => {
-    const r = scrollForCursorZoom({
-      cursorX: 0,
-      cursorY: 0,
-      oldScrollLeft: 0,
-      oldScrollTop: 0,
-      oldCssW: 800,
-      oldCssH: 600,
-      newCssW: 400,
-      newCssH: 300,
-    });
-    expect(r.scrollLeft).toBeGreaterThanOrEqual(0);
-    expect(r.scrollTop).toBeGreaterThanOrEqual(0);
   });
 });

@@ -10,7 +10,13 @@ import {
   snapTransform,
   type PanelRect,
 } from "../render/coords";
-import { isDrag, isInContextMenu, isMenuPress } from "./hit-test";
+import { guardClicks } from "./click-guard";
+import {
+  isDrag,
+  isInContextMenu,
+  isMenuPress,
+  isOnScrollBar,
+} from "./hit-test";
 import { isTypingTarget, ownsKey } from "./key-owner";
 import { resolvePointerDown } from "./resolve";
 
@@ -44,10 +50,10 @@ export interface FrameGestures {
  * Pointerdown is intercepted in the CAPTURE phase so object-local
  * handlers (annotation drags, track handles) can't compete while framing;
  * Space/middle still fall through to the viewport pan owner per the
- * resolver. Click events are NOT suppressed, so a click on another picture
- * exits frame mode AND still selects it, and double-click switches the frame
- * target through the existing handlers. `onClickBeside` does the same for what
- * selects on `pointerdown`.
+ * resolver. Only the click after a drag is suppressed, so a click on another
+ * picture exits frame mode AND still selects it, and double-click switches the
+ * frame target through the existing handlers. `onClickBeside` does the same for
+ * what selects on `pointerdown`.
  */
 export function useFrameGestures(args: {
   scrollRef: RefObject<HTMLElement>;
@@ -55,6 +61,11 @@ export function useFrameGestures(args: {
   wrapperRef: RefObject<HTMLElement>;
   /** null when not framing. */
   target: FrameTarget | null;
+  /**
+   * The transform as the last action left it. `target` is what was drawn last,
+   * and on a slow computer several events come between two renders.
+   */
+  transformNow: (panelId: string) => PanelTransform | undefined;
   spaceHeld: boolean;
   /** An armed placement tool outranks Frame mode: a press is for the tool, and
    *  Esc is left for the global handler to disarm it. */
@@ -100,6 +111,13 @@ export function useFrameGestures(args: {
     };
   }, [active]);
 
+  const targetNow = useCallback((): FrameTarget | null => {
+    const { target, transformNow } = s.current;
+    if (target === null) return null;
+    const transform = transformNow(target.panelId);
+    return transform === undefined ? null : { ...target, transform };
+  }, []);
+
   const applyTransform = useCallback((next: PanelTransform): void => {
     const cur = s.current;
     if (cur.target === null) return;
@@ -108,7 +126,7 @@ export function useFrameGestures(args: {
 
   const snappedPan = useCallback(
     (panX: number, panY: number): PanelTransform | null => {
-      const t = s.current.target;
+      const t = targetNow();
       if (t === null) return null;
       return snapTransform(
         { ...t.transform, panX, panY },
@@ -118,7 +136,7 @@ export function useFrameGestures(args: {
         t.imageH,
       );
     },
-    [],
+    [targetNow],
   );
 
   /** Cursor position in panel-local figure-px (origin at panel center), or
@@ -143,7 +161,7 @@ export function useFrameGestures(args: {
 
   const zoomBy = useCallback(
     (factor: number, anchor: { x: number; y: number }): void => {
-      const t = s.current.target;
+      const t = targetNow();
       if (t === null) return;
       const targetZoom = clampZoom(t.transform.zoom * factor, t.transform.fit);
       if (targetZoom === t.transform.zoom) return;
@@ -163,7 +181,7 @@ export function useFrameGestures(args: {
       applyTransform(next);
       scheduleCommit();
     },
-    [applyTransform, scheduleCommit],
+    [targetNow, applyTransform, scheduleCommit],
   );
 
   // --- Wheel verbs (invoked by useViewportGestures via the resolver) ------
@@ -171,7 +189,7 @@ export function useFrameGestures(args: {
   const wheelPan = useCallback(
     (dx: number, dy: number): void => {
       const cur = s.current;
-      const t = cur.target;
+      const t = targetNow();
       if (t === null) return;
       // Scroll like content: wheel down moves the image up (mirrors how the
       // same gesture scrolls the viewport in Base mode).
@@ -183,7 +201,7 @@ export function useFrameGestures(args: {
       applyTransform(next);
       scheduleCommit();
     },
-    [snappedPan, applyTransform, scheduleCommit],
+    [targetNow, snappedPan, applyTransform, scheduleCommit],
   );
 
   const wheelZoom = useCallback(
@@ -202,6 +220,7 @@ export function useFrameGestures(args: {
     const el = args.scrollRef.current;
     if (el === null || !active) return;
 
+    const clicks = guardClicks(el);
     let drag: {
       x: number;
       y: number;
@@ -212,10 +231,11 @@ export function useFrameGestures(args: {
 
     function onDown(e: PointerEvent): void {
       const cur = s.current;
-      const t = cur.target;
+      const t = targetNow();
       if (t === null) return;
       // Text can be typed on the image while framing.
       if (isTypingTarget(e.target)) return;
+      if (isOnScrollBar(el!, e)) return;
       const intent = resolvePointerDown({
         frameMode: true,
         spaceHeld: cur.spaceHeld,
@@ -226,9 +246,9 @@ export function useFrameGestures(args: {
       });
       if (intent !== "frame-drag") return; // Space/middle → viewport pan owner; a menu press → none
       // Frame mode owns this drag: stop object-local handlers (annotation
-      // moves, track handles) from also engaging. Click/dblclick events
-      // still fire, so click-outside-exits and dblclick-switch forward
-      // through the existing handlers.
+      // moves, track handles) from also engaging. The click after a press that
+      // stays in place still comes, so click-outside-exits and dblclick-switch
+      // forward through the existing handlers.
       e.stopPropagation();
       drag = {
         x: e.clientX,
@@ -245,6 +265,7 @@ export function useFrameGestures(args: {
       const dyCss = e.clientY - drag.y;
       if (!drag.moved && !isDrag(dxCss, dyCss)) return;
       drag.moved = true;
+      clicks.spendPress();
       const next = snappedPan(
         drag.startPanX + dxCss * (cur.figurePxW / cur.cssW),
         drag.startPanY + dyCss * (cur.figurePxH / cur.cssH),
@@ -253,13 +274,16 @@ export function useFrameGestures(args: {
     }
     function onUp(e: PointerEvent): void {
       if (drag === null) return;
-      const wasDrag = drag.moved;
       const { clientX, clientY } = e;
+      const wasDrag = drag.moved;
+      const isAway = isDrag(clientX - drag.x, clientY - drag.y);
       drag = null;
       if (wasDrag) {
         s.current.onCommit();
         return;
       }
+      // The pane had no moves: a scroll bar was dragged that lies over it.
+      if (isAway) return;
       // A click: inside the framed panel it's a no-op (stay framing);
       // outside it exits, and selects what was clicked.
       const cur = s.current;
@@ -284,13 +308,14 @@ export function useFrameGestures(args: {
     window.addEventListener("pointercancel", onCancel);
     window.addEventListener("blur", onCancel);
     return () => {
+      clicks.remove();
       el.removeEventListener("pointerdown", onDown, true);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("blur", onCancel);
     };
-  }, [args.scrollRef, active, snappedPan, applyTransform]);
+  }, [args.scrollRef, active, targetNow, snappedPan, applyTransform]);
 
   // --- Keys: zoom steps, nudge, exit --------------------------------------
 
@@ -303,7 +328,7 @@ export function useFrameGestures(args: {
       if (isInContextMenu(e.target)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return; // ⌘-chords stay global
       const cur = s.current;
-      const t = cur.target;
+      const t = targetNow();
       if (t === null) return;
       switch (e.key) {
         case "Escape":
@@ -356,7 +381,7 @@ export function useFrameGestures(args: {
     // `document`, below `useEscape`: what lies over the figure closes first.
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
-  }, [active, zoomBy, snappedPan, applyTransform, scheduleCommit]);
+  }, [active, targetNow, zoomBy, snappedPan, applyTransform, scheduleCommit]);
 
   return { wheelPan, wheelZoom };
 }

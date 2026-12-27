@@ -60,6 +60,8 @@ it("the middle of an empty panel moves the view, and opens one picker", async ()
   const pickers = await countPickers();
   const zoomIn = page.getByRole("button", { name: "Zoom in" });
   for (let i = 0; i < 3; i++) await zoomIn.click();
+  // The zoom goes to the middle of the figure.
+  await page.locator(".canvas-pane").evaluate((el) => el.scrollTo(0, 0));
   const [x, y] = await middleOf(page, "browse-zone-0-0");
   await page.mouse.move(x, y);
   await page.mouse.down();

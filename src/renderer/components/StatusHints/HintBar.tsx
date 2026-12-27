@@ -5,14 +5,23 @@
  * that doesn't work in that state.
  */
 
+import type { Framing } from "../../model/panel-interaction";
 import { GLYPHS, type ShortcutGlyphs } from "../../platform/shortcuts";
 
 export interface HintContext {
   spaceHeld: boolean;
   frameMode: boolean;
   toolArmed: boolean;
-  selection: "none" | "placed-panel" | "empty-panel";
+  selection: "none" | "placed-panel" | "empty-panel" | "hidden-panel";
+  /** Of the selected picture. Without a selection, of any in the figure. */
+  framing: Framing;
 }
+
+const FRAMING_HINTS: Record<Framing, string> = {
+  possible: "Double-click to frame · ",
+  stretched: "Stretch can't be framed, Fit and Fill can · ",
+  impossible: "",
+};
 
 /**
  * Hints are running prose, so keys are spelled out as words — "Shift-click",
@@ -39,12 +48,15 @@ export function hintFor(
     return `Drag to position · ${zoomChord} to zoom · Arrows nudge · 0 reset · Right-click for actions · Esc done`;
   }
   if (ctx.selection === "placed-panel") {
-    return "Drag image to another panel to move or swap · Double-click to frame · Right-click for actions · Delete removes · Shift-click cells to merge";
+    return `Drag image to another panel to move or swap · ${FRAMING_HINTS[ctx.framing]}Right-click for actions · Delete removes · Shift-click cells to merge`;
   }
   if (ctx.selection === "empty-panel") {
     return "Drag an image from the left panel here · Click the centre to browse · Right-click for actions · Shift-click cells to merge";
   }
-  return `Click a panel to select · Double-click to frame · Right-click for actions · Scroll to pan · ${zoomChord} to zoom`;
+  if (ctx.selection === "hidden-panel") {
+    return "Drag an image from the left panel here · Right-click to show or delete the panel";
+  }
+  return `Click a panel to select · ${FRAMING_HINTS[ctx.framing]}Right-click for actions · Scroll to pan · ${zoomChord} to zoom`;
 }
 
 export function HintBar({ context }: { context: HintContext }): JSX.Element {

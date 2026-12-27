@@ -1,5 +1,6 @@
 import { useMemo, type Dispatch, type ReactNode, type Ref } from "react";
 import type { FigureState } from "../../model/figure-state";
+import type { Framing } from "../../model/panel-interaction";
 import type { FigureAction } from "../../model/figure-actions";
 import { setPanelHidden, deletePanel } from "../../model/figure-actions";
 import type { Annotation } from "../../model/annotations";
@@ -59,6 +60,8 @@ interface Props {
   onDefaultTextStyleChange?: (next: DefaultTextStyle) => void;
   defaultScalebarStyle?: DefaultScalebarStyle;
   onDefaultScalebarStyleChange?: (next: DefaultScalebarStyle) => void;
+  /** Of the focused panel. */
+  framing?: Framing;
   dispatch: Dispatch<FigureAction>;
   commit: FieldCommit;
   onCalibrate: () => void;
@@ -104,6 +107,7 @@ export function PropertiesPanel({
   onDefaultTextStyleChange,
   defaultScalebarStyle,
   onDefaultScalebarStyleChange,
+  framing = "impossible",
   dispatch,
   commit,
   onCalibrate,
@@ -318,9 +322,12 @@ export function PropertiesPanel({
       letterOverrideText !== undefined
         ? `Subpanel ${letterOverrideText}`
         : `Row ${focusedPanel.row + 1}, col ${focusedPanel.col + 1}`;
-    // Double-click-to-edit is otherwise undiscoverable; teach it while a panel
+    // Double-click-to-frame is otherwise undiscoverable; teach it while a panel
     // is merely selected.
-    subtitle = `${where} — double-click panel to pan & zoom`;
+    subtitle =
+      framing === "possible"
+        ? `${where} — double-click panel to pan & zoom`
+        : where;
     const hiddenHere = state.annotations.filter(
       (a) => a.imageId === focusedPanel.imageId && outOfView.has(a.id),
     ).length;

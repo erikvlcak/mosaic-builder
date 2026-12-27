@@ -61,7 +61,9 @@ import {
 import {
   findPanelAt,
   DEFAULT_TRANSFORM,
+  shownFlips,
 } from "../../src/renderer/model/panels";
+import { sourceToFigure } from "../../src/renderer/render/coords";
 import { placeIntoPanel } from "../helpers/figures";
 
 const IMG_A: ImagePoolItem = {
@@ -743,6 +745,37 @@ describe("figureReducer (transform actions)", () => {
     s = figureReducer(s, flipPanelV(p1));
     expect(s.panels.find((p) => p.id === p1)?.transform?.flipV).toBe(false);
   });
+
+  it.each([
+    [90, "H"],
+    [90, "V"],
+    [270, "H"],
+    [270, "V"],
+  ] as const)(
+    "a picture turned by %i° is flipped as it is seen: %s",
+    (rotation, axis) => {
+      let s = withPool(IMG_A);
+      const p1 = panelIdAt(s, 0, 0);
+      s = figureReducer(s, placeIntoPanel("a", p1));
+      s = figureReducer(
+        s,
+        setPanelTransform(p1, { ...DEFAULT_TRANSFORM, rotation }),
+      );
+      // Where the image's first corner is seen, from the panel's middle.
+      const corner = (state: FigureState) => {
+        const t = state.panels.find((p) => p.id === p1)!.transform!;
+        const rect = { x: -100, y: -100, w: 200, h: 200 };
+        return sourceToFigure(rect, t, 100, 100, 0, 0);
+      };
+      const before = corner(s);
+      s = figureReducer(s, axis === "H" ? flipPanelH(p1) : flipPanelV(p1));
+      const after = corner(s);
+      expect(after.fx).toBeCloseTo(axis === "H" ? -before.fx : before.fx, 9);
+      expect(after.fy).toBeCloseTo(axis === "V" ? -before.fy : before.fy, 9);
+      const shown = shownFlips(s.panels.find((p) => p.id === p1)!.transform!);
+      expect(shown).toEqual({ h: axis === "H", v: axis === "V" });
+    },
+  );
 
   it("RESET_PANEL_TRANSFORM snaps back to DEFAULT_TRANSFORM", () => {
     let s = withPool(IMG_A);

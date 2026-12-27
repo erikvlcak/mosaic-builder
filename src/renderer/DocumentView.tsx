@@ -52,12 +52,14 @@ import {
   demoteEditingIfUnframable,
   editingIdOf,
   focusedIdOf,
+  type Framing,
+  framingOf,
   selectedIdOf,
 } from "./model/panel-interaction";
 import { sameFolders, type FolderSet } from "./model/folders";
 import { otherImages } from "./model/other-images";
 import { messageOf } from "./model/message-of";
-import { isEmptyPanel } from "./model/panels";
+import { isEmptyPanel, type Panel } from "./model/panels";
 import { foldersTo, pathKey, samePath } from "./model/paths";
 import {
   imagesOf,
@@ -102,6 +104,7 @@ import {
   removeFromPool,
   resetToState,
   addAnnotation,
+  setPanelCrop,
   unplacePanel,
   unplacePanels,
 } from "./model/figure-actions";
@@ -121,7 +124,6 @@ import {
   gutterStrips,
   hitFigureOf,
 } from "./interaction/figure-hit";
-import { isDrag } from "./interaction/hit-test";
 import type { LabelTextField } from "./components/Properties/inputs/TextField";
 import type { CanvasSelection } from "./interaction/menu-target";
 import {
@@ -469,6 +471,7 @@ export const DocumentView = memo(function DocumentView({
   );
 
   const zoom = useCanvasZoom({
+    figureRef: wrapperRef as React.RefObject<HTMLElement>,
     scrollRef: scrollRef as React.RefObject<HTMLElement>,
     sourceScale,
     modelW: FIGURE_PX_W,
@@ -793,8 +796,7 @@ export const DocumentView = memo(function DocumentView({
       const panel = stateRef.current.panels.find((p) => p.id === panelId);
       return (
         panel?.imageId !== undefined &&
-        panel.transform?.fit !== "stretch" &&
-        bitmaps.has(panel.imageId)
+        framingOf(panel, bitmaps.has(panel.imageId)) === "possible"
       );
     },
     [bitmaps],
@@ -890,7 +892,6 @@ export const DocumentView = memo(function DocumentView({
   );
 
   // Where a press on the gray area began: moving the view ends in a click too.
-  const panePressRef = useRef({ x: 0, y: 0 });
 
   const labelTextRef = useRef<LabelTextField>(null);
   const onEditLabel = useCallback(() => {
@@ -1097,25 +1098,28 @@ export const DocumentView = memo(function DocumentView({
     };
   }, [panelInteraction, selectedImagePanel, focusedPanelRect, focusedBitmap]);
 
-  // When the framed panel loses its framing degrees of freedom — switching its
-  // fit to Stretch is the only way today — Frame mode must not just disappear
-  // visually (frameTarget already goes null): the interaction has to drop from
-  // `editing` back to `selected`. Otherwise the panel is stuck editing with no
-  // frame chrome, single-click no-ops on it, and it can't be re-selected or
-  // re-framed. Keyed off the editing panel's own fit (not frameTarget, which
-  // also nulls transiently during image decode — that must NOT demote).
-  const editingPanelFit = useMemo(() => {
+  // When the framed panel can't be framed any more — its fit was set to Stretch,
+  // or its picture turned out to be unreadable — Frame mode must not just
+  // disappear visually (frameTarget already goes null): the interaction has to
+  // drop from `editing` back to `selected`. A picture that is loading must NOT
+  // demote: framing goes on when it is there.
+  const canGoOnFraming = useMemo(() => {
     const id = editingIdOf(panelInteraction);
-    if (id === null) return undefined;
     const panel = state.panels.find((p) => p.id === id);
-    if (panel === undefined || panel.imageId === undefined) return undefined;
-    return panel.transform?.fit;
-  }, [panelInteraction, state.panels]);
+    if (panel?.imageId === undefined) return false;
+    const status = imageStatus.get(panel.imageId);
+    const isThere = status !== "unreadable" && status !== "missing";
+    return framingOf(panel, isThere) === "possible";
+  }, [panelInteraction, state.panels, imageStatus]);
   useEffect(() => {
-    const isFramable =
-      editingPanelFit !== undefined && editingPanelFit !== "stretch";
-    setPanelInteraction((pi) => demoteEditingIfUnframable(pi, isFramable));
-  }, [editingPanelFit]);
+    setPanelInteraction((pi) => demoteEditingIfUnframable(pi, canGoOnFraming));
+  }, [canGoOnFraming]);
+  // While it is loading, the panel is a selected one: it has its outline, and
+  // the other pictures can be dragged.
+  const shownInteraction = useMemo(
+    () => demoteEditingIfUnframable(panelInteraction, frameTarget !== null),
+    [panelInteraction, frameTarget],
+  );
 
   const onExitFrame = useCallback(() => {
     // Esc unwinds one level: framing ends, the panel stays selected.
@@ -1130,6 +1134,8 @@ export const DocumentView = memo(function DocumentView({
     scrollRef: scrollRef as React.RefObject<HTMLElement>,
     wrapperRef: wrapperRef as React.RefObject<HTMLElement>,
     target: frameTarget,
+    transformNow: (panelId) =>
+      history.current().panels.find((p) => p.id === panelId)?.transform,
     spaceHeld,
     toolArmed: activeTool !== "select",
     figurePxW: FIGURE_PX_W,
@@ -1271,6 +1277,11 @@ export const DocumentView = memo(function DocumentView({
     }
   };
 
+  const framingHere = (panel: Panel): Framing =>
+    framingOf(panel, panel.imageId !== undefined && bitmaps.has(panel.imageId));
+  const focusedFraming =
+    focusedPanel === undefined ? "impossible" : framingHere(focusedPanel);
+
   // Hint bar context — a pure projection of the interaction state.
   const hintContext: HintContext = {
     spaceHeld,
@@ -1281,7 +1292,15 @@ export const DocumentView = memo(function DocumentView({
         ? "none"
         : focusedPanel.imageId !== undefined
           ? "placed-panel"
-          : "empty-panel",
+          : focusedPanel.hidden === true
+            ? "hidden-panel"
+            : "empty-panel",
+    framing:
+      focusedPanel !== undefined
+        ? focusedFraming
+        : state.panels.some((p) => framingHere(p) === "possible")
+          ? "possible"
+          : "impossible",
   };
 
   // Calibrate and Crop show the picture itself. Without it they say why and
@@ -1828,16 +1847,11 @@ export const DocumentView = memo(function DocumentView({
                   ]
                     .filter(Boolean)
                     .join(" ")}
-                  onPointerDownCapture={(e) => {
-                    panePressRef.current = { x: e.clientX, y: e.clientY };
-                    stopMenuPress(e);
-                  }}
+                  onPointerDownCapture={stopMenuPress}
                   onContextMenu={documentMenu.onContextMenu}
                   onClick={(e) => {
                     if (e.target !== e.currentTarget || e.shiftKey) return;
-                    const { x, y } = panePressRef.current;
-                    if (!isDrag(e.clientX - x, e.clientY - y))
-                      clearSelections();
+                    clearSelections();
                   }}
                   style={{
                     flex: 1,
@@ -1894,7 +1908,7 @@ export const DocumentView = memo(function DocumentView({
                       onDragSourceChange={setDragSource}
                       selection={selection.selected}
                       onPanelShiftClick={onPanelShiftClick}
-                      panelInteraction={panelInteraction}
+                      panelInteraction={shownInteraction}
                       onPanelClick={onPanelSingleClick}
                       onPanelDoubleClick={onPanelDoubleClick}
                       onHoleClick={onHoleClick}
@@ -1996,6 +2010,7 @@ export const DocumentView = memo(function DocumentView({
                 // (image-less) panel must reach PropertiesPanel so its Hide/Delete
                 // form renders. PropertiesPanel does its own image-vs-empty routing.
                 focusedPanel={focusedPanel}
+                framing={focusedFraming}
                 selectedAnno={selectedAnno}
                 {...(selectedLetterPanelId !== undefined
                   ? { selectedLetterPanelId }
@@ -2093,15 +2108,24 @@ export const DocumentView = memo(function DocumentView({
                 return null;
               }
               const rect = panelRectsByIdMemo.get(cp.id);
-              const aspect =
-                rect !== undefined && rect.h > 0 ? rect.w / rect.h : 1;
+              const item = state.pool.find(({ id }) => id === cp.imageId);
+              if (rect === undefined || item === undefined) return null;
+              const { id: panelId, transform } = cp;
               return (
                 <CropImageModal
-                  panelId={cp.id}
+                  panelId={panelId}
                   bitmap={croppingBitmap}
-                  initialCrop={cp.transform.crop}
-                  transform={cp.transform}
-                  panelAspect={aspect}
+                  image={item}
+                  transform={transform}
+                  panel={rect}
+                  gutterColor={state.gutterColor}
+                  transformWith={(crop) =>
+                    figureReducer(
+                      state,
+                      setPanelCrop(panelId, crop),
+                    ).panels.find(({ id }) => id === panelId)?.transform ??
+                    transform
+                  }
                   onClose={() => setCroppingPanelId(null)}
                   dispatch={dispatch}
                 />

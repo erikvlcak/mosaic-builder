@@ -251,6 +251,7 @@ describe("PropertiesPanel routes by selection", () => {
       <PropertiesPanel
         state={initialFigureState()}
         focusedPanel={focusedPanel}
+        framing="possible"
         selectedAnno={undefined}
         dispatch={vi.fn()}
         commit={{ markDirty: vi.fn(), flush: vi.fn() }}

@@ -173,7 +173,14 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
         // Apply but don't push.
         return { ...c, state: next };
       }
-      return sealed({ ...c, state: next });
+      // It takes back what was being edited: nothing has happened.
+      if (sameValue(next, c.lastCommitted))
+        return sealed({ ...c, state: next });
+      // Or else that edit is a step of its own, so one Undo doesn't take back
+      // both.
+      const base = sealed(c);
+      const state = figureReducer(base.state, ca.action, c.openFolders);
+      return sealed({ ...base, state });
     }
     case "insert": {
       const below = figureReducer(c.lastCommitted, ca.action, c.openFolders);

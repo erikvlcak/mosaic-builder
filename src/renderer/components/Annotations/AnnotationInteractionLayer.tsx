@@ -243,6 +243,11 @@ interface DragState {
   /** Current pointer in figure-px (updated as we move). */
   curFx: number;
   curFy: number;
+  /**
+   * For "backdrop-press" only: where it began on the screen. The figure goes
+   * with the pointer when the view is dragged, so in figure px it never moves.
+   */
+  startClient?: { x: number; y: number };
   /** For "move" only: a click takes this one out of the selection. */
   deselectOnClick?: string;
   /** Annotation being moved/resized (for "move", "symbol-*"). */
@@ -681,6 +686,7 @@ export const AnnotationInteractionLayer = forwardRef<
     setDrag({
       pointerId: e.pointerId,
       kind: "backdrop-press",
+      startClient: { x: e.clientX, y: e.clientY },
       startFx: c.fx,
       startFy: c.fy,
       curFx: c.fx,
@@ -717,12 +723,11 @@ export const AnnotationInteractionLayer = forwardRef<
     const c = clientToFigure(e);
     const endFx = c?.fx ?? drag.curFx;
     const endFy = c?.fy ?? drag.curFy;
-    const dxCss = (endFx - drag.startFx) * figToCssX;
-    const dyCss = (endFy - drag.startFy) * figToCssY;
+    const { x, y } = drag.startClient ?? { x: e.clientX, y: e.clientY };
     setDrag(null);
     // A moved press was a view pan (handled by useCanvasZoom) — do nothing,
     // and crucially DON'T clear the selection. Only a genuine click acts.
-    if (isDrag(dxCss, dyCss)) return;
+    if (isDrag(e.clientX - x, e.clientY - y)) return;
     clickBackground(endFx, endFy, drag.shiftKey === true);
   }
 

@@ -119,7 +119,6 @@ function GridCellsImpl({
     dragSource === null || (hoverPanelId !== null && canDropOn(hoverPanelId))
       ? undefined
       : sourcePanelOf(state, dragSource)?.id;
-  const browsePress = useRef({ x: 0, y: 0 });
 
   const selectedId = selectedIdOf(panelInteraction);
   const editingId = editingIdOf(panelInteraction);
@@ -437,18 +436,7 @@ function GridCellsImpl({
                 data-testid={`browse-zone-${panel.row}-${panel.col}`}
                 aria-label={`Add image to panel at row ${panel.row + 1}, column ${panel.col + 1}`}
                 title="Click to browse for an image"
-                // In the capture phase: Frame mode stops the press.
-                onPointerDownCapture={(e) => {
-                  browsePress.current = { x: e.clientX, y: e.clientY };
-                }}
                 onClick={(e) => {
-                  // A drag has moved the view, and this button with it. A key
-                  // clicks without a press, and has no count.
-                  const { x, y } = browsePress.current;
-                  if (e.detail > 0 && isDrag(e.clientX - x, e.clientY - y)) {
-                    e.stopPropagation();
-                    return;
-                  }
                   // Shift marks the panel for merging, as beside this button:
                   // the panel's own onClick does it.
                   if (e.shiftKey && !spaceHeld) return;
