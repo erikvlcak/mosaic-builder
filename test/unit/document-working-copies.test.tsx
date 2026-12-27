@@ -27,7 +27,8 @@ import type {
   StartExportResult,
   WorkingCopyResult,
 } from "../../src/preload/api";
-import { filePanel, stubBrowser } from "../helpers/app";
+import { basename } from "../../src/renderer/basename";
+import { dropFiles, filePanel, stubBrowser } from "../helpers/app";
 
 class FakeBitmap {
   closed = false;
@@ -91,6 +92,13 @@ beforeEach(() => {
     syncTabs: vi.fn(),
     confirmDiscard: () => Promise.resolve("discard"),
     openImages: () => openImages(),
+    pathOfFile: (file) => file.name,
+    readPaths: (paths) =>
+      Promise.resolve({
+        folders: [],
+        files: paths.map((path) => picked(basename(path))),
+        refused: [],
+      }),
     loadProject: () => Promise.resolve(project),
     startExport: (request) => startExport(request),
     onExportProgress: () => () => {},
@@ -624,6 +632,54 @@ describe("Frame mode without a picture", () => {
       expect(now()).toEqual(["editing", true]);
     },
   );
+});
+
+describe("Frame mode when the picture goes", () => {
+  /** Frames a picture, and drops another file on it that is still loading. */
+  async function replaceFramed(): Promise<void> {
+    drawApp();
+    await addToPanel("cells.png");
+    await answer(0);
+    fireEvent.doubleClick(screen.getByTestId("panel-0-0"));
+    expect(mode()).toBe("editing");
+    await dropFiles(screen.getByTestId("panel-0-0"), ["/pics/b.tif"], [50, 50]);
+    expect(requests.map((r) => r.filePath)).toEqual([
+      "/pics/cells.png",
+      "/pics/b.tif",
+    ]);
+  }
+  const mode = () => screen.getByTestId("panel-0-0").dataset.mode;
+  const hint = () => screen.getByTestId("hint-bar").textContent;
+
+  it("shows the panel as selected until the new one is there", async () => {
+    await replaceFramed();
+    expect(mode()).toBe("selected");
+    expect(hint()).not.toContain("frame");
+    await answer(1);
+    expect(mode()).toBe("editing");
+  });
+
+  it("ends when it can't be read", async () => {
+    await replaceFramed();
+    await answer(1, { ok: false, reason: "unreadable", message: "why" });
+    expect(mode()).toBe("selected");
+    expect(hint()).not.toContain("frame");
+    expect(screen.queryByText(/pan & zoom/)).toBeNull();
+    expect(screen.getByTestId("panel-0-0").draggable).toBe(true);
+  });
+
+  it("isn't offered for a stretched picture", async () => {
+    drawApp();
+    await addToPanel("cells.png");
+    await answer(0);
+    expect(hint()).toContain("Double-click to frame");
+    expect(screen.getByText(/double-click panel to pan & zoom/)).toBeDefined();
+    fireEvent.change(screen.getByLabelText("Fit"), {
+      target: { value: "stretch" },
+    });
+    expect(hint()).toContain("Stretch can't be framed, Fit and Fill can");
+    expect(screen.queryByText(/double-click panel/)).toBeNull();
+  });
 });
 
 async function exportPng(): Promise<void> {

@@ -212,7 +212,7 @@ function drawAnnotationLayer(
  * have a slightly other proportion, and by them a long image would be drawn
  * up to half a panel off the place it has in an exported file.
  */
-function drawPanelImage(
+export function drawPanelImage(
   ctx: DrawCtx,
   bitmap: ImageBitmap,
   original: { width: number; height: number },

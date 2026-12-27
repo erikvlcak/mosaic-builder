@@ -1,5 +1,9 @@
 import type { Dispatch } from "react";
-import type { Panel, PanelTransform } from "../../model/panels";
+import {
+  shownFlips,
+  type Panel,
+  type PanelTransform,
+} from "../../model/panels";
 import type { LetterOverride } from "../../model/figure-state";
 import type { FigureAction } from "../../model/figure-actions";
 import {
@@ -102,7 +106,7 @@ export function PanelPropertiesForm({
             <button
               type="button"
               className="btn"
-              aria-pressed={t.flipH}
+              aria-pressed={shownFlips(t).h}
               onClick={() => {
                 dispatch(flipPanelH(panel.id));
                 commit.flush();
@@ -114,7 +118,7 @@ export function PanelPropertiesForm({
             <button
               type="button"
               className="btn"
-              aria-pressed={t.flipV}
+              aria-pressed={shownFlips(t).v}
               onClick={() => {
                 dispatch(flipPanelV(panel.id));
                 commit.flush();

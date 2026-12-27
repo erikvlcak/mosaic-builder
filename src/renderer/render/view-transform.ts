@@ -50,27 +50,3 @@ export function zoomToCssSize(
 ): { cssW: number; cssH: number } {
   return { cssW: modelW * zoom, cssH: modelH * zoom };
 }
-
-export function scrollForCursorZoom(args: {
-  cursorX: number;
-  cursorY: number;
-  oldScrollLeft: number;
-  oldScrollTop: number;
-  oldCssW: number;
-  oldCssH: number;
-  newCssW: number;
-  newCssH: number;
-}): { scrollLeft: number; scrollTop: number } {
-  // The model point under the cursor is at document-x = scrollLeft + cursorX,
-  // a fraction (scrollLeft + cursorX)/oldCssW of the box. After resizing the
-  // box, that same fraction times newCssW must again sit at cursorX, so:
-  //   newScrollLeft = frac*newCssW - cursorX.
-  const fracX = (args.oldScrollLeft + args.cursorX) / args.oldCssW;
-  const fracY = (args.oldScrollTop + args.cursorY) / args.oldCssH;
-  const scrollLeft = fracX * args.newCssW - args.cursorX;
-  const scrollTop = fracY * args.newCssH - args.cursorY;
-  return {
-    scrollLeft: Math.max(0, scrollLeft),
-    scrollTop: Math.max(0, scrollTop),
-  };
-}

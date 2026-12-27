@@ -13,6 +13,7 @@ import {
 import { canMergeSelection } from "../../model/merge";
 import {
   DEFAULT_TRANSFORM,
+  shownFlips,
   type Panel,
   type PanelTransform,
 } from "../../model/panels";
@@ -60,13 +61,13 @@ export function ImageMenu({
         <MenuButton
           label="Flip H"
           shortcut="H"
-          pressed={t.flipH}
+          pressed={shownFlips(t).h}
           onPress={() => dispatch(flipPanelH(panelId))}
         />
         <MenuButton
           label="Flip V"
           shortcut="V"
-          pressed={t.flipV}
+          pressed={shownFlips(t).v}
           onPress={() => dispatch(flipPanelV(panelId))}
         />
         <MenuButton

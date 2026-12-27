@@ -182,6 +182,7 @@ Key modules (all under `src/renderer/`):
   letter, style and gutter fields) mutate state without pushing history.**
   Call `history.commit()` on `pointerup`/blur to seal a drag/edit into one
   undo step. `RESET_TO_STATE` (project load) clears history wholesale.
+  Any other action seals an open edit as a step of its own first.
   Capped at `MAX_HISTORY = 50` entries (`state/history.ts`). It also hands the
   reducer the open folders (`setOpenFolders`), which are no part of
   `FigureState`.
@@ -335,6 +336,15 @@ press through (`dividerRects`) except on a label and while a tool is armed: a ne
 handle in the grid needs the same. What selects on `pointerdown` never sees the
 click that ends Frame mode, so `clickAt` of the layer does it.
 
+A browser sends a click after a drag of the view too. Both gesture owners keep it
+from what lies under the pointer (`interaction/click-guard.ts`), so nothing over
+the canvas checks for that itself. What compares a press with its release does it
+in screen px: the figure goes with the pointer while the view is dragged.
+
+Several events can come between two renders on a slow computer. So a gesture
+reads the state as the last action left it (`transformNow`, `latest` in
+`hooks/useCanvasZoom.ts`), never the one last drawn.
+
 Object-local handlers (annotation move/resize/rotate, track and corner
 handles, HTML5 dnd, popovers) stay local, using pointer capture +
 `stopPropagation`. **Never** reintroduce cursor-position-dependent wheel
@@ -362,6 +372,10 @@ belongs into `isModalOpen` there. **A key that closes something must stop
 there** (`stopPropagation`): the figure has its keys back before that press is
 over. For Esc, `hooks/useEscape.ts` does it, for windows, popovers and the
 Export menu alike.
+
+The crop window works on the picture as its panel shows it, turned and flipped;
+`model/crop.ts` converts that to the stored crop. Its preview is what the reducer
+would make of the crop, painted by `drawPanelImage`.
 
 ### Context menus (`components/ContextMenu/`)
 

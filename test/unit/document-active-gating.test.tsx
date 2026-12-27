@@ -107,6 +107,7 @@ describe("background tabs ignore window-level input (design D15)", () => {
           imageW: 200,
           imageH: 200,
         },
+        transformNow: () => undefined,
         spaceHeld: false,
         toolArmed: false,
         figurePxW: 800,

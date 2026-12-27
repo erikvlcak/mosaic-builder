@@ -977,6 +977,11 @@ body {
   box-shadow: var(--sh-lg);
   font-size: 13px;
   color: var(--c-text);
+  /* In an app window that is smaller than this one, it scrolls. */
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  scrollbar-color: var(--c-border-strong) transparent;
   animation: dialog-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .dialog-title {
@@ -992,6 +997,43 @@ body {
 
 .dialog:focus {
   outline: none;
+}
+
+.crop {
+  /* As wide as the picture and what is beside it, however long the text is. */
+  width: min-content;
+  min-width: min(360px, 100vw - 32px);
+  padding: 20px;
+}
+.crop-columns {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+}
+.crop-picture {
+  position: relative;
+  flex: none;
+  /* It gives way first: the buttons have to stay in sight in a small app
+     window. */
+  width: max(
+    80px,
+    min(var(--crop-width), 100vw - 260px, (100vh - 220px) * var(--crop-shape))
+  );
+  aspect-ratio: var(--crop-shape);
+  outline: 1px solid var(--c-border-strong);
+  user-select: none;
+  touch-action: none;
+}
+.crop-picture canvas,
+.crop-picture svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.crop-picture svg {
+  pointer-events: none;
 }
 
 .relink {

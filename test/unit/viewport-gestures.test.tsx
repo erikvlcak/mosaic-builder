@@ -139,6 +139,58 @@ describe("useViewportGestures — pointer pan", () => {
   });
 });
 
+describe("useViewportGestures — the click after a press", () => {
+  /** Whether what lies under the pointer gets the click. */
+  function isClicked(
+    moveBy: number,
+    opts: Parameters<typeof setup>[0] = {},
+  ): boolean {
+    const { el } = setup(opts);
+    const under = el.appendChild(document.createElement("div"));
+    const onClick = vi.fn();
+    under.addEventListener("click", onClick);
+    const at = (clientX: number) => ({
+      button: 0,
+      clientX,
+      clientY: 50,
+      bubbles: true,
+    });
+    under.dispatchEvent(new PointerEvent("pointerdown", at(50)));
+    window.dispatchEvent(new PointerEvent("pointermove", at(50 + moveBy)));
+    window.dispatchEvent(new PointerEvent("pointerup", at(50 + moveBy)));
+    under.dispatchEvent(
+      new MouseEvent("click", { ...at(50 + moveBy), detail: 1 }),
+    );
+    return onClick.mock.calls.length > 0;
+  }
+
+  it("goes through when the view stayed", () => {
+    expect(isClicked(0)).toBe(true);
+    expect(isClicked(2)).toBe(true);
+  });
+
+  it("goes nowhere when the press moved the view", () => {
+    expect(isClicked(30)).toBe(false);
+  });
+
+  it("goes nowhere with Space held, even without a move", () => {
+    expect(isClicked(0, { spaceHeld: true })).toBe(false);
+  });
+
+  it("a key still clicks after a pan that ended without a click", () => {
+    const { el } = setup();
+    const button = el.appendChild(document.createElement("button"));
+    const onClick = vi.fn();
+    button.addEventListener("click", onClick);
+    const at = { clientX: 50, clientY: 50, bubbles: true };
+    el.dispatchEvent(new PointerEvent("pointerdown", at));
+    window.dispatchEvent(new PointerEvent("pointermove", { clientX: 90 }));
+    window.dispatchEvent(new PointerEvent("pointerup", {}));
+    button.click();
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+});
+
 describe("hitFromTarget", () => {
   it("classifies stamped elements, panel stamps, and background", () => {
     const bg = document.createElement("div");
