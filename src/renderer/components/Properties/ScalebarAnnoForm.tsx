@@ -4,6 +4,7 @@ import type { FigureAction } from "../../model/figure-actions";
 import { updateAnnotation, removeAnnotation } from "../../model/figure-actions";
 import type { Corner } from "../../model/global-style";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
+import { withUnit } from "../../render/scalebar";
 import { NumberField } from "./inputs/NumberField";
 import { SelectField } from "./inputs/SelectField";
 import { CornerField } from "./inputs/CornerField";
@@ -45,7 +46,7 @@ export function ScalebarAnnoForm({
         label="Unit"
         value={anno.lengthUnit}
         options={LENGTH_UNITS}
-        onChange={(lengthUnit) => patch({ lengthUnit }, true)}
+        onChange={(lengthUnit) => patch(withUnit(anno, lengthUnit), true)}
       />
       <CornerField
         label="Corner"

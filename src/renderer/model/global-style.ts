@@ -33,6 +33,8 @@ export interface ScaleBarStyle {
   corner: Corner;
   paddingPx: number;
   showLabel: boolean;
+  /** For the bar and its label; see `LetterStyle.halo`. */
+  halo?: boolean;
 }
 
 export interface GlobalAnnoStyle {
@@ -63,5 +65,6 @@ export const DEFAULT_GLOBAL_STYLE: GlobalAnnoStyle = Object.freeze({
     corner: "br",
     paddingPx: 8,
     showLabel: true,
+    halo: true,
   }),
 }) as GlobalAnnoStyle;

@@ -1078,7 +1078,10 @@ describe("AnnotationInteractionLayer: scale bar on uncalibrated panel", () => {
 
 describe("AnnotationInteractionLayer: annotations on a calibrated image", () => {
   // Shown at twice its size, so CSS px are 2 × figure px.
-  function renderLayer(activeTool: "select" | "scalebar") {
+  function renderLayer(
+    activeTool: "select" | "scalebar",
+    annotations: Figure["annotations"] = [],
+  ) {
     const layer = createRef<AnnotationLayerHandle>();
     const dispatch = vi.fn();
     const onSelectionChange = vi.fn();
@@ -1095,6 +1098,7 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
         onDefaultScalebarStyleChange={onDefaultScalebarStyleChange}
         figure={{
           ...FIG,
+          annotations,
           panels: [
             {
               panelId: "p-1",
@@ -1187,39 +1191,115 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
     expect(screen.queryByTestId("anno-text-input")).toBeNull();
   });
 
-  it("the scale tool's Add places a bar of the typed length on the image", () => {
-    const { dispatch, onToolAutoReturn, onDefaultScalebarStyleChange } =
-      renderLayer("scalebar");
+  const openBarPopover = () =>
     fireEvent.pointerDown(screen.getByTestId("annotation-layer"), {
       button: 0,
       clientX: 100,
       clientY: 100,
     });
+  const addedBar = (more: Partial<ScaleBarAnnotation>) => [
+    [
+      {
+        type: "ADD_ANNOTATION",
+        annotation: expect.objectContaining({
+          kind: "scalebar",
+          panelId: "p-1",
+          imageId: "img-1",
+          cornerOverride: "br",
+          ...more,
+        }) as ScaleBarAnnotation,
+      },
+    ],
+  ];
+
+  it("the scale tool's Add places a bar of the typed length on the image", () => {
+    const { dispatch, onToolAutoReturn, onDefaultScalebarStyleChange } =
+      renderLayer("scalebar");
+    openBarPopover();
     fireEvent.change(screen.getByTestId("anno-scalebar-length"), {
-      target: { value: "20" },
+      target: { value: "35" },
     });
     fireEvent.click(screen.getByTestId("anno-scalebar-add"));
 
-    expect(dispatch.mock.calls).toEqual([
-      [
-        {
-          type: "ADD_ANNOTATION",
-          annotation: expect.objectContaining({
-            kind: "scalebar",
-            panelId: "p-1",
-            imageId: "img-1",
-            lengthValue: 20,
-            lengthUnit: "um",
-            cornerOverride: "br",
-          }) as ScaleBarAnnotation,
-        },
-      ],
-    ]);
+    expect(dispatch.mock.calls).toEqual(
+      addedBar({ lengthValue: 35, lengthUnit: "um" }),
+    );
     expect(onToolAutoReturn).toHaveBeenCalledOnce();
     // The next bar starts with this length.
     expect(onDefaultScalebarStyleChange).toHaveBeenCalledWith({
       ...DEFAULT_SCALEBAR_PICKER,
-      lengthValue: 20,
+      lengthValue: 35,
     });
+  });
+
+  it("the scale tool offers a length that fits, and doesn't take it for a choice", () => {
+    const { dispatch, onDefaultScalebarStyleChange } = renderLayer("scalebar");
+    openBarPopover();
+    // The picture is 100 µm wide.
+    expect(
+      screen.getByTestId<HTMLInputElement>("anno-scalebar-length").value,
+    ).toBe("20");
+    fireEvent.click(screen.getByTestId("anno-scalebar-add"));
+    expect(dispatch.mock.calls).toEqual(
+      addedBar({ lengthValue: 20, lengthUnit: "um" }),
+    );
+    expect(onDefaultScalebarStyleChange).not.toHaveBeenCalled();
+  });
+
+  it("a typed length that is too long is kept: the panel then says so", () => {
+    const { dispatch } = renderLayer("scalebar");
+    openBarPopover();
+    fireEvent.change(screen.getByTestId("anno-scalebar-unit"), {
+      target: { value: "mm" },
+    });
+    fireEvent.click(screen.getByTestId("anno-scalebar-add"));
+    expect(dispatch.mock.calls).toEqual(
+      addedBar({ lengthValue: 20, lengthUnit: "mm" }),
+    );
+  });
+
+  // The picture covers 0–400 CSS px both ways, and the bar of 20 µm is 80 px
+  // long, with its middle at 344, 372.
+  it.each([
+    ["a click", 1, 1, null],
+    ["up", 0, -200, "tr"],
+    ["to the left", -200, 0, "bl"],
+    ["across", -200, -200, "tl"],
+    ["within its corner", -50, -50, null],
+  ])("a scale bar goes to the nearest corner: %s", (_way, dx, dy, corner) => {
+    const { dispatch } = renderLayer("select", [
+      {
+        id: "bar",
+        kind: "scalebar",
+        z: 10,
+        panelId: "p-1",
+        resolvedPanelId: "p-1",
+        lengthValue: 20,
+        lengthUnit: "um",
+        cornerOverride: "br",
+      },
+    ]);
+    const area = screen.getByTestId("anno-hit-bar");
+    const at = { button: 0, pointerId: 1 };
+    fireEvent.pointerDown(area, { ...at, clientX: 344, clientY: 376 });
+    fireEvent.pointerMove(area, {
+      ...at,
+      clientX: 344 + dx,
+      clientY: 376 + dy,
+    });
+    fireEvent.pointerUp(area, { ...at, clientX: 344 + dx, clientY: 376 + dy });
+    expect(dispatch.mock.calls).toEqual(
+      corner === null
+        ? []
+        : [
+            [
+              {
+                type: "UPDATE_ANNOTATION",
+                annotationId: "bar",
+                patch: { cornerOverride: corner },
+              },
+            ],
+          ],
+    );
   });
 });

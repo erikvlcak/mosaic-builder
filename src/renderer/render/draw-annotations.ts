@@ -119,6 +119,10 @@ function fillLuminance(color: string): number {
   return 0.299 * r + 0.587 * g + 0.114 * b;
 }
 
+function haloColor(fill: string): string {
+  return fillLuminance(fill) >= 0.5 ? "#000000" : "#FFFFFF";
+}
+
 /**
  * Paint a contrasting outline behind a glyph run so it reads on any
  * background: black halo under light fills, white under dark fills. Must be
@@ -135,7 +139,7 @@ function drawHalo(
 ): void {
   const prevJoin = ctx.lineJoin;
   const prevWidth = ctx.lineWidth;
-  ctx.strokeStyle = fillLuminance(fill) >= 0.5 ? "#000000" : "#FFFFFF";
+  ctx.strokeStyle = haloColor(fill);
   ctx.lineWidth = HALO_WIDTH_PX;
   ctx.lineJoin = "round";
   ctx.strokeText(text, x, y);
@@ -303,14 +307,28 @@ function drawSymbol(ctx: DrawCtx, a: SymbolAnnotation): void {
   // UI prevents this combo, but we don't want a broken render if a future
   // code path constructs an invalid annotation.
   const wantFill = a.fillMode === "filled" && def.geometry === "closed";
+  const hasHalo = a.halo === true;
+  if (hasHalo) {
+    ctx.strokeStyle = haloColor(a.color);
+    ctx.lineJoin = "round";
+  }
   if (wantFill) {
+    if (hasHalo) {
+      ctx.lineWidth = HALO_WIDTH_PX / scale;
+      ctx.stroke(path);
+    }
     ctx.fillStyle = a.color;
     ctx.fill(path);
   } else {
+    ctx.setLineDash(dashPatternFor(a.strokeStyle, a.strokeWidthPx, scale));
+    // A width of 0 draws no line, so there is nothing to set off.
+    if (hasHalo && a.strokeWidthPx > 0) {
+      ctx.lineWidth = (a.strokeWidthPx + HALO_WIDTH_PX) / scale;
+      ctx.stroke(path);
+    }
     ctx.strokeStyle = a.color;
     // Keep on-screen stroke width constant in figure-px regardless of sizePx.
     ctx.lineWidth = a.strokeWidthPx / scale;
-    ctx.setLineDash(dashPatternFor(a.strokeStyle, a.strokeWidthPx, scale));
     ctx.stroke(path);
     // Reset so we don't leak dash state to subsequent draws.
     ctx.setLineDash([]);
@@ -357,20 +375,33 @@ function drawScaleBar(
   if (image === undefined) return;
 
   const style = figure.globalStyle.scalebar;
-  const placed = placeScaleBar(s, style, panelRect, panel.transform, image);
+  ctx.font = `${style.sizePt}px ${style.font}`;
+  const placed = placeScaleBar(
+    s,
+    style,
+    panelRect,
+    panel.transform,
+    image,
+    (text) => ctx.measureText(text).width,
+  );
   if (placed === null) return;
   const { rect, label } = placed;
-
-  // Bar fill.
-  ctx.fillStyle = style.barColor;
-  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-
-  if (label === null) return;
-
-  ctx.font = `${style.sizePt}px ${style.font}`;
-  ctx.fillStyle = style.color;
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
+
+  if (style.halo === true) {
+    // Both before the first fill, or the label's halo would lie on the bar.
+    ctx.strokeStyle = haloColor(style.barColor);
+    ctx.lineWidth = HALO_WIDTH_PX;
+    ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    if (label !== null) {
+      drawHalo(ctx, label.text, label.x, label.y, style.color);
+    }
+  }
+  ctx.fillStyle = style.barColor;
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  if (label === null) return;
+  ctx.fillStyle = style.color;
   ctx.fillText(label.text, label.x, label.y);
 }
 

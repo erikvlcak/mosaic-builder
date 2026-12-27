@@ -261,7 +261,8 @@ describe("a sidebar change that is complete at once is its own undo step", () =>
     fireEvent.click(button("Top-left"));
     enter("Length", "20");
     undo();
-    expect(field("Length").value).toBe("100");
+    // The 100 µm from before, in mm.
+    expect(field("Length").value).toBe("0.1");
     expect(pressed("Top-left")).toBe("true");
     undo();
     expect(pressed("Top-left")).toBe("false");

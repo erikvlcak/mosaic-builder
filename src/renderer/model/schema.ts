@@ -373,6 +373,9 @@ function validateAnnotations(
       ) {
         return err(`${path}[${i}]: malformed symbol annotation`);
       }
+      if (a.halo !== undefined && typeof a.halo !== "boolean") {
+        return err(`${path}[${i}].halo`);
+      }
       if (a.anchor !== undefined && !isImageAnchor(a.anchor)) {
         return err(`${path}[${i}].anchor`);
       }
@@ -466,6 +469,9 @@ function validateGlobalStyle(
     typeof s.showLabel !== "boolean"
   ) {
     return err(`${path}.scalebar: malformed`);
+  }
+  if (s.halo !== undefined && typeof s.halo !== "boolean") {
+    return err(`${path}.scalebar.halo`);
   }
   if (
     s.corner !== "tl" &&

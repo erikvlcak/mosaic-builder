@@ -125,6 +125,11 @@ export function SymbolMenu({
           {fillButton("Filled", "filled")}
         </MenuRow>
       )}
+      <MenuCheck
+        label="Halo"
+        checked={anno.halo === true}
+        onChange={(halo) => patch({ halo })}
+      />
       <MenuDivider />
       <DuplicateItem ids={[anno.id]} env={env} />
       <DeleteItem label="Delete" ids={[anno.id]} env={env} />

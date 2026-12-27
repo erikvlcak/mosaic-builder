@@ -43,6 +43,7 @@ export function SymbolAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
           strokeStyle: anno.strokeStyle,
           strokeWidthPx: anno.strokeWidthPx,
           color: anno.color,
+          halo: anno.halo === true,
         }}
         canFill={canFillSymbol(anno.symbolId)}
         onChange={(p) => patch(p)}

@@ -17,6 +17,8 @@ import { SelectField } from "./inputs/SelectField";
 import { TextField } from "./inputs/TextField";
 
 /** Shared with the right-click menu (design D28). */
+export const STRETCH_TITLE =
+  "Stretch — ignore aspect ratio. A scale bar then holds only for horizontal distances.";
 export const RESET_TITLE = "Reset framing, rotation, flips, fit and crop";
 
 interface Props {
@@ -73,7 +75,7 @@ export function PanelPropertiesForm({
               {
                 value: "stretch",
                 label: "Stretch",
-                title: "Stretch — ignore aspect ratio",
+                title: STRETCH_TITLE,
               },
             ] as const
           }

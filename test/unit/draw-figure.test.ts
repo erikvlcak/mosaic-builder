@@ -1055,6 +1055,30 @@ describe("drawAnnotations", () => {
       expect(labels).toHaveLength(0);
     });
 
+    it.each([
+      ["#FFFFFF", "#000000"],
+      ["#000000", "#FFFFFF"],
+    ])("a %s bar and its label have a %s halo under them", (color, halo) => {
+      const ctx = makeRecorder();
+      const { letters, scalebar } = DEFAULT_GLOBAL_STYLE;
+      const style = {
+        letters: { ...letters, enabled: false },
+        scalebar: { ...scalebar, color, barColor: color },
+      };
+      const fig = scaleBarFig({ style, lengthValue: 5 });
+      drawFigure(ctx, fig, new Map(), calibratedPool());
+      const last = ctx.calls.slice(-4);
+      expect(last.map((c) => c.op)).toEqual([
+        "strokeRect",
+        "strokeText",
+        "fillRect",
+        "fillText",
+      ]);
+      expect(last.slice(0, 2).map((c) => c.strokeStyle)).toEqual([halo, halo]);
+      expect(last[0]!.args).toEqual(last[2]!.args);
+      expect(last[1]!.args).toEqual(last[3]!.args);
+    });
+
     it("showLabel = true renders the unit label with the µm glyph (br corner: label above the bar)", () => {
       const ctx = makeRecorder();
       const bitmap = { width: 100, height: 100 } as unknown as ImageBitmap;
@@ -1070,8 +1094,9 @@ describe("drawAnnotations", () => {
       expect(labels[0]?.args[0]).toBe("50 µm");
       // Default scalebar corner is "br" with paddingPx=8, thicknessPx=4.
       // Panel rect = canvas (0,0,100,100); bar rect.y = 100 - 8 - 4 = 88.
-      // For bottom corners the label sits ABOVE the bar at rect.y - 2 = 86.
-      expect(labels[0]?.args[2]).toBeCloseTo(86, 6);
+      // For bottom corners the label sits ABOVE the bar, with room for the
+      // tail of the µ: rect.y - 2 - 10 / 4 = 83.5.
+      expect(labels[0]?.args[2]).toBeCloseTo(83.5, 6);
     });
 
     it("showLabel = true with corner='tl' draws the label BELOW the bar (inside the panel)", () => {

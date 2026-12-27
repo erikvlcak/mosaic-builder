@@ -15,7 +15,7 @@ const seed: ScaleBarAnnotation = {
 };
 
 describe("ScalebarAnnoForm", () => {
-  it("dispatches lengthValue + lengthUnit changes", async () => {
+  it("keeps the length of the bar when its unit changes", async () => {
     const dispatch = vi.fn();
     const commit = { markDirty: vi.fn(), flush: vi.fn() };
     render(
@@ -25,7 +25,7 @@ describe("ScalebarAnnoForm", () => {
     expect(dispatch).toHaveBeenCalledWith({
       type: "UPDATE_ANNOTATION",
       annotationId: "s1",
-      patch: { lengthUnit: "mm" },
+      patch: { lengthUnit: "mm", lengthValue: 0.05 },
     });
     expect(commit.flush).toHaveBeenCalled();
   });

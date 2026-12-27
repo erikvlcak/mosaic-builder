@@ -1,4 +1,5 @@
 import type { DefaultScalebarStyle } from "../../model/default-scalebar-style";
+import type { Corner } from "../../model/global-style";
 import { NumberField } from "./inputs/NumberField";
 import { SelectField } from "./inputs/SelectField";
 import { CornerField } from "./inputs/CornerField";
@@ -6,6 +7,8 @@ import { CornerField } from "./inputs/CornerField";
 interface Props {
   value: DefaultScalebarStyle;
   onChange: (next: DefaultScalebarStyle) => void;
+  /** Where STYLE puts the bars, as long as none is chosen here. */
+  figureCorner: Corner;
   /** Placed images whose image carries a calibration. */
   calibratedCount?: number;
   /** Placed (image-bearing) panels. When both counts are present, a status
@@ -16,6 +19,7 @@ interface Props {
 export function ScalebarPickerPanel({
   value,
   onChange,
+  figureCorner,
   calibratedCount,
   placedCount,
 }: Props): JSX.Element {
@@ -46,7 +50,9 @@ export function ScalebarPickerPanel({
         value={value.lengthValue}
         min={0.001}
         step={1}
+        placeholder="Automatic"
         onChange={(lengthValue) => patch({ lengthValue })}
+        onClear={() => patch({ lengthValue: null })}
       />
       <SelectField
         label="Unit"
@@ -65,7 +71,7 @@ export function ScalebarPickerPanel({
       />
       <CornerField
         label="Corner (this bar)"
-        value={value.cornerOverride}
+        value={value.cornerOverride ?? figureCorner}
         onChange={(cornerOverride) => patch({ cornerOverride })}
       />
     </div>

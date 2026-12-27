@@ -16,6 +16,7 @@ import {
   type AnnotationDrawDeps,
 } from "../../src/renderer/render/draw-annotations";
 import { type DrawCtx } from "../../src/renderer/render/draw-figure";
+import type { SymbolAnnotation } from "../../src/renderer/model/annotations";
 import type { Figure } from "../../src/renderer/model/types";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 import { SYMBOL_LIBRARY_BY_ID } from "../../src/renderer/symbols/library";
@@ -138,6 +139,43 @@ function figWithSymbol(annotations: Figure["annotations"]): Figure {
 }
 
 describe("drawSymbol", () => {
+  const arrow = (more: Partial<SymbolAnnotation>): SymbolAnnotation => ({
+    id: "s1",
+    kind: "symbol",
+    z: 0,
+    symbolId: "shape-circle",
+    x: 100,
+    y: 100,
+    sizePx: 50,
+    rotationDeg: 0,
+    color: "#000000",
+    strokeWidthPx: 4,
+    fillMode: "filled",
+    strokeStyle: "solid",
+    halo: true,
+    ...more,
+  });
+  // The symbol of 50 px is drawn from a path of 100, so widths are doubled.
+  it.each([
+    ["filled black", {}, "#FFFFFF", 3, "fill"],
+    ["filled white", { color: "#FFFFFF" }, "#000000", 3, "fill"],
+    ["outlined", { fillMode: "outlined" as const }, "#FFFFFF", 11, "stroke"],
+  ])(
+    "the halo of a %s symbol lies under it",
+    (_which, more, color, width, own) => {
+      const ctx = makeRecorder();
+      drawAnnotations(ctx, figWithSymbol([arrow(more)]), EMPTY_DEPS);
+      const painted = ctx.calls.filter(
+        (c) => c.op === "stroke" || c.op === "fill",
+      );
+      expect(painted.map((c) => c.op)).toEqual(["stroke", own]);
+      expect(painted[0]).toMatchObject({
+        strokeStyle: color,
+        lineWidth: width,
+      });
+    },
+  );
+
   it("filled symbol fills the path and never strokes", () => {
     const ctx = makeRecorder();
     const fig = figWithSymbol([

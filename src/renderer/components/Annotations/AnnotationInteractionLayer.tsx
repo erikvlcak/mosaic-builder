@@ -33,7 +33,8 @@ import {
 } from "react";
 import type { Dispatch } from "react";
 import type { Figure } from "../../model/types";
-import type { SymbolAnnotation } from "../../model/annotations";
+import { LENGTH_UNITS } from "../Properties/ScalebarAnnoForm";
+import type { BarLength, SymbolAnnotation } from "../../model/annotations";
 import type { FigureAction } from "../../model/figure-actions";
 import {
   addAnnotation,
@@ -60,6 +61,7 @@ import {
   clickAreas,
   isUserAnno,
   letterRects,
+  nearestCorner,
   panelAt,
   type GridHit,
   type HitFigure,
@@ -69,6 +71,7 @@ import { useSpaceHeld } from "../../interaction/InteractionContext";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 import {
   movePatch,
+  newBarLength,
   newAnnoId,
   newScaleBar,
   newSymbol,
@@ -106,7 +109,7 @@ interface Props {
   onDefaultScalebarStyleChange: (next: DefaultScalebarStyle) => void;
   figure: Figure;
   /** Panel rects in FIGURE-PX, keyed by panel id. */
-  panelRectsById: Map<string, PanelRect>;
+  panelRectsById: ReadonlyMap<string, PanelRect>;
   /** Pool items keyed by image id. Used to gate scalebar tool on calibration. */
   imagesById: Map<string, ImagePoolItem>;
   /** Wrapper CSS dimensions (used to scale figure-px → CSS-px). */
@@ -251,6 +254,9 @@ interface PendingScalebar {
   cssY: number;
   /** Shift was held at the arming click — keep the tool armed after Add. */
   keepArmed: boolean;
+  /** What the popover started with. Only another length is the user's choice. */
+  offered: BarLength | null;
+  lengthUnit: BarLength["lengthUnit"];
 }
 
 interface PendingText {
@@ -595,12 +601,15 @@ export const AnnotationInteractionLayer = forwardRef<
         );
         return;
       }
-      setScalebarLengthDraft(String(defaultScalebarStyle.lengthValue));
+      const offered = newBarLength(panelId, defaultScalebarStyle, hit);
+      setScalebarLengthDraft(String(offered?.lengthValue ?? ""));
       setPendingScalebar({
         panelId,
         cssX: c.cssX,
         cssY: c.cssY,
         keepArmed: e.shiftKey,
+        offered,
+        lengthUnit: offered?.lengthUnit ?? defaultScalebarStyle.lengthUnit,
       });
       return;
     }
@@ -839,6 +848,25 @@ export const AnnotationInteractionLayer = forwardRef<
     return out;
   }
 
+  /** A scale bar has a corner instead of a point, so it jumps to the nearest. */
+  function dragScaleBar(
+    start: Extract<UserAnno, { kind: "scalebar" }>,
+    dx: number,
+    dy: number,
+  ): void {
+    const now = figure.annotations.find((a) => a.id === start.id);
+    if (now?.kind !== "scalebar") return;
+    const own = figure.globalStyle.scalebar.corner;
+    // A long bar has its middle near the picture's: a click must not move it.
+    const isClick =
+      Math.hypot(dx * figToCssX, dy * figToCssY) < CLICK_DRAG_MIN_PX;
+    const corner = isClick
+      ? (start.cornerOverride ?? own)
+      : nearestCorner(start, dx, dy, hit);
+    if (corner === null || corner === (now.cornerOverride ?? own)) return;
+    dispatch(updateAnnotation(start.id, { cornerOverride: corner }));
+  }
+
   function onHitPointerMove(e: React.PointerEvent<HTMLDivElement>): void {
     if (drag === null || drag.kind !== "move" || drag.pointerId !== e.pointerId)
       return;
@@ -846,6 +874,10 @@ export const AnnotationInteractionLayer = forwardRef<
     if (c === null) return;
     const rawDx = c.fx - drag.startFx;
     const rawDy = c.fy - drag.startFy;
+    if (drag.startAnno?.kind === "scalebar" && !drag.bulkSnapshots) {
+      dragScaleBar(drag.startAnno, rawDx, rawDy);
+      return;
+    }
     // Spec 14: alignment guidelines + soft snap. We always compute the
     // snap correction (cheap pure math); Shift-held disables the
     // correction but still surfaces alignment lines so the user sees
@@ -1089,16 +1121,17 @@ export const AnnotationInteractionLayer = forwardRef<
     if (pendingScalebar === null) return;
     const lengthValue = parseFloat(scalebarLengthDraft);
     if (!Number.isFinite(lengthValue) || lengthValue <= 0) return;
+    const { panelId, offered, lengthUnit } = pendingScalebar;
+    const length = { lengthValue, lengthUnit };
     // Sync the picker so subsequent placements remember this length.
-    if (lengthValue !== defaultScalebarStyle.lengthValue) {
-      onDefaultScalebarStyleChange({ ...defaultScalebarStyle, lengthValue });
+    if (
+      lengthValue !== offered?.lengthValue ||
+      lengthUnit !== offered.lengthUnit
+    ) {
+      onDefaultScalebarStyleChange({ ...defaultScalebarStyle, ...length });
     }
-    const { panelId } = pendingScalebar;
-    const panel = figure.panels.find((p) => p.panelId === panelId);
-    if (panel?.kind === "image") {
-      const style = { ...defaultScalebarStyle, lengthValue };
-      dispatch(addAnnotation(newScaleBar(panelId, panel.imageId, style)));
-    }
+    const bar = newScaleBar(panelId, defaultScalebarStyle, hit, length);
+    if (bar !== null) dispatch(addAnnotation(bar));
     if (!pendingScalebar.keepArmed) onToolAutoReturn?.();
     setPendingScalebar(null);
   }
@@ -1739,17 +1772,20 @@ export const AnnotationInteractionLayer = forwardRef<
             autoFocus
           />
           <select
-            value={defaultScalebarStyle.lengthUnit}
+            value={pendingScalebar.lengthUnit}
             onChange={(e) =>
-              onDefaultScalebarStyleChange({
-                ...defaultScalebarStyle,
-                lengthUnit: e.target.value as "um" | "mm",
+              setPendingScalebar({
+                ...pendingScalebar,
+                lengthUnit: e.target.value as BarLength["lengthUnit"],
               })
             }
             data-testid="anno-scalebar-unit"
           >
-            <option value="um">µm</option>
-            <option value="mm">mm</option>
+            {LENGTH_UNITS.map(({ value, label }) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
           </select>
           <button
             type="button"

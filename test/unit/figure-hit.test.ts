@@ -92,8 +92,8 @@ describe("annotationRect of a scale bar", () => {
   }
 
   it.each([
-    ["br", { x: 692, y: 576, w: 100, h: 16 }],
-    ["bl", { x: 8, y: 576, w: 100, h: 16 }],
+    ["br", { x: 692, y: 573.5, w: 100, h: 18.5 }],
+    ["bl", { x: 8, y: 573.5, w: 100, h: 18.5 }],
     ["tr", { x: 692, y: 8, w: 100, h: 18 }],
     ["tl", { x: 8, y: 8, w: 100, h: 18 }],
   ] as [Corner, FreeRect][])(
@@ -108,15 +108,15 @@ describe("annotationRect of a scale bar", () => {
     const crop = { x: 0.25, y: 0.25, w: 0.5, h: 0.5 };
     expect(
       barRect({ transform: { ...DEFAULT_TRANSFORM, zoom: 1.5, crop } }),
-    ).toEqual({ x: 492, y: 576, w: 300, h: 16 });
+    ).toEqual({ x: 492, y: 573.5, w: 300, h: 18.5 });
   });
 
   it("covers a label that is wider than its bar", () => {
     expect(barRect({ bar: { lengthValue: 5 } })).toEqual({
-      x: 775,
-      y: 576,
+      x: 774,
+      y: 573.5,
       w: 24,
-      h: 16,
+      h: 18.5,
     });
   });
 

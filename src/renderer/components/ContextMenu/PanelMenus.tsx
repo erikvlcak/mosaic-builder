@@ -17,7 +17,7 @@ import {
   type PanelTransform,
 } from "../../model/panels";
 import { GLYPHS } from "../../platform/shortcuts";
-import { RESET_TITLE } from "../Properties/PanelPropertiesForm";
+import { RESET_TITLE, STRETCH_TITLE } from "../Properties/PanelPropertiesForm";
 import type { MenuEnv } from "./DocumentMenu";
 import { MenuButton, MenuDivider, MenuItem, MenuRow } from "./menu-items";
 
@@ -83,6 +83,7 @@ export function ImageMenu({
             key={fit}
             label={label}
             pressed={t.fit === fit}
+            {...(fit === "stretch" ? { title: STRETCH_TITLE } : {})}
             onPress={() => dispatch(setPanelFit(panelId, fit))}
           />
         ))}

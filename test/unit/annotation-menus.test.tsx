@@ -101,12 +101,12 @@ describe("the items and their undo steps", () => {
     [
       "a closed shape",
       [symbol("shape-square")],
-      [...COLOR, ...SIZE, "Outlined", "Filled", ...COMMANDS],
+      [...COLOR, ...SIZE, "Outlined", "Filled", "Halo", ...COMMANDS],
     ],
     [
       "an open shape",
       [symbol("arrow-line-right")],
-      [...COLOR, ...SIZE, ...COMMANDS],
+      [...COLOR, ...SIZE, "Halo", ...COMMANDS],
     ],
     [
       "a scale bar and a label",

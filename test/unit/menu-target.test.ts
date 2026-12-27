@@ -346,10 +346,11 @@ describe("targetRect", () => {
       { kind: "symbol", annotationId: "symbol" },
       { x: 230, y: 40, w: 40, h: 40 },
     ],
-    // 100 µm of an image drawn at 0.47 of its size, 8 px from the corner.
+    // 100 µm of an image drawn at 0.47 of its size, 8 px from its corner. The
+    // image is 3 px narrower than its panel.
     scalebar: [
       { kind: "scalebar", annotationId: "bar" },
-      { x: 148, y: 129, w: 47, h: 16 },
+      { x: 146.5, y: 126.5, w: 47, h: 18.5 },
     ],
     annotations: [
       { kind: "annotations", annotationIds: ["text", "symbol", "gone"] },

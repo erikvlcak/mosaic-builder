@@ -314,6 +314,7 @@ export function PropertiesPanel({
       <ScalebarPickerPanel
         value={defaultScalebarStyle}
         onChange={onDefaultScalebarStyleChange}
+        figureCorner={state.globalStyle.scalebar.corner}
         calibratedCount={calibratedCount}
         placedCount={placedCount}
       />

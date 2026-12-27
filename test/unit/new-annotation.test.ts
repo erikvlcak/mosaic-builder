@@ -8,9 +8,13 @@ import {
 } from "../../src/renderer/components/Annotations/new-annotation";
 import type {
   Annotation,
+  ScaleBarAnnotation,
   TextAnnotation,
 } from "../../src/renderer/model/annotations";
-import { initialDefaultScalebarStyle } from "../../src/renderer/model/default-scalebar-style";
+import {
+  initialDefaultScalebarStyle,
+  type DefaultScalebarStyle,
+} from "../../src/renderer/model/default-scalebar-style";
 import { initialDefaultSymbolStyle } from "../../src/renderer/model/default-symbol-style";
 import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
 import {
@@ -65,6 +69,17 @@ const STATE: FigureState = {
 
 const HIT = hitFigure(STATE);
 
+const BAR: ScaleBarAnnotation = {
+  id: "bar",
+  kind: "scalebar",
+  z: 10,
+  panelId: "left",
+  imageId: "img",
+  lengthValue: 100,
+  lengthUnit: "um",
+  cornerOverride: "br",
+};
+
 const TEXT_STYLE = initialDefaultTextStyle();
 const SYMBOL_STYLE = initialDefaultSymbolStyle();
 
@@ -102,19 +117,62 @@ describe("new annotations", () => {
     expect(newSymbol(500, 300, SYMBOL_STYLE, HIT)).not.toHaveProperty("anchor");
   });
 
-  it("gives a scale bar the last used length and corner", () => {
-    const style = {
-      ...initialDefaultScalebarStyle(),
-      lengthValue: 20,
-      cornerOverride: "tl" as const,
+  describe("a scale bar", () => {
+    const AUTO = initialDefaultScalebarStyle();
+    // 400 px wide, so 200 µm of which a third is 67.
+    const SCALED: FigureState = {
+      ...STATE,
+      pool: [
+        {
+          ...STATE.pool[0]!,
+          calibration: { unit: "um", pixelsPerUnit: 2, source: "manual" },
+        },
+      ],
     };
-    expect(newScaleBar("left", "img", style)).toMatchObject({
-      panelId: "left",
-      imageId: "img",
-      lengthValue: 20,
-      lengthUnit: "um",
-      cornerOverride: "tl",
-      z: 10,
+    const bar = (
+      style: Partial<DefaultScalebarStyle>,
+      state: FigureState = SCALED,
+    ) => newScaleBar("left", { ...AUTO, ...style }, hitFigure(state))!;
+
+    it("gets a round length that fits, and the figure's corner", () => {
+      expect(bar({})).toMatchObject({
+        kind: "scalebar",
+        panelId: "left",
+        imageId: "img",
+        lengthValue: 50,
+        lengthUnit: "um",
+        cornerOverride: "br",
+        z: 10,
+      });
+      const { globalStyle } = SCALED;
+      const scalebar = { ...globalStyle.scalebar, corner: "tr" as const };
+      const state = { ...SCALED, globalStyle: { ...globalStyle, scalebar } };
+      expect(bar({}, state).cornerOverride).toBe("tr");
+    });
+
+    it("gets the chosen length and corner, but no length that is too long", () => {
+      expect(bar({ lengthValue: 150, cornerOverride: "tl" })).toMatchObject({
+        lengthValue: 150,
+        cornerOverride: "tl",
+      });
+      expect(bar({ lengthValue: 201 }).lengthValue).toBe(50);
+    });
+
+    it("takes a corner that no other bar has, the letter's last", () => {
+      let state = SCALED;
+      const corners = [];
+      for (let i = 0; i < 5; i++) {
+        const next = bar({}, state);
+        corners.push(next.cornerOverride);
+        state = figureReducer(state, addAnnotations([next]));
+      }
+      // With all four taken, it is the first one again.
+      expect(corners).toEqual(["br", "bl", "tr", "tl", "br"]);
+    });
+
+    it("is none on an empty panel or an image without a scale", () => {
+      expect(newScaleBar("right", AUTO, HIT)).toBeNull();
+      expect(newScaleBar("left", AUTO, HIT)).toBeNull();
     });
   });
 });
@@ -170,9 +228,8 @@ describe("movePatch", () => {
   });
 
   it("never moves a scale bar", () => {
-    const bar = newScaleBar("left", "img", initialDefaultScalebarStyle());
     expect(
-      movePatch({ ...bar, resolvedPanelId: "left" }, 10, 10, HIT),
+      movePatch({ ...BAR, resolvedPanelId: "left" }, 10, 10, HIT),
     ).toBeNull();
   });
 });
@@ -181,8 +238,7 @@ describe("duplicateAnnotations", () => {
   it("copies text and symbols 12 px down and right, still bound", () => {
     const text = textAt(100, 300);
     const symbol = newSymbol(500, 300, SYMBOL_STYLE, HIT);
-    const bar = newScaleBar("left", "img", initialDefaultScalebarStyle());
-    const copies = duplicateAnnotations([text, bar, symbol], HIT);
+    const copies = duplicateAnnotations([text, BAR, symbol], HIT);
 
     expect(copies).toEqual([
       {

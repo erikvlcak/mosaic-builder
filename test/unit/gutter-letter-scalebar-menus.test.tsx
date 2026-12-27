@@ -221,7 +221,8 @@ describe("the items and their undo steps", () => {
     const [now] = state.annotations;
     expect(now).toEqual({
       ...BAR,
-      lengthValue: 50,
+      // The same length as the 50 µm before.
+      lengthValue: 0.05,
       lengthUnit: "mm",
       cornerOverride: "tl",
     });
@@ -245,7 +246,8 @@ describe("the items and their undo steps", () => {
     input("Length", "50");
     fireEvent.change(inMenu("Unit"), { target: { value: "mm" } });
     const typed = { ...BAR, lengthValue: 50 };
-    expect(state.annotations).toEqual([{ ...typed, lengthUnit: "mm" }]);
+    const inMm = { ...BAR, lengthValue: 0.05, lengthUnit: "mm" };
+    expect(state.annotations).toEqual([inMm]);
     undo();
     expect(state.annotations).toEqual([typed]);
     undo();

@@ -7,11 +7,13 @@
 import {
   anchorFromFigure,
   imageContextAt,
+  imageContextOf,
   type HitFigure,
   type UserAnno,
 } from "../../interaction/figure-hit";
 import type {
   Annotation,
+  BarLength,
   ImageAnchor,
   ScaleBarAnnotation,
   SymbolAnnotation,
@@ -20,6 +22,8 @@ import type {
 import type { DefaultScalebarStyle } from "../../model/default-scalebar-style";
 import type { DefaultSymbolStyle } from "../../model/default-symbol-style";
 import type { DefaultTextStyle } from "../../model/default-text-style";
+import type { Corner } from "../../model/global-style";
+import { fittingLength, isBarTooLong } from "../../render/scalebar";
 
 type PointAnnotation = TextAnnotation | SymbolAnnotation;
 
@@ -107,25 +111,84 @@ export function newSymbol(
     strokeWidthPx: style.strokeWidthPx,
     fillMode: style.fillMode,
     strokeStyle: style.strokeStyle,
+    ...(style.halo === true ? { halo: true } : {}),
     ...imageBinding(fx, fy, hit),
   };
 }
 
-/** Bound to the image as well as the panel: the calibration is the image's. */
+/**
+ * The length that a new bar gets: the chosen one if the picture is as wide,
+ * otherwise a round one that fits it. Null when the panel's image has no scale.
+ */
+export function newBarLength(
+  panelId: string,
+  { lengthValue, lengthUnit }: DefaultScalebarStyle,
+  hit: HitFigure,
+): BarLength | null {
+  const ctx = imageContextOf(panelId, hit);
+  if (ctx === null) return null;
+  const { panelRect, image } = ctx;
+  const { transform } = ctx.panel;
+  const fitting = fittingLength(panelRect, transform, image, lengthUnit);
+  if (fitting === null || lengthValue === null) return fitting;
+  const chosen = { lengthValue, lengthUnit };
+  return isBarTooLong(chosen, panelRect, transform, image) ? fitting : chosen;
+}
+
+// Where a bar goes when its corner is taken: beside it first, then across.
+const OTHER_CORNERS: Record<Corner, readonly Corner[]> = {
+  br: ["bl", "tr", "tl"],
+  bl: ["br", "tl", "tr"],
+  tr: ["tl", "br", "bl"],
+  tl: ["tr", "bl", "br"],
+};
+
+/** The first corner without another bar or the panel's letter, if there is one. */
+function freeCorner(
+  panelId: string,
+  wanted: Corner,
+  { annotations, globalStyle }: HitFigure["figure"],
+): Corner {
+  const { letters, scalebar } = globalStyle;
+  const taken = new Set(
+    annotations.flatMap((a) =>
+      a.kind === "scalebar" && a.panelId === panelId
+        ? [a.cornerOverride ?? scalebar.corner]
+        : [],
+    ),
+  );
+  const free = [wanted, ...OTHER_CORNERS[wanted]].filter((c) => !taken.has(c));
+  // The wanted corner may have the letter in it: that was the user's choice.
+  if (free[0] === wanted) return wanted;
+  const besideLetter = free.find(
+    (c) => !letters.enabled || c !== letters.corner,
+  );
+  return besideLetter ?? free[0] ?? wanted;
+}
+
+/**
+ * Bound to the image as well as the panel: the calibration is the image's.
+ * `length` is what the user typed for this bar. Null when the panel has no
+ * image, or one without a scale and no length was given.
+ */
 export function newScaleBar(
   panelId: string,
-  imageId: string,
   style: DefaultScalebarStyle,
-): ScaleBarAnnotation {
+  hit: HitFigure,
+  length: BarLength | null = newBarLength(panelId, style, hit),
+): ScaleBarAnnotation | null {
+  const imageId = imageContextOf(panelId, hit)?.imageId;
+  if (imageId === undefined || length === null) return null;
+  const { figure } = hit;
+  const wanted = style.cornerOverride ?? figure.globalStyle.scalebar.corner;
   return {
     id: newAnnoId(),
     kind: "scalebar",
     z: Z_SCALEBAR,
     panelId,
     imageId,
-    lengthValue: style.lengthValue,
-    lengthUnit: style.lengthUnit,
-    cornerOverride: style.cornerOverride,
+    ...length,
+    cornerOverride: freeCorner(panelId, wanted, figure),
   };
 }
 
@@ -133,7 +196,7 @@ export function newScaleBar(
  * The patch that moves an annotation by `(dx, dy)` figure px, and binds it to
  * the image it is now on, or to none. Bound to an image it isn't on, it would
  * jump there as soon as that image is drawn differently. Null for a scale bar,
- * which has a corner instead of a point.
+ * which has a corner instead of a point (`nearestCorner`).
  */
 export function movePatch(
   a: UserAnno,

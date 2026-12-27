@@ -16,6 +16,7 @@ import { sendOverlay } from "../export/overlay-tiles";
 import { changedOnDisk } from "../image/changed-on-disk";
 import { oneMessage } from "../image/picked-files";
 import type { ImageLoadStatus } from "../image/working-copy-store";
+import { barsTooLong, hitFigureOf } from "../interaction/figure-hit";
 import { placedPoolImages } from "../model/canvas-dims";
 import { messageOf } from "../model/message-of";
 import { whatChanged, withFile } from "../model/original-file";
@@ -23,6 +24,7 @@ import type { ImagePoolItem } from "../model/pool";
 import type { Figure } from "../model/types";
 import { exportLayout } from "../render/export-layout";
 import { computeExportScale } from "../render/export-scale";
+import { barLabel } from "../render/scalebar";
 
 export type ExportStatus =
   | { kind: "idle" }
@@ -256,6 +258,11 @@ export function useFigureExport({
     }
     const originals = readyOriginals();
     if (originals === null) return;
+    const tooLong = tooLongSentences(figure, pool);
+    if (tooLong.length > 0) {
+      pushToast({ kind: "error", message: oneMessage(tooLong) });
+      return;
+    }
     const { label } = FORMATS[format];
     const current: Run = { exportId: crypto.randomUUID(), canceled: false };
     runRef.current = current;
@@ -303,6 +310,24 @@ function readableSentence(
     `${filename} can be read again and has been loaded. Check the figure, then export again.`,
     ...whatChanged(item, withFile(item, { ...header, filePath, mime })),
   ].join(" ");
+}
+
+/** What to say about each scale bar that is longer than its picture. */
+function tooLongSentences(
+  figure: Figure,
+  pool: Map<string, ImagePoolItem>,
+): string[] {
+  const { annotations, globalStyle } = figure;
+  return barsTooLong(hitFigureOf(figure, pool)).map(({ bar, image }) => {
+    const letter = annotations.find(
+      (a) => a.kind === "letter" && a.panelId === bar.panelId,
+    );
+    const name =
+      globalStyle.letters.enabled && letter?.kind === "letter" && letter.text
+        ? `panel ${letter.text} (${image.filename})`
+        : image.filename;
+    return `Export stopped: the scale bar of ${barLabel(bar)} on ${name} is longer than the picture. Shorten it, then export again.`;
+  });
 }
 
 /** The images with a scale bar whose typed scale may not fit their file. */
