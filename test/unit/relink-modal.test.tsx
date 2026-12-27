@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { RelinkModal } from "../../src/renderer/components/Modals/RelinkModal";
 import type { OpenedImageDto, OpenImagesResult } from "../../src/preload/api";
 
@@ -21,46 +21,111 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function open() {
-  const onRelinked = vi.fn();
+function open(count = 1) {
+  const onLocated = vi.fn();
+  const onClose = vi.fn();
+  const missing = ["a", "b"].slice(0, count).map((id) => ({
+    imageId: id,
+    filename: id === "a" ? "cells.tif" : "nerve.tif",
+    attemptedPaths: [`/old/${id}.tif`],
+  }));
   render(
-    <RelinkModal
-      missing={[
-        {
-          imageId: "a",
-          filename: "cells.tif",
-          attemptedPaths: ["/old/cells.tif"],
-        },
-      ]}
-      onRelinked={onRelinked}
-      onClose={() => {}}
-    />,
+    <RelinkModal missing={missing} onLocated={onLocated} onClose={onClose} />,
   );
-  return onRelinked;
+  return { onLocated, onClose };
 }
 
 const locate = () => screen.getByTestId<HTMLButtonElement>("relink-locate-a");
 const done = () => screen.getByTestId<HTMLButtonElement>("relink-done");
 
-async function pick(answer: () => Promise<OpenImagesResult>): Promise<void> {
-  vi.stubGlobal("api", { openImages: answer });
+async function pick(answer: () => Promise<OpenImagesResult>) {
+  const openImages = vi.fn(answer);
+  vi.stubGlobal("api", { openImages });
   await act(async () => {
     fireEvent.click(locate());
     await Promise.resolve();
   });
+  return openImages;
 }
+const finds = (file: OpenedImageDto) => () =>
+  Promise.resolve({ canceled: false as const, files: [file], refused: [] });
 
 describe("RelinkModal", () => {
-  it("hands on what the located file holds", async () => {
-    const onRelinked = open();
-    await pick(() =>
-      Promise.resolve({ canceled: false, files: [FOUND], refused: [] }),
-    );
+  it("hands on a located file at once, so that no way out can lose it", async () => {
+    const { onLocated, onClose } = open(2);
+    await pick(finds(FOUND));
+    expect(onLocated.mock.calls).toEqual([["a", FOUND]]);
+    expect(done().disabled).toBe(false);
     fireEvent.click(done());
-    expect(onRelinked).toHaveBeenCalledWith(
-      [{ imageId: "a", file: FOUND }],
-      [],
-    );
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onLocated).toHaveBeenCalledOnce();
+  });
+
+  it("asks for the image by its name, and shows which file was picked", async () => {
+    open(2);
+    const openImages = await pick(finds(FOUND));
+    expect(openImages).toHaveBeenCalledWith("cells.tif");
+    const row = screen.getByRole("row", { name: /cells\.tif/ });
+    const chosen = within(row).getByText("cells-v2.tif");
+    expect(chosen.title).toBe("/new/cells-v2.tif");
+  });
+
+  it("lets a wrong pick be changed", async () => {
+    const { onLocated } = open();
+    await pick(finds({ ...FOUND, filePath: "/new/wrong.tif", pages: 9 }));
+    expect(locate().textContent).toBe("Change…");
+    await pick(finds(FOUND));
+    expect(onLocated).toHaveBeenLastCalledWith("a", FOUND);
+    expect(screen.queryByText("wrong.tif")).toBeNull();
+    // It was about the wrong file.
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("says what an image that isn't located means for an export", () => {
+    open();
+    const dialog = screen.getByRole("dialog", {
+      name: "Locate missing images",
+    });
+    expect(dialog.textContent).toMatch(/can’t be exported/);
+    expect(screen.queryByText("Skip")).toBeNull();
+  });
+
+  describe("by keyboard", () => {
+    it("has the focus from the start and gives it back", () => {
+      const before = document.createElement("button");
+      document.body.append(before);
+      before.focus();
+      const { unmount } = render(
+        <RelinkModal missing={[]} onLocated={vi.fn()} onClose={vi.fn()} />,
+      );
+      expect(document.activeElement).toBe(screen.getByRole("dialog"));
+      unmount();
+      expect(document.activeElement).toBe(before);
+      before.remove();
+    });
+
+    it("keeps Tab inside", () => {
+      open();
+      const tab = (shiftKey: boolean) =>
+        fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey });
+      done().focus();
+      expect(tab(false)).toBe(false);
+      expect(document.activeElement).toBe(locate());
+      expect(tab(true)).toBe(false);
+      expect(document.activeElement).toBe(done());
+      // In between, the browser moves it.
+      expect(tab(true)).toBe(true);
+    });
+
+    it("Esc closes it, and nothing behind it hears of that", () => {
+      const { onClose } = open();
+      const behind = vi.fn();
+      window.addEventListener("keydown", behind);
+      fireEvent.keyDown(locate(), { key: "Escape" });
+      window.removeEventListener("keydown", behind);
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(behind).not.toHaveBeenCalled();
+    });
   });
 
   it("says that only the first page of a located file is used (D5)", async () => {
@@ -114,11 +179,11 @@ describe("RelinkModal", () => {
       "no answer",
     ],
   ])("after %s the image can be located again", async (_, answer, shown) => {
-    open();
+    const { onLocated } = open();
     await pick(answer);
     expect(screen.queryByRole("alert")?.textContent).toBe(shown);
     expect(locate().textContent).toBe("Locate…");
     expect(locate().disabled).toBe(false);
-    expect(done().disabled).toBe(true);
+    expect(onLocated).not.toHaveBeenCalled();
   });
 });

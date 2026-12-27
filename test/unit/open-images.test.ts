@@ -50,6 +50,29 @@ function pick(names: string[], probe: Probe) {
 }
 
 describe("pickAndProbeImages", () => {
+  it.each([
+    [undefined, "Add images to figure", ["openFile", "multiSelections"]],
+    ["cells.tif", "Locate cells.tif", ["openFile"]],
+  ])(
+    "asked to locate %s, it titles its dialog %s",
+    async (locate, title, properties) => {
+      const showOpenDialog = vi.fn<PickAndProbeInput["showOpenDialog"]>(() =>
+        Promise.resolve({ canceled: true, filePaths: [] }),
+      );
+      await pickAndProbeImages({
+        parentWindow: null,
+        showOpenDialog,
+        probe: probeImage,
+        locate,
+      });
+      // A Mac shows no title there, only the message.
+      expect(showOpenDialog).toHaveBeenCalledWith(
+        null,
+        expect.objectContaining({ title, message: title, properties }),
+      );
+    },
+  );
+
   it("returns canceled when the dialog is canceled", async () => {
     const r = await pickAndProbeImages({
       parentWindow: null,

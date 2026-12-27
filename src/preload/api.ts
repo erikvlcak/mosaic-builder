@@ -410,7 +410,11 @@ export interface MosaicApi {
   /** `startExport` or `finishExport` then gives `canceled`. */
   cancelExport(exportId: string): void;
   onExportProgress(handler: (progress: ExportProgress) => void): () => void;
-  openImages(): Promise<OpenImagesResult>;
+  /**
+   * Asks for images to add. With `locate`, the file name of a missing image, it
+   * asks for that one file.
+   */
+  openImages(locate?: string): Promise<OpenImagesResult>;
   /** Null when the user cancels. */
   pickFolder(): Promise<string | null>;
   /** What lies directly in the folder. Never rejects. */

@@ -987,6 +987,70 @@ body {
   line-height: 1.5;
 }
 
+.dialog:focus {
+  outline: none;
+}
+
+.relink {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(560px, 100vw - 32px);
+  max-height: 80vh;
+  padding: 20px;
+}
+.relink-list {
+  min-height: 0;
+  overflow-y: auto;
+  /* The system's own scrollbar is light in both themes. */
+  scrollbar-color: var(--c-border-strong) transparent;
+}
+.relink-list table {
+  width: 100%;
+  /* Or one long name would make the window as wide as the app. */
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.relink-list :is(th, td) {
+  padding: 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--c-divider);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.relink-list th {
+  position: sticky;
+  top: 0;
+  font-weight: 500;
+  color: var(--c-text-muted);
+  background: var(--c-surface);
+}
+.relink-list :is(th, td):last-child {
+  width: 104px;
+  text-align: right;
+}
+.relink-located {
+  color: var(--c-success);
+}
+.relink-missing {
+  color: var(--c-danger);
+}
+.relink-note {
+  margin: 10px 0 0;
+  font-size: 12px;
+  white-space: pre-line;
+}
+.relink-note:not(.relink-missing) {
+  color: var(--c-text-muted);
+}
+.relink-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
 .calibration-view {
   display: flex;
   /* What else the window holds has to stay in sight in a small app window. */

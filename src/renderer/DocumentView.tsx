@@ -998,6 +998,27 @@ export const DocumentView = memo(function DocumentView({
     flushFieldCommit();
     return commitHistory();
   }, [flushFieldCommit, commitHistory]);
+  /** The images as they were before the open window located them. */
+  const beforeLocatingRef = useRef(new Map<string, ImagePoolItem>());
+  const onLocated = useCallback(
+    (imageId: string, file: OriginalFile) => {
+      const now = stateRef.current.pool.find((p) => p.id === imageId);
+      if (now === undefined) return;
+      const before = beforeLocatingRef.current.get(imageId) ?? now;
+      beforeLocatingRef.current.set(imageId, before);
+      dispatch(relinkPoolImage(imageId, file, before));
+      // A new path loads by itself once the pool has it, and asking here would
+      // still load the old one. Under the same path only the file came back,
+      // which the pool can't show.
+      if (now.filePath === file.filePath) reloadPictures([imageId]);
+      const notes = relinkNotes([before], currentState().pool);
+      if (notes.length > 0) {
+        pushToast({ kind: "warning", message: oneMessage(notes) });
+      }
+    },
+    [dispatch, reloadPictures, currentState, pushToast],
+  );
+
   const isModalOpen =
     calibratingImageId !== null ||
     croppingPanelId !== null ||
@@ -1802,29 +1823,11 @@ export const DocumentView = memo(function DocumentView({
           {missingImages.length > 0 && (
             <RelinkModal
               missing={missingImages}
-              onClose={() => setMissingImages([])}
-              onRelinked={(resolutions, stillMissing) => {
-                // A new path loads by itself once the pool has it, and asking
-                // here would still load the old one. Under the same path only
-                // the file came back, which the pool can't show.
-                const { pool } = stateRef.current;
-                const samePath = resolutions.filter((r) =>
-                  pool.some(
-                    (p) => p.id === r.imageId && p.filePath === r.file.filePath,
-                  ),
-                );
-                // Persist the new path/dims/mime into FigureState so the next save
-                // records the relinked location instead of the stale broken path.
-                for (const r of resolutions) {
-                  dispatch(relinkPoolImage(r.imageId, r.file));
-                }
-                reloadPictures(samePath.map((r) => r.imageId));
-                const notes = relinkNotes(pool, history.current().pool);
-                if (notes.length > 0) {
-                  pushToast({ kind: "warning", message: oneMessage(notes) });
-                }
-                setMissingImages(stillMissing);
+              onClose={() => {
+                beforeLocatingRef.current.clear();
+                setMissingImages([]);
               }}
+              onLocated={onLocated}
             />
           )}
         </div>
