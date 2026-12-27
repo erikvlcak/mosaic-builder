@@ -1,10 +1,11 @@
-import type { Dispatch } from "react";
+import { useMemo, type Dispatch } from "react";
 import type { FigureState } from "../../model/figure-state";
 import type { FigureAction } from "../../model/figure-actions";
 import { setPanelHidden, deletePanel } from "../../model/figure-actions";
 import type { Annotation } from "../../model/annotations";
 import type { Panel, PanelTransform } from "../../model/panels";
 import type { ImagePoolItem } from "../../model/pool";
+import { labelsOutOfView } from "../../model/relocate-anno";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
 import type { DefaultSymbolStyle } from "../../model/default-symbol-style";
 import type { DefaultTextStyle } from "../../model/default-text-style";
@@ -106,6 +107,7 @@ export function PropertiesPanel({
   onAddImages,
   onEditGlobalLetterStyle,
 }: Props): JSX.Element {
+  const outOfView = useMemo(() => labelsOutOfView(state), [state]);
   let title: string;
   let subtitle: string | null = null;
   let body: JSX.Element;
@@ -131,7 +133,7 @@ export function PropertiesPanel({
     const overview =
       selectedAnnotationIds !== undefined && onSelectionChange !== undefined ? (
         <AnnotationOverview
-          annotations={state.annotations}
+          annotations={state.annotations.filter((a) => !outOfView.has(a.id))}
           selectedAnnotationIds={selectedAnnotationIds}
           onSelectionChange={onSelectionChange}
         />
@@ -141,6 +143,7 @@ export function PropertiesPanel({
       body: (
         <>
           {overview}
+          <OutOfViewNote count={outOfView.size} />
           <p
             data-testid="style-pointer"
             style={{
@@ -235,16 +238,22 @@ export function PropertiesPanel({
     // Double-click-to-edit is otherwise undiscoverable; teach it while a panel
     // is merely selected.
     subtitle = `${where} — double-click panel to pan & zoom`;
+    const hiddenHere = state.annotations.filter(
+      (a) => a.imageId === focusedPanel.imageId && outOfView.has(a.id),
+    ).length;
     body = (
-      <PanelPropertiesForm
-        panel={panelWithTransform}
-        letterOverrideText={letterOverrideText}
-        letterOverride={letterOverride}
-        dispatch={dispatch}
-        commit={commit}
-        onCalibrate={onCalibrate}
-        onCrop={onCrop}
-      />
+      <>
+        <OutOfViewNote count={hiddenHere} />
+        <PanelPropertiesForm
+          panel={panelWithTransform}
+          letterOverrideText={letterOverrideText}
+          letterOverride={letterOverride}
+          dispatch={dispatch}
+          commit={commit}
+          onCalibrate={onCalibrate}
+          onCrop={onCrop}
+        />
+      </>
     );
   } else if (focusedPanel !== undefined) {
     // Empty panel — no image, no transform. Hide / Delete live here.
@@ -352,6 +361,27 @@ export function PropertiesPanel({
       </div>
       {body}
     </aside>
+  );
+}
+
+function OutOfViewNote({ count }: { count: number }): JSX.Element | null {
+  if (count === 0) return null;
+  const text =
+    count === 1
+      ? "1 label is hidden, because its spot of the picture is cropped away or out of view."
+      : `${count} labels are hidden, because their spots of the picture are cropped away or out of view.`;
+  return (
+    <p
+      data-testid="labels-out-of-view"
+      style={{
+        margin: 0,
+        fontSize: 12,
+        color: "var(--c-text-muted)",
+        lineHeight: 1.4,
+      }}
+    >
+      {text}
+    </p>
   );
 }
 

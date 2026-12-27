@@ -19,7 +19,8 @@
   "include": [
     "src/preload/**/*.ts",
     "src/renderer/basename.ts",
-    "src/renderer/model/**/*.ts"
+    "src/renderer/model/**/*.ts",
+    "src/renderer/symbols/**/*.ts"
   ],
   "exclude": ["src/renderer/model/figure-derivations.ts"]
 }

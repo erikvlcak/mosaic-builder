@@ -71,6 +71,63 @@ describe("PropertiesPanel routes by selection", () => {
     expect(screen.queryByLabelText("Size (pt)")).toBeNull();
   });
 
+  it("says how many labels are out of view, for the figure and for a picture", () => {
+    const fresh = initialFigureState();
+    const panel: Panel = {
+      ...fresh.panels[0]!,
+      imageId: "img1",
+      transform: { ...transform, crop: { x: 0, y: 0, w: 0.5, h: 1 } },
+    };
+    const label = {
+      kind: "text" as const,
+      x: 0,
+      y: 0,
+      text: "hi",
+      font: "Arial",
+      sizePt: 12,
+      bold: false,
+      italic: false,
+      color: "#000000",
+      z: 1,
+      imageId: "img1",
+      panelId: panel.id,
+    };
+    const state = {
+      ...POOLED_STATE,
+      panels: [panel, ...fresh.panels.slice(1)],
+      annotations: [
+        { ...label, id: "seen", anchor: { imgU: 0.2, imgV: 0.5 } },
+        { ...label, id: "cropped", anchor: { imgU: 0.9, imgV: 0.5 } },
+      ],
+    };
+    const onSelectionChange = vi.fn();
+    const view = (focusedPanel: Panel | undefined): JSX.Element => (
+      <PropertiesPanel
+        state={state}
+        focusedPanel={focusedPanel}
+        selectedAnno={undefined}
+        selectedAnnotationIds={new Set<string>()}
+        onSelectionChange={onSelectionChange}
+        dispatch={vi.fn()}
+        commit={{ markDirty: vi.fn(), flush: vi.fn() }}
+        onCalibrate={() => {}}
+        onCrop={() => {}}
+      />
+    );
+    const { rerender } = render(view(undefined));
+    const note = (): string | null =>
+      screen.queryByTestId("labels-out-of-view")?.textContent ?? null;
+    expect(note()).toMatch(/^1 label is hidden/);
+    // What can't be seen must not be deleted with the rest.
+    fireEvent.click(screen.getByTestId("anno-overview-select-text"));
+    expect(onSelectionChange).toHaveBeenCalledWith(new Set(["seen"]));
+
+    rerender(view(panel));
+    expect(note()).toMatch(/^1 label is hidden/);
+    rerender(view(state.panels[1]));
+    expect(note()).toBeNull();
+  });
+
   it("shows the getting-started card on a fresh figure (empty pool + no annotations)", () => {
     render(
       <PropertiesPanel

@@ -6,6 +6,7 @@ import type {
 } from "./types";
 import type { FigureState } from "./figure-state";
 import { DEFAULT_TRANSFORM } from "./panels";
+import { labelsOutOfView } from "./relocate-anno";
 import { labelForPattern } from "../render/letters";
 
 export interface DeriveOptions {
@@ -74,8 +75,10 @@ export function deriveFigure(state: FigureState, opts: DeriveOptions): Figure {
   // disappear from the export alongside their host. Scale bars get
   // `resolvedPanelId` for renderer convenience.
   const panelIds = new Set(visiblePanels.map((p) => p.id));
+  const outOfView = labelsOutOfView(state);
   const userAnnos: ResolvedAnnotation[] = state.annotations
     .filter((a) => a.panelId === undefined || panelIds.has(a.panelId))
+    .filter((a) => !outOfView.has(a.id))
     .map((a) => {
       if (a.kind === "scalebar") {
         return { ...a, resolvedPanelId: a.panelId };

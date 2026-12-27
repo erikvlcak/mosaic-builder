@@ -1508,7 +1508,7 @@ describe("figureReducer (M6 annotations)", () => {
     expect(ids).toEqual(["global", "keep"]);
   });
 
-  it("MERGE_CELLS prunes annotations bound to the now-merged sub-panels (2.5)", () => {
+  it("MERGE_CELLS keeps the labels of the merged panels, on the new one (2.5)", () => {
     let s = initialFigureState(); // 2x2
     const a = panelIdAt(s, 0, 0);
     const b = panelIdAt(s, 0, 1);
@@ -1522,11 +1522,14 @@ describe("figureReducer (M6 annotations)", () => {
         { row: 0, col: 1 },
       ]),
     );
-    // Both annotations were bound to ids that no longer exist → pruned.
-    expect(s.annotations).toEqual([]);
+    const merged = s.panels.find((p) => p.colSpan === 2)!;
+    expect(s.annotations.map((x) => [x.id, x.panelId])).toEqual([
+      ["onA", merged.id],
+      ["onB", merged.id],
+    ]);
   });
 
-  it("UNMERGE_PANEL prunes annotations bound to the old merged panel (2.5)", () => {
+  it("UNMERGE_PANEL keeps the labels of the merged panel, on a new one (2.5)", () => {
     let s = initialFigureState();
     s = figureReducer(
       s,
@@ -1539,8 +1542,7 @@ describe("figureReducer (M6 annotations)", () => {
     s = figureReducer(s, addAnnotation(textAnno("onMerged", merged.id)));
     expect(s.annotations).toHaveLength(1);
     s = figureReducer(s, unmergePanelAction(merged.id));
-    // The merged id is gone; its annotation is pruned rather than dangling.
-    expect(s.annotations).toEqual([]);
+    expect(s.annotations.map((x) => x.panelId)).toEqual([panelIdAt(s, 0, 0)]);
   });
 
   it("REMOVE_FROM_POOL drops scale-bar annotations on affected panel; keeps text/symbol/box", () => {

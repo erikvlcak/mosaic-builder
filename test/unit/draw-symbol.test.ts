@@ -176,6 +176,22 @@ describe("drawSymbol", () => {
     },
   );
 
+  it.each([
+    ["shape-speech-bubble", true, 1],
+    ["shape-speech-bubble", undefined, 0],
+    // It was mirrored as another shape. An arrow's angle says it all.
+    ["arrow-filled-right", true, 0],
+  ])("%s, mirrored: %s", (symbolId, mirrored, times) => {
+    const ctx = makeRecorder();
+    const symbol = arrow({
+      symbolId,
+      ...(mirrored === undefined ? {} : { mirrored }),
+    });
+    drawAnnotations(ctx, figWithSymbol([symbol]), EMPTY_DEPS);
+    const flips = ctx.calls.filter((c) => c.op === "scale" && c.args[0] === -1);
+    expect(flips).toHaveLength(times);
+  });
+
   it("filled symbol fills the path and never strokes", () => {
     const ctx = makeRecorder();
     const fig = figWithSymbol([

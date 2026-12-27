@@ -34,7 +34,7 @@ import type { ImagePoolItem } from "../model/pool";
 import type { PanelRect } from "./coords";
 import type { DrawCtx } from "./draw-figure";
 import { placeScaleBar } from "./scalebar";
-import { lineHeight, textLines } from "./text-lines";
+import { fontString, lineHeight, textLines } from "../model/text-size";
 import { SYMBOL_LIBRARY_BY_ID } from "../symbols/library";
 
 export interface AnnotationDrawDeps {
@@ -79,20 +79,6 @@ export function drawAnnotations(
       }
     }
   }
-}
-
-function fontString(opts: {
-  bold?: boolean;
-  italic?: boolean;
-  sizePx: number;
-  family: string;
-}): string {
-  const parts: string[] = [];
-  if (opts.italic) parts.push("italic");
-  if (opts.bold) parts.push("bold");
-  parts.push(`${opts.sizePx}px`);
-  parts.push(opts.family);
-  return parts.join(" ");
 }
 
 /**
@@ -294,6 +280,7 @@ function drawSymbol(ctx: DrawCtx, a: SymbolAnnotation): void {
   ctx.save();
   ctx.translate(a.x, a.y);
   ctx.rotate((a.rotationDeg * Math.PI) / 180);
+  if (a.mirrored === true && def.symmetry === undefined) ctx.scale(-1, 1);
   // Library viewport is 100×100 with center at (50,50). Scale to sizePx,
   // then translate by -50,-50 so the symbol's center sits where the user
   // placed it. Order matters: scale BEFORE the -50,-50 translate so the
