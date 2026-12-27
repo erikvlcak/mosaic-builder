@@ -1,7 +1,12 @@
 import type { Dispatch } from "react";
-import type { ScaleBarAnnotation } from "../../model/annotations";
+import type { BarLength, ScaleBarAnnotation } from "../../model/annotations";
 import type { FigureAction } from "../../model/figure-actions";
-import { updateAnnotation, removeAnnotation } from "../../model/figure-actions";
+import {
+  canMeasure,
+  removeAnnotation,
+  updateAnnotation,
+} from "../../model/figure-actions";
+import type { ImagePoolItem } from "../../model/pool";
 import type { Corner } from "../../model/global-style";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
 import { withUnit } from "../../render/scalebar";
@@ -15,14 +20,33 @@ export const LENGTH_UNITS = [
   { value: "px", label: "px" },
 ] as const;
 
+export type LengthUnits = readonly (typeof LENGTH_UNITS)[number][];
+
+/**
+ * The units to choose from. Without a scale, only the pixels of the image can
+ * be counted. The unit a bar has already is always there, or the list would
+ * show another one: the panel can get an image without a scale later.
+ */
+export const unitsFor = (
+  image: ImagePoolItem | undefined,
+  current?: BarLength["lengthUnit"],
+): LengthUnits =>
+  LENGTH_UNITS.filter(
+    ({ value }) =>
+      image === undefined || value === current || canMeasure(image, value),
+  );
+
 interface Props {
   anno: ScaleBarAnnotation;
+  /** The image that the bar measures. */
+  image?: ImagePoolItem | undefined;
   dispatch: Dispatch<FigureAction>;
   commit: FieldCommit;
 }
 
 export function ScalebarAnnoForm({
   anno,
+  image,
   dispatch,
   commit,
 }: Props): JSX.Element {
@@ -45,7 +69,7 @@ export function ScalebarAnnoForm({
       <SelectField
         label="Unit"
         value={anno.lengthUnit}
-        options={LENGTH_UNITS}
+        options={unitsFor(image, anno.lengthUnit)}
         onChange={(lengthUnit) => patch(withUnit(anno, lengthUnit), true)}
       />
       <CornerField

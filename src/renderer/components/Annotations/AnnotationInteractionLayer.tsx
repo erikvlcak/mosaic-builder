@@ -33,11 +33,13 @@ import {
 } from "react";
 import type { Dispatch } from "react";
 import type { Figure } from "../../model/types";
-import { LENGTH_UNITS } from "../Properties/ScalebarAnnoForm";
+import { unitsFor, type LengthUnits } from "../Properties/ScalebarAnnoForm";
+import { ScaleBarPopover } from "./ScaleBarPopover";
 import type { BarLength, SymbolAnnotation } from "../../model/annotations";
 import type { FigureAction } from "../../model/figure-actions";
 import {
   addAnnotation,
+  canMeasure,
   updateAnnotation,
   removeAnnotation,
 } from "../../model/figure-actions";
@@ -68,7 +70,6 @@ import {
   type UserAnno,
 } from "../../interaction/figure-hit";
 import { useSpaceHeld } from "../../interaction/InteractionContext";
-import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 import {
   movePatch,
   newBarLength,
@@ -185,8 +186,13 @@ interface Props {
    * whose image is not yet calibrated. The parent opens the calibration modal
    * for that image and, on success, places the requested bar. When provided,
    * this replaces the old dead-end error banner for the uncalibrated case.
+   * `keepArmed` is for the time after the bar, as for one placed at once.
    */
-  onRequestCalibration?: (imageId: string, panelId: string) => void;
+  onRequestCalibration?: (
+    imageId: string,
+    panelId: string,
+    keepArmed: boolean,
+  ) => void;
 }
 
 interface DragState {
@@ -248,6 +254,8 @@ interface DragState {
 }
 
 interface PendingScalebar {
+  /** A new one for every click, so that its window starts anew. */
+  id: string;
   panelId: string;
   /** CSS px relative to the layer (for popover positioning). */
   cssX: number;
@@ -256,7 +264,7 @@ interface PendingScalebar {
   keepArmed: boolean;
   /** What the popover started with. Only another length is the user's choice. */
   offered: BarLength | null;
-  lengthUnit: BarLength["lengthUnit"];
+  units: LengthUnits;
 }
 
 interface PendingText {
@@ -417,19 +425,11 @@ export const AnnotationInteractionLayer = forwardRef<
   const lastSnapBucketRef = useRef<{ dx: number; dy: number } | null>(null);
   const [pendingScalebar, setPendingScalebar] =
     useState<PendingScalebar | null>(null);
-  const documentActive = useDocumentActive();
   const [pendingText, setPendingText] = useState<PendingText | null>(null);
   // Controlled value for the inline text input. Mirroring it in React state
   // (instead of relying on the DOM input's defaultValue) makes the commit
   // path immune to focus loss / blur racing the keydown.
   const [pendingTextValue, setPendingTextValue] = useState<string>("");
-  /**
-   * Edit buffer for the popover's length input. Stored as a string so the
-   * user can momentarily clear it while retyping (the picker's number value
-   * stays at the last valid parse until Add). Seeded from the picker when
-   * the popover opens (see the setPendingScalebar call site).
-   */
-  const [scalebarLengthDraft, setScalebarLengthDraft] = useState<string>("100");
   /**
    * Transient error banner shown when the scalebar tool clicks an
    * uncalibrated/empty panel. Auto-dismissed after SCALEBAR_ERROR_TTL_MS.
@@ -469,21 +469,6 @@ export const AnnotationInteractionLayer = forwardRef<
       }
     };
   }, []);
-
-  // Esc unwind, popover level: while the scale-bar popover is open, Esc
-  // closes it (even from its own inputs) and is consumed before the global
-  // handlers — one level per press.
-  useEffect(() => {
-    if (pendingScalebar === null || !documentActive) return;
-    function onKeyDown(e: KeyboardEvent): void {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopPropagation();
-      setPendingScalebar(null);
-    }
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [pendingScalebar, documentActive]);
 
   const hit: HitFigure = { figure, panelRectsById, imagesById };
   useImperativeHandle(
@@ -574,7 +559,6 @@ export const AnnotationInteractionLayer = forwardRef<
     if (activeTool === "scalebar") {
       const panelId = panelAt(panelRectsById, c.fx, c.fy);
       if (panelId === null) return;
-      // Verify the panel has an image AND the image is calibrated.
       const panel = figure.panels.find((p) => p.panelId === panelId);
       if (panel === undefined || panel.kind !== "image") {
         console.warn(
@@ -585,13 +569,16 @@ export const AnnotationInteractionLayer = forwardRef<
         return;
       }
       const img = imagesById.get(panel.imageId);
-      if (img === undefined || img.calibration === undefined) {
+      if (
+        img === undefined ||
+        !canMeasure(img, defaultScalebarStyle.lengthUnit)
+      ) {
         // Uncalibrated image: instead of dead-ending, open the calibration
         // flow for this image. The parent stashes the pending placement and
         // places the bar once calibration succeeds. Fall back to the error
         // banner only when no calibration entry point is wired.
         if (onRequestCalibration !== undefined && panel.panelId !== undefined) {
-          onRequestCalibration(panel.imageId, panel.panelId);
+          onRequestCalibration(panel.imageId, panel.panelId, e.shiftKey);
           return;
         }
         flashScalebarError(
@@ -601,15 +588,14 @@ export const AnnotationInteractionLayer = forwardRef<
         );
         return;
       }
-      const offered = newBarLength(panelId, defaultScalebarStyle, hit);
-      setScalebarLengthDraft(String(offered?.lengthValue ?? ""));
       setPendingScalebar({
+        id: newAnnoId(),
         panelId,
         cssX: c.cssX,
         cssY: c.cssY,
         keepArmed: e.shiftKey,
-        offered,
-        lengthUnit: offered?.lengthUnit ?? defaultScalebarStyle.lengthUnit,
+        offered: newBarLength(panelId, defaultScalebarStyle, hit),
+        units: unitsFor(img),
       });
       return;
     }
@@ -1117,16 +1103,13 @@ export const AnnotationInteractionLayer = forwardRef<
   // SCALEBAR POPOVER COMMIT
   // -------------------------------------------------------------------
 
-  function commitScalebar(): void {
+  function commitScalebar(length: BarLength): void {
     if (pendingScalebar === null) return;
-    const lengthValue = parseFloat(scalebarLengthDraft);
-    if (!Number.isFinite(lengthValue) || lengthValue <= 0) return;
-    const { panelId, offered, lengthUnit } = pendingScalebar;
-    const length = { lengthValue, lengthUnit };
+    const { panelId, offered } = pendingScalebar;
     // Sync the picker so subsequent placements remember this length.
     if (
-      lengthValue !== offered?.lengthValue ||
-      lengthUnit !== offered.lengthUnit
+      length.lengthValue !== offered?.lengthValue ||
+      length.lengthUnit !== offered.lengthUnit
     ) {
       onDefaultScalebarStyleChange({ ...defaultScalebarStyle, ...length });
     }
@@ -1739,69 +1722,21 @@ export const AnnotationInteractionLayer = forwardRef<
         />
       )}
 
-      {/* Scale-bar popover: length + unit + Add. */}
       {pendingScalebar !== null && (
-        <div
-          data-testid="anno-scalebar-popover"
-          data-interactive="true"
-          onPointerDown={(e) => e.stopPropagation()}
-          style={{
-            position: "absolute",
-            left: pendingScalebar.cssX,
-            top: pendingScalebar.cssY,
-            background: "var(--c-surface)",
-            border: "1px solid var(--c-border-strong)",
-            borderRadius: 4,
-            padding: 6,
-            display: "flex",
-            gap: 4,
-            alignItems: "center",
-            fontSize: 12,
-            boxShadow: "0 2px 6px rgba(0,0,0,0.15)",
-            zIndex: 5,
-          }}
-        >
-          <input
-            type="number"
-            min={0}
-            step="any"
-            value={scalebarLengthDraft}
-            onChange={(e) => setScalebarLengthDraft(e.target.value)}
-            style={{ width: 60 }}
-            data-testid="anno-scalebar-length"
-            autoFocus
-          />
-          <select
-            value={pendingScalebar.lengthUnit}
-            onChange={(e) =>
-              setPendingScalebar({
-                ...pendingScalebar,
-                lengthUnit: e.target.value as BarLength["lengthUnit"],
-              })
+        <ScaleBarPopover
+          key={pendingScalebar.id}
+          x={pendingScalebar.cssX}
+          y={pendingScalebar.cssY}
+          offered={
+            pendingScalebar.offered ?? {
+              lengthValue: null,
+              lengthUnit: defaultScalebarStyle.lengthUnit,
             }
-            data-testid="anno-scalebar-unit"
-          >
-            {LENGTH_UNITS.map(({ value, label }) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={commitScalebar}
-            data-testid="anno-scalebar-add"
-          >
-            Add
-          </button>
-          <button
-            type="button"
-            onClick={() => setPendingScalebar(null)}
-            data-testid="anno-scalebar-cancel"
-          >
-            Cancel
-          </button>
-        </div>
+          }
+          units={pendingScalebar.units}
+          onAdd={commitScalebar}
+          onCancel={() => setPendingScalebar(null)}
+        />
       )}
 
       {/* Scalebar error banner: transient cue near the click for the no-op

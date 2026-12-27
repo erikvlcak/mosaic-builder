@@ -1,6 +1,7 @@
 import type { DefaultScalebarStyle } from "../../model/default-scalebar-style";
 import type { Corner } from "../../model/global-style";
 import { NumberField } from "./inputs/NumberField";
+import { LENGTH_UNITS } from "./ScalebarAnnoForm";
 import { SelectField } from "./inputs/SelectField";
 import { CornerField } from "./inputs/CornerField";
 
@@ -12,7 +13,7 @@ interface Props {
   /** Placed images whose image carries a calibration. */
   calibratedCount?: number;
   /** Placed (image-bearing) panels. When both counts are present, a status
-   *  line tells the user how many are ready for a scale bar. */
+   *  line tells the user how many have no scale yet. */
   placedCount?: number;
 }
 
@@ -27,11 +28,12 @@ export function ScalebarPickerPanel({
     onChange({ ...value, ...p });
   }
 
-  const showStatus = calibratedCount !== undefined && placedCount !== undefined;
+  const uncalibrated = (placedCount ?? 0) - (calibratedCount ?? 0);
+  const isOne = uncalibrated === 1;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      {showStatus && (
+      {uncalibrated > 0 && value.lengthUnit !== "px" && (
         <div
           data-testid="scalebar-cal-status"
           style={{
@@ -40,9 +42,10 @@ export function ScalebarPickerPanel({
             lineHeight: 1.4,
           }}
         >
-          {calibratedCount} of {placedCount} placed image
-          {placedCount === 1 ? "" : "s"} calibrated. Click an uncalibrated panel
-          to calibrate it, then place the bar.
+          {uncalibrated} of {placedCount} image{placedCount === 1 ? "" : "s"}{" "}
+          {isOne
+            ? "has no scale yet: a click on it asks for one first."
+            : "have no scale yet: a click on one asks for it first."}
         </div>
       )}
       <NumberField
@@ -57,16 +60,7 @@ export function ScalebarPickerPanel({
       <SelectField
         label="Unit"
         value={value.lengthUnit}
-        options={
-          [
-            { value: "um", label: "µm" },
-            { value: "mm", label: "mm" },
-            // px is the only calibration-independent mode — the user must be
-            // able to pick it up front for an uncalibrated panel, matching
-            // ScalebarAnnoForm's options (kept in sync by a parity test).
-            { value: "px", label: "px" },
-          ] as const
-        }
+        options={LENGTH_UNITS}
         onChange={(lengthUnit) => patch({ lengthUnit })}
       />
       <CornerField

@@ -26,7 +26,7 @@ import {
   unmergePanel,
   type CellCoord,
 } from "./merge";
-import type { Annotation, AnnotationKind } from "./annotations";
+import type { BarLength, Annotation, AnnotationKind } from "./annotations";
 import { withFile, type OriginalFile } from "./original-file";
 import { fileKey, isTreeFile, pathKey } from "./paths";
 import type { Corner as AnnoCorner, GlobalAnnoStyle } from "./global-style";
@@ -432,15 +432,32 @@ function withAnnotation(s: FigureState, ann: Annotation): FigureState {
     if (panel === undefined) return s;
   }
   // Scale bars require a panelId, an image on that panel, and a
-  // calibration on that image.
+  // calibration on that image, unless they are given in its pixels.
   if (ann.kind === "scalebar") {
     if (ann.panelId === undefined) return s;
     const panel = findPanelById(s.panels, ann.panelId);
     if (panel === undefined || panel.imageId === undefined) return s;
     const img = s.pool.find((p) => p.id === panel.imageId);
-    if (img === undefined || img.calibration === undefined) return s;
+    if (img === undefined || !canMeasure(img, ann.lengthUnit)) return s;
   }
   return { ...s, annotations: [...s.annotations, ann] };
+}
+
+/** Whether a scale bar on this image can be given in this unit. */
+export function canMeasure(
+  image: Pick<ImagePoolItem, "calibration">,
+  unit: BarLength["lengthUnit"],
+): boolean {
+  return unit === "px" || image.calibration !== undefined;
+}
+
+/** `false` for a scale bar whose image has no scale for the unit it is to get. */
+function canHaveUnit(s: FigureState, before: Annotation, after: Annotation) {
+  if (before.kind !== "scalebar" || after.kind !== "scalebar") return true;
+  if (before.lengthUnit === after.lengthUnit) return true;
+  const imageId = findPanelById(s.panels, after.panelId)?.imageId;
+  const image = s.pool.find((item) => item.id === imageId);
+  return image === undefined || canMeasure(image, after.lengthUnit);
 }
 
 /**
@@ -812,12 +829,14 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
           if (existing.kind === "scalebar") {
             if (panel.imageId === undefined) return s;
             const img = s.pool.find((p) => p.id === panel.imageId);
-            if (img === undefined || img.calibration === undefined) return s;
+            if (img === undefined || !canMeasure(img, existing.lengthUnit)) {
+              return s;
+            }
           }
         }
       }
       const merged = patched(existing, rest);
-      if (merged === existing) return s;
+      if (merged === existing || !canHaveUnit(s, existing, merged)) return s;
       const next = s.annotations.slice();
       next[idx] = merged;
       return { ...s, annotations: next };
@@ -851,7 +870,10 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
           existing,
           filterPatchByKind(rawPatch, existing.kind),
         );
-        if (merged !== existing) touched = true;
+        if (merged === existing || !canHaveUnit(s, existing, merged)) {
+          return existing;
+        }
+        touched = true;
         return merged;
       });
       return touched ? { ...s, annotations: next } : s;
