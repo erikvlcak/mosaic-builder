@@ -10,11 +10,13 @@ import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import {
   fakeDisk,
+  filePanel,
   fileRow,
   openedImage,
   openInApp,
   sendDrag,
   settled,
+  slowReads,
   stubBrowser,
   treeLines,
 } from "../helpers/app";
@@ -176,7 +178,9 @@ describe("dragging files from the tree", () => {
     ]);
     expect(isOccupied("0-0")).toBe(false);
     expect(
-      screen.getByText("Not enough empty panels: 1 image was not placed."),
+      screen.getByText(
+        "No empty panels after this one: 1 image was not placed.",
+      ),
     ).toBeTruthy();
 
     fireEvent.click(screen.getByTestId("undo-btn"));
@@ -363,6 +367,14 @@ describe("placing files without a drag (B11)", () => {
     fireEvent.click(browseZone("0-0"));
     expect(openImages).toHaveBeenCalledTimes(2);
 
+    // Neither is one whose folder is collapsed when Esc is pressed.
+    const folder = filePanel().getByRole("button", { name: /^pics/ });
+    fireEvent.click(fileRow("a.png"));
+    fireEvent.click(folder);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.click(folder);
+    expect(isSelected("a.png")).toBe(false);
+
     // A selected file that is deleted isn't selected any more.
     fireEvent.click(fileRow("a.png"));
     await disk.change("/pics", []);
@@ -430,22 +442,72 @@ describe("reading the files", () => {
     expect(fileIn("0-1")).toBe("slow.png");
   });
 
-  it("goes to the first empty panel when the one of the drop is gone", async () => {
-    let answer = () => {};
-    await start(["a.png"], figureOf(), {
-      readPaths: (paths) =>
-        new Promise((resolve) => {
-          answer = () => void readAll(paths).then(resolve);
-        }),
+  describe("when the figure changes meanwhile", () => {
+    const setRows = (value: string): void => {
+      const rows = screen.getByTestId("grid-rows-input");
+      fireEvent.change(rows, { target: { value } });
+      fireEvent.blur(rows);
+    };
+    async function choosePanelItem(at: string, name: string): Promise<void> {
+      fireEvent.contextMenu(panel(at), {
+        button: 2,
+        clientX: CENTRES[at]![0],
+        clientY: CENTRES[at]![1] + 60,
+      });
+      fireEvent.click(screen.getByRole("menuitem", { name }));
+      await settled();
+    }
+
+    it("isn't placed when its panel is gone, and says so", async () => {
+      const reads = slowReads();
+      await start(["a.png"], figureOf(), { readPaths: reads.readPaths });
+      await dragToPanel(fileRow("a.png"), "1-0");
+      setRows("1");
+      expect(screen.queryByTestId("panel-1-0")).toBeNull();
+      await reads.answer();
+      expect(treeLines()).toEqual(["pics", "a.png"]);
+      expect(
+        screen.getByText("The panel is gone: 1 image was not placed."),
+      ).toBeTruthy();
     });
-    await dragToPanel(fileRow("a.png"), "1-0");
-    const rows = screen.getByTestId("grid-rows-input");
-    fireEvent.change(rows, { target: { value: "1" } });
-    fireEvent.blur(rows);
-    expect(screen.queryByTestId("panel-1-0")).toBeNull();
-    answer();
-    await settled();
-    expect(fileIn("0-0")).toBe("a.png");
+
+    it("goes into the panel that its own was merged into", async () => {
+      const reads = slowReads();
+      await start(["a.png"], figureOf(), { readPaths: reads.readPaths });
+      await dragToPanel(fileRow("a.png"), "1-1");
+      fireEvent.click(panel("1-0"), { shiftKey: true });
+      fireEvent.click(panel("1-1"), { shiftKey: true });
+      fireEvent.keyDown(document.body, { key: "m" });
+      expect(screen.queryByTestId("panel-1-1")).toBeNull();
+      await reads.answer();
+      expect(fileIn("1-0")).toBe("a.png");
+    });
+
+    it("leaves a panel hidden that the user has hidden, and says so", async () => {
+      const reads = slowReads();
+      await start(["a.png"], figureOf(), { readPaths: reads.readPaths });
+      await dragToPanel(fileRow("a.png"), "1-0");
+      await choosePanelItem("1-0", "Hide panel");
+      await reads.answer();
+      expect(treeLines()).toEqual(["pics", "a.png"]);
+      expect(
+        screen.getByText("The panel is hidden now: 1 image was not placed."),
+      ).toBeTruthy();
+    });
+
+    it("replaces no image that came into the empty panel, and goes to the next one", async () => {
+      const reads = slowReads();
+      const figure = figureOf({ 0: fileOf("c.png") });
+      await start(["a.png", "c.png"], figure, { readPaths: reads.readPaths });
+      await dragToPanel(fileRow("a.png"), "0-1");
+      await dragToPanel(panel("0-0"), "0-1");
+      await reads.answer();
+      expect(["0-0", "0-1", "1-0"].map(fileIn)).toEqual([
+        null,
+        "c.png",
+        "a.png",
+      ]);
+    });
   });
 
   it("explains a file that can't be read, and places the others", async () => {

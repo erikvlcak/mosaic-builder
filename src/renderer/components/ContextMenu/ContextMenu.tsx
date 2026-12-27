@@ -22,6 +22,8 @@ import { placeMenu, type Box } from "./place-menu";
 interface Menu {
   /** Makes an instant change its own undo step, apart from a pending edit. */
   run: (action: () => void) => void;
+  /** Like `run`, but presses on one button after the other are one step. */
+  step: (button: string, action: () => void) => void;
   close: () => void;
 }
 
@@ -79,7 +81,11 @@ export function ContextMenu({
   );
 
   const menu = useMemo(() => {
-    const settle = (): void => onSettleRef.current?.();
+    let steppedBy: string | null = null;
+    const settle = (): void => {
+      steppedBy = null;
+      onSettleRef.current?.();
+    };
     return {
       settle,
       /** The end of a visit to a control, unless its caret is still there. */
@@ -92,6 +98,11 @@ export function ContextMenu({
         settle();
         action();
         settle();
+      },
+      step: (button: string, action: () => void): void => {
+        if (steppedBy !== button) settle();
+        steppedBy = button;
+        action();
       },
       close: (): void => {
         settle();
@@ -217,6 +228,8 @@ export function ContextMenu({
       ref={layerRef}
       className="context-menu-layer"
       onPointerDown={onLayerPointerDown}
+      // A file from another app is for what is below the menu.
+      onDragEnter={menu.close}
       onClick={stop}
       onDoubleClick={stop}
       onContextMenu={onContextMenu}

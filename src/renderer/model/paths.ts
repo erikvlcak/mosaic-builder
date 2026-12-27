@@ -73,6 +73,11 @@ export function isTreeFile(folders: readonly string[], path: string): boolean {
   );
 }
 
+/** Whether `path` is the open folder, or its tree can have it. */
+export function isSameOrInTree(folder: string, path: string): boolean {
+  return samePath(folder, path) || isTreeFile([folder], path);
+}
+
 /** The folders between `folder` and `path`, spelled as in `path`, outer first. */
 export function foldersBetween(folder: string, path: string): string[] {
   const out: string[] = [];
@@ -85,11 +90,11 @@ export function foldersBetween(folder: string, path: string): string[] {
 }
 
 /**
- * The way to `path` from the open folder that it lies in: that one, then those
- * between. Empty when it lies in none of them.
+ * The way to `path` from the open folder whose tree has it: that one, then those
+ * between. Empty when no tree can have it.
  */
 export function foldersTo(open: readonly string[], path: string): string[] {
-  const top = open.find((folder) => isInside(folder, path));
+  const top = open.find((folder) => isTreeFile([folder], path));
   return top === undefined ? [] : [top, ...foldersBetween(top, path)];
 }
 

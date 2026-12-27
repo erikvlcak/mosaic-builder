@@ -34,7 +34,7 @@ function setup(scaleBarUnit: "um" | "px" = "um") {
   const calls = {
     dispatch: vi.fn<(action: FigureAction) => void>(),
     selectAnnotations: vi.fn<(ids: ReadonlySet<string>) => void>(),
-    clearCells: vi.fn(),
+    clearCellsAndFiles: vi.fn(),
     addScaleBar: vi.fn(),
     calibrateForScaleBar: vi.fn(),
   };
@@ -91,11 +91,11 @@ describe("menuCommands", () => {
 
   it("shows a file in the figure, and ends Frame mode", () => {
     const { commands, calls, interaction } = setup();
-    commands.onShowInFigure({ path: "/figs/unplaced.png" });
-    expect(calls.clearCells).not.toHaveBeenCalled();
-    commands.onShowInFigure({ path: "/figs/raw.png" });
+    commands.onShowInFigure([{ path: "/figs/unplaced.png" }]);
+    expect(calls.clearCellsAndFiles).not.toHaveBeenCalled();
+    commands.onShowInFigure([{ path: "/figs/raw.png" }]);
     expect(interaction()).toEqual({ mode: "selected", panelId: "p1" });
-    commands.onShowInFigure({ path: "/figs/calibrated.png" });
+    commands.onShowInFigure([{ path: "/figs/calibrated.png" }]);
     expect(interaction()).toEqual({ mode: "selected", panelId: "p2" });
     expect(calls.selectAnnotations).toHaveBeenLastCalledWith(new Set());
   });

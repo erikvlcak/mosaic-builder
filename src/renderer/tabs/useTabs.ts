@@ -47,6 +47,10 @@ export interface DocumentHandle {
   fileVersion: () => string | null;
   applyLoaded: (r: LoadedProject) => void;
   openFolder: (folder: string) => void;
+  /** False behind an open window. */
+  takesFiles: () => boolean;
+  /** Files and folders from another app that were dropped on no panel. */
+  dropFiles: (files: readonly File[]) => void;
   /** The files of its images. */
   pictures: () => string[];
 }

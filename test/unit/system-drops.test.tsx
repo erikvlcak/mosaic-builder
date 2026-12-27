@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { MosaicApi } from "../../src/preload/api";
+import { App } from "../../src/renderer/App";
 import {
   initialFigureState,
   type FigureState,
@@ -18,6 +19,8 @@ import {
   projectOf,
   sendDrag,
   settled,
+  slowReads,
+  stubApi,
   stubBrowser,
   treeLines,
 } from "../helpers/app";
@@ -90,7 +93,7 @@ describe("images dropped on a panel (B15)", () => {
       "5.png×",
     ]);
     expect(messages()).toEqual([
-      "Not enough empty panels: 2 images are in Other images.",
+      "No empty panels after this one: 2 images are in Other images.",
     ]);
     fireEvent.click(screen.getByTestId("undo-btn"));
     expect(otherLines()).toEqual(["old.png✓"]);
@@ -107,26 +110,88 @@ describe("images dropped on a panel (B15)", () => {
     await start();
     await dropFiles(panel("1-1"), ["/new/1.png", ...rest], LAST);
     expect(fileIn("1-1")).toBe("1.png");
-    expect(messages()).toEqual([`Not enough empty panels: ${message}`]);
+    expect(messages()).toEqual([`No empty panels after this one: ${message}`]);
   });
 
-  it("go to Other images when the panel goes away meanwhile", async () => {
-    let answer = () => {};
-    await start({
-      readPaths: (paths) =>
-        new Promise((resolve) => {
-          const files = paths.map(openedImage);
-          answer = () => resolve({ folders: [], files, refused: [] });
-        }),
-    });
+  it("say that there is no room after this one when earlier panels are empty", async () => {
+    await start();
+    await dropFiles(panel("1-1"), ["/pics/a.png", "/pics/b.png"], LAST);
+    expect(messages()).toEqual([
+      "No empty panels after this one: 1 image was not placed.",
+    ]);
+  });
+
+  it("go to Other images when the panel goes away meanwhile, with a message", async () => {
+    const reads = slowReads();
+    await start({ readPaths: reads.readPaths });
     await dropFiles(panel("1-1"), ["/new/1.png"], LAST);
     const rows = screen.getByTestId("grid-rows-input");
     fireEvent.change(rows, { target: { value: "1" } });
     fireEvent.blur(rows);
     expect(screen.queryByTestId("panel-1-1")).toBeNull();
-    answer();
-    await settled();
+    await reads.answer();
     expect(otherLines()).toEqual(["old.png✓", "1.png×"]);
+    expect(messages()).toEqual([
+      "The panel is gone: 1 image is in Other images.",
+    ]);
+  });
+
+  it("are placed while a menu is open, which closes (F-4.11)", async () => {
+    await start();
+    fireEvent.contextMenu(panel("0-0"), { clientX: 203, clientY: 153 });
+    const layer = screen.getByRole("menu").parentElement!;
+    fireEvent.dragEnter(layer, { dataTransfer: { types: ["Files"] } });
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+});
+
+describe("dropped on the top bar or the tabs", () => {
+  it.each([
+    ["the top bar", () => screen.getByText("Mosaic Builder")],
+    ["a tab", () => screen.getByRole("tab", { selected: true })],
+  ])("%s: a folder opens and an image joins the project", async (_, target) => {
+    await start();
+    expect(await dropFiles(target(), ["/more", "/new/1.png"])).toBe("copy");
+    expect(treeLines()).toContain("m.png");
+    expect(otherLines()).toEqual(["old.png✓", "1.png×"]);
+  });
+});
+
+describe("a project that opens while a dropped file is read", () => {
+  it("gets a tab of its own, and the file stays in the figure it was dropped on", async () => {
+    const reads = slowReads();
+    const chooseInMenu = stubApi({
+      readPaths: reads.readPaths,
+      loadProject: () => Promise.resolve(projectOf(figure())),
+    });
+    render(<App />);
+    await dropFiles(panel("0-1"), ["/new/1.png"], CENTRE);
+    await chooseInMenu("menu:open");
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+    await reads.answer();
+    expect(otherLines()).toEqual(["old.png✓"]);
+    fireEvent.click(screen.getAllByRole("tab")[0]!);
+    expect(otherLines()).toEqual(["1.png✓"]);
+  });
+
+  it("is loaded again without the file, and a message says so", async () => {
+    const reads = slowReads();
+    let version = "v1";
+    const chooseInMenu = stubApi({
+      readPaths: reads.readPaths,
+      loadProject: () => Promise.resolve({ ...projectOf(figure()), version }),
+      confirmReload: () => Promise.resolve(true),
+    });
+    render(<App />);
+    await chooseInMenu("menu:open");
+    await dropFiles(panel("0-1"), ["/new/1.png"], CENTRE);
+    version = "v2";
+    await chooseInMenu("menu:open");
+    await reads.answer();
+    expect(otherLines()).toEqual(["old.png✓"]);
+    expect(messages()).toContain(
+      "The project was loaded while images were still being read. They were not placed.",
+    );
   });
 });
 
@@ -201,7 +266,7 @@ describe("what can't be used", () => {
     expect(messages()).toEqual([
       "web.png could not be opened: it has to be saved on this computer first.\n" +
         "notes.docx is not a PNG, JPEG or TIFF image.",
-      "Not enough empty panels: 1 image is in Other images.\n" +
+      "No empty panels after this one: 1 image is in Other images.\n" +
         "1.png has 3 pages. Only the first one is used.",
     ]);
     expect(fileIn("1-1")).toBe("1.png");

@@ -448,8 +448,11 @@ export interface MosaicApi {
    * Empty for a file that isn't on the disk.
    */
   pathOfFile(file: File): string;
-  /** Shows a file or folder in Finder or File Explorer. */
-  showInFolder(path: string): void;
+  /**
+   * Shows a file or folder in Finder or File Explorer. Gives a sentence for the
+   * user when it can't, such as for one that is gone.
+   */
+  showInFolder(path: string): Promise<string | null>;
   /**
    * Puts the stored list, newest first, into the File menu. Gives those that
    * still exist, with their labels.

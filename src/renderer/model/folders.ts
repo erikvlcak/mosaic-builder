@@ -1,7 +1,7 @@
 import {
   foldersTo,
-  isInside,
-  isSameOrInside,
+  isSameOrInTree,
+  isTreeFile,
   pathKey,
   samePath,
 } from "./paths";
@@ -13,7 +13,10 @@ import { sameValue } from "./same-value";
  * when nothing changes.
  */
 export interface FolderSet {
-  /** In the order they are listed. None lies inside another one. */
+  /**
+   * In the order they are listed. None is in the tree of another one. A hidden
+   * folder can lie in another one, whose tree doesn't have it.
+   */
   readonly open: readonly string[];
   /** Open folders and subfolders, also those below a collapsed one. */
   readonly expanded: readonly string[];
@@ -32,16 +35,16 @@ export function sameFolders(
 export function openFolder(set: FolderSet, folder: string): FolderSet {
   const same = set.open.find((o) => samePath(o, folder));
   if (same !== undefined) return withExpanded(set, [same]);
-  if (set.open.some((o) => isInside(o, folder))) {
+  if (isTreeFile(set.open, folder)) {
     return withExpanded(expandTo(set, folder), [folder]);
   }
-  const firstInside = set.open.find((o) => isInside(folder, o));
+  const firstInside = set.open.find((o) => isTreeFile([folder], o));
   const open =
     firstInside === undefined
       ? [...set.open, folder]
       : set.open.flatMap((o) => {
           if (o === firstInside) return [folder];
-          return isInside(folder, o) ? [] : [o];
+          return isTreeFile([folder], o) ? [] : [o];
         });
   return withExpanded({ ...set, open }, [folder]);
 }
@@ -51,7 +54,7 @@ export function closeFolder(set: FolderSet, folder: string): FolderSet {
   const key = pathKey(folder);
   const open = set.open.filter((o) => pathKey(o) !== key);
   if (open.length === set.open.length) return set;
-  const expanded = set.expanded.filter((e) => !isSameOrInside(folder, e));
+  const expanded = set.expanded.filter((e) => !isSameOrInTree(folder, e));
   return { open, expanded };
 }
 

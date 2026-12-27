@@ -7,6 +7,7 @@ import {
   type FileSelection,
 } from "../model/file-selection";
 import { pathKey, samePath } from "../model/paths";
+import type { ListedFile } from "../model/used-files";
 import type { FilePlacement } from "./useFilePlacement";
 
 /** What a file's row calls. The same object for good: the rows are memoized. */
@@ -24,11 +25,11 @@ export interface FileActions {
   /** False for a file that can't be read. */
   canPlace: (path: string) => boolean;
   /**
-   * What a drag or a menu that starts on the file is about, which is selected
-   * from then on: the selection when the file is in it, else this file alone.
+   * What a menu on the file is about: the selection when the file is in it, else
+   * this file alone, also when it can't be read or is gone.
    */
-  take: (path: string) => readonly string[];
-  /** Gives the files that are dragged. */
+  filesOfMenu: (path: string) => readonly ListedFile[];
+  /** Gives the files that are dragged, which are selected from then on. */
   startDrag: (path: string) => readonly string[];
   endDrag: () => void;
 }
@@ -42,7 +43,7 @@ export interface PlaceableFiles {
 
 interface PlaceableFilesDeps {
   /** Those of the left panel, from the top. */
-  files: readonly PreviewSource[];
+  files: readonly (PreviewSource & ListedFile)[];
   previews: PreviewStore;
   place: FilePlacement["place"];
   /** A drag ended, wherever. */
@@ -77,8 +78,8 @@ export function usePlaceableFiles(deps: PlaceableFilesDeps): {
     [change],
   );
   const hasSelection = useCallback(
-    (): boolean =>
-      selectedIn(usable(latest.current), selectionRef.current).length > 0,
+    // Also one whose folder is collapsed: it shows again with the folder.
+    (): boolean => selectionRef.current.paths.length > 0,
     [],
   );
   const placeSelected = useCallback(
@@ -106,11 +107,6 @@ export function usePlaceableFiles(deps: PlaceableFilesDeps): {
       clearSelection();
       void latest.current.place(paths, null);
     }
-    function take(path: string): readonly string[] {
-      const paths = withSelected(path);
-      change({ paths, anchor: path });
-      return paths;
-    }
     return {
       select: (path, keys, clicks = 0) => {
         const before = selectionRef.current;
@@ -126,9 +122,17 @@ export function usePlaceableFiles(deps: PlaceableFilesDeps): {
       },
       place,
       canPlace: (path) => withSelected(path).length > 0,
-      take,
+      filesOfMenu: (path) => {
+        const { files } = latest.current;
+        const paths = withSelected(path);
+        const chosen = paths.length > 0 ? paths : [path];
+        return chosen.map(
+          (p) => files.find((file) => samePath(file.path, p)) ?? { path: p },
+        );
+      },
       startDrag: (path) => {
-        const paths = take(path);
+        const paths = withSelected(path);
+        change({ paths, anchor: path });
         const { files } = latest.current;
         const [first] = paths.map(pathKey);
         setDragged(files.find((file) => pathKey(file.path) === first) ?? null);

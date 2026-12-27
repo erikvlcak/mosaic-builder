@@ -1,60 +1,96 @@
-import { removeFromPool, unplacePanels } from "../../model/figure-actions";
 import { firstEmptyPanel } from "../../model/panels";
-import {
-  imagesOf,
-  panelsShowing,
-  type ListedFile,
-} from "../../model/used-files";
+import { panelsShowing, type ListedFile } from "../../model/used-files";
 import { IS_MAC } from "../../platform/shortcuts";
 import type { MenuEnv } from "./DocumentMenu";
 import { MenuItem } from "./menu-items";
 
-const SHOW_ON_DISK = IS_MAC ? "Show in Finder" : "Show in File Explorer";
+const DISK_APP = IS_MAC ? "Finder" : "File Explorer";
 
-/** A file in the left panel (file tree, design D18). */
+/**
+ * A file in the left panel (file tree, design D18), with the others that are
+ * selected when it is one of them. Each item then says how many it is about.
+ */
 export function FileMenu({
-  file,
+  path,
   isOther,
   env,
 }: {
-  file: ListedFile;
+  path: string;
   /** Listed under "Other images". */
   isOther: boolean;
   env: MenuEnv;
 }): JSX.Element {
-  const { state, dispatch } = env;
-  const { path } = file;
-  const panelIds = panelsShowing(state, file);
+  const { state } = env;
+  const files = env.filesOfMenu(path);
+  const isSeveral = files.length > 1;
+  const shown = files.filter((file) => panelsShowing(state, file).length > 0);
   return (
     <>
       <MenuItem
-        label="Place in first empty panel"
+        label={
+          isSeveral
+            ? `Place ${files.length} files in empty panels`
+            : "Place in first empty panel"
+        }
         disabled={
           firstEmptyPanel(state.panels) === undefined || !env.canPlaceFile(path)
         }
         onSelect={() => env.onPlaceFile(path)}
       />
       <MenuItem
-        label="Show in figure"
-        disabled={panelIds.length === 0}
-        onSelect={() => env.onShowInFigure(file)}
+        label={
+          shown.length > 1
+            ? `Show next of ${shown.length} files in figure`
+            : "Show in figure"
+        }
+        disabled={shown.length === 0}
+        onSelect={() => env.onShowInFigure(shown)}
       />
       <MenuItem
-        label="Remove from figure"
-        disabled={panelIds.length === 0}
+        label={counted("Remove", shown.length, "from figure", isSeveral)}
+        disabled={shown.length === 0}
         danger
-        onSelect={() => dispatch(unplacePanels(panelIds))}
+        onSelect={() => env.onRemoveFiles(shown, "figure")}
       />
-      <MenuItem label={SHOW_ON_DISK} onSelect={() => env.onShowOnDisk(path)} />
-      {isOther && (
-        <MenuItem
-          label="Remove from project"
-          danger
-          onSelect={() => dispatch(removeFromPool(imagesOf(state, file)))}
-        />
-      )}
+      <MenuItem
+        label={counted("Show", files.length, `in ${DISK_APP}`, isSeveral)}
+        onSelect={() => env.onShowOnDisk(files.map((file) => file.path))}
+      />
+      {isOther && <RemoveFromProject files={files} env={env} />}
     </>
   );
+}
+
+/** Not for the selected files that lie in an open folder. */
+function RemoveFromProject({
+  files,
+  env,
+}: {
+  files: readonly ListedFile[];
+  env: MenuEnv;
+}): JSX.Element {
+  const others = files.filter((file) => env.isOtherFile(file.path));
+  return (
+    <MenuItem
+      label={counted("Remove", others.length, "from project", files.length > 1)}
+      danger
+      onSelect={() => env.onRemoveFiles(others, "project")}
+    />
+  );
+}
+
+/**
+ * "Remove from figure", or "Remove 2 files from figure" when several are
+ * selected, of which it is about `count`.
+ */
+function counted(
+  verb: string,
+  count: number,
+  where: string,
+  isSeveral: boolean,
+): string {
+  if (!isSeveral || count === 0) return `${verb} ${where}`;
+  return `${verb} ${count} ${count === 1 ? "file" : "files"} ${where}`;
 }
 
 /** A folder of the file tree. Only the open ones can be closed. */
@@ -69,7 +105,10 @@ export function FolderMenu({
 }): JSX.Element {
   return (
     <>
-      <MenuItem label={SHOW_ON_DISK} onSelect={() => env.onShowOnDisk(path)} />
+      <MenuItem
+        label={`Show in ${DISK_APP}`}
+        onSelect={() => env.onShowOnDisk([path])}
+      />
       {isOpenFolder && (
         <MenuItem
           label="Close folder"

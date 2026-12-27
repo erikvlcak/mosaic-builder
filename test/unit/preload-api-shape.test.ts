@@ -49,7 +49,7 @@ describe("preload API contract", () => {
       onFolderChanged: () => () => {},
       readPaths: () => Promise.resolve({ folders: [], files: [], refused: [] }),
       pathOfFile: () => "",
-      showInFolder: () => {},
+      showInFolder: () => Promise.resolve(null),
       syncRecentFolders: () => Promise.resolve([]),
       onOpenRecentFolder: () => () => {},
       loadWorkingCopy: () =>

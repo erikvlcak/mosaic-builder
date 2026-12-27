@@ -21,7 +21,7 @@ import {
   type MosaicFolder,
 } from "./schema";
 import { NO_FOLDERS, openFolder, type FolderSet } from "./folders";
-import { isSameOrInside, pathKey } from "./paths";
+import { isSameOrInTree, pathKey } from "./paths";
 
 export interface ToMosaicInput {
   state: FigureState;
@@ -70,7 +70,7 @@ function savedFolders({ open, expanded }: FolderSet): MosaicFolder[] {
     return {
       path,
       expanded: expanded
-        .filter((e) => isSameOrInside(path, e))
+        .filter((e) => isSameOrInTree(path, e))
         // By segments, because `e` can spell the folder in another length.
         .map((e) => segmentsOf(e).slice(depth).join("/") || "."),
     };

@@ -25,29 +25,25 @@ export function usedFiles(state: ShownImages): ReadonlyMap<string, number> {
 /**
  * How many files that a panel shows lie in each folder, however deep, by its
  * `pathKey`. One that is shown through a link counts in the folders on both
- * ways.
+ * ways. `foldersOf` gives the folders in which the tree has the file with a
+ * path.
  */
-export function usedFolders(state: ShownImages): ReadonlyMap<string, number> {
+export function usedFolders(
+  state: ShownImages,
+  foldersOf: (path: string, item: ImagePoolItem) => readonly string[],
+): ReadonlyMap<string, number> {
   const shown = new Set(state.panels.map((p) => p.imageId));
   const filesIn = new Map<string, Set<string>>();
   for (const item of state.pool) {
     if (!shown.has(item.id)) continue;
     const { filePath, realPath = filePath } = item;
-    for (const folder of [filePath, realPath].flatMap(keysAbove)) {
+    const folders = [filePath, realPath].flatMap((p) => foldersOf(p, item));
+    for (const folder of folders.map(pathKey)) {
       const files = filesIn.get(folder) ?? new Set();
       filesIn.set(folder, files.add(keyOfItem(item)));
     }
   }
   return new Map([...filesIn].map(([folder, files]) => [folder, files.size]));
-}
-
-function keysAbove(path: string): string[] {
-  const key = pathKey(path);
-  const keys: string[] = [];
-  for (let end = key.length - 1; end >= 0; end--) {
-    if (key[end] === "/") keys.push(key.slice(0, end));
-  }
-  return keys;
 }
 
 function keyOfItem({ filePath, realPath }: ImagePoolItem): string {

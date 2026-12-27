@@ -137,7 +137,7 @@ describe("the items and their undo steps", () => {
     ).toEqual(all);
   });
 
-  it("each click on the gutter's width and Outer gutter is a step", () => {
+  it("clicks on the gutter's + are one step, and Outer gutter another", () => {
     open(GUTTER, { ...BLANK, gutterPx: 38 });
     press("Increase gutter width");
     press("Increase gutter width");
@@ -150,8 +150,6 @@ describe("the items and their undo steps", () => {
     expect(onClose).not.toHaveBeenCalled();
     undo();
     expect(state).toMatchObject({ gutterPx: 40, outerGutter: true });
-    undo();
-    expect(state.gutterPx).toBe(39);
     undo();
     expect(state.gutterPx).toBe(38);
   });

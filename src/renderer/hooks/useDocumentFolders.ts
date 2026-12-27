@@ -33,8 +33,11 @@ export interface DocumentFolders {
   folders: FolderSet;
   /** The tree from the top, as it is on screen. */
   rows: readonly TreeRow[];
-  /** Whether the tree has the file, as far as its folders have been read. */
-  canShow: (this: void, path: string) => boolean;
+  /**
+   * Whether the tree has the file, as far as its folders have been read. One
+   * that `isGone` only when its folder lists it again.
+   */
+  canShow: (this: void, path: string, isGone?: boolean) => boolean;
   /**
    * For files that were just read. The listing of a collapsed folder can be
    * older than they are, and says nothing about them any more.
@@ -49,8 +52,8 @@ export interface DocumentFolders {
   pickAndOpen: (this: void, replacing?: string) => Promise<void>;
   close: (this: void, folder: string) => void;
   toggle: (this: void, folder: string) => void;
-  /** Shows the row of a file, and expands the way to it in the tree. */
-  reveal: (this: void, path: string) => void;
+  /** Expands the way to each file in the tree, and shows the row of the first. */
+  reveal: (this: void, paths: readonly string[]) => void;
   /** For a project that was loaded. */
   replaceAll: (this: void, folders: FolderSet) => void;
 }
@@ -156,7 +159,18 @@ export function useDocumentFolders({
     void check(collapsed);
 
     const stopListening = api.onFolderChanged((changed) => {
-      if (followed.current.has(pathKey(changed))) void read(changed);
+      if (!followed.current.has(pathKey(changed))) return;
+      void read(changed);
+      // A folder that went away took the watchers of those in it along. It alone
+      // tells that it is back.
+      const failed = onScreen.filter(
+        (folder) =>
+          isInside(changed, folder) &&
+          latest.current.listings.get(pathKey(folder))?.ok === false,
+      );
+      if (failed.length === 0) return;
+      api.watchFolders(onScreen);
+      for (const folder of failed) void read(folder);
     });
     // Some network drives report nothing (file tree, design D7).
     function onFocus(): void {
@@ -221,11 +235,10 @@ export function useDocumentFolders({
     [change],
   );
   const reveal = useCallback(
-    (path: string): void => {
-      // One in a hidden folder has no row, and its folder would be read and
-      // saved with the project all the same.
-      change((set) => (isTreeFile(set.open, path) ? expandTo(set, path) : set));
-      show(path);
+    (paths: readonly string[]): void => {
+      change((set) => paths.reduce(expandTo, set));
+      const [first] = paths;
+      if (first !== undefined) show(first);
     },
     [change, show],
   );
@@ -247,7 +260,8 @@ export function useDocumentFolders({
   const rows = useMemo(() => treeRows(folders, listings), [folders, listings]);
   const { open: openFolders } = folders;
   const canShow = useCallback(
-    (path: string): boolean => isShown(openFolders, listings, path),
+    (path: string, isGone?: boolean): boolean =>
+      isShown(openFolders, listings, path, isGone),
     [openFolders, listings],
   );
   return useMemo(

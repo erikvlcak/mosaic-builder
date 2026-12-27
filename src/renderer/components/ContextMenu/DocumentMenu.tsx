@@ -52,10 +52,19 @@ export interface MenuEnv {
   canPlaceFile: (path: string) => boolean;
   /** Into the first empty panel, with the others when it is selected. */
   onPlaceFile: (path: string) => void;
-  /** Selects the next panel that shows the file. */
-  onShowInFigure: (file: ListedFile) => void;
+  /** The files that a menu on this one is about: all selected, or it alone. */
+  filesOfMenu: (path: string) => readonly ListedFile[];
+  /** Whether it is listed under "Other images". */
+  isOtherFile: (path: string) => boolean;
+  /** Selects the next panel that shows one of the files. */
+  onShowInFigure: (files: readonly ListedFile[]) => void;
+  /** In one undo step. */
+  onRemoveFiles: (
+    files: readonly ListedFile[],
+    from: "figure" | "project",
+  ) => void;
   /** In the Finder or the File Explorer. */
-  onShowOnDisk: (path: string) => void;
+  onShowOnDisk: (paths: readonly string[]) => void;
   onCloseFolder: (folder: string) => void;
 }
 
@@ -168,7 +177,7 @@ function contentFor(
       const isOther = target.kind === "other-image";
       return {
         label: isOther ? "Other image" : "File",
-        items: <FileMenu file={target} isOther={isOther} env={env} />,
+        items: <FileMenu path={target.path} isOther={isOther} env={env} />,
       };
     }
     case "folder":

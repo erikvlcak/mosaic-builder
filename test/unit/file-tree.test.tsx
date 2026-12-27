@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   renderHook,
@@ -146,6 +147,23 @@ describe("opening folders", () => {
     expect(isHighlighted(folderRow("raw"))).toBe(false);
   });
 
+  it("lists a hidden folder of an open one by itself, whichever comes first", async () => {
+    const disk = fakeDisk({ "/data": ["a.png"], "/data/.raw": ["b.png"] });
+    stubApi(disk.api);
+    render(<App />);
+    await disk.open("/data");
+    await disk.open("/data/.raw");
+    expect(treeLines()).toEqual(["data", "a.png", ".raw", "b.png"]);
+    expect(isHighlighted(folderRow(".raw"))).toBe(true);
+
+    cleanup();
+    localStorage.clear();
+    render(<App />);
+    await disk.open("/data/.raw");
+    await disk.open("/data");
+    expect(treeLines()).toEqual([".raw", "b.png", "data", "a.png"]);
+  });
+
   it("offers to find a folder that is gone, and puts it in the same place (B9)", async () => {
     const disk = fakeDisk({
       "/pics": [],
@@ -236,6 +254,35 @@ describe("keeping up with the disk (B4)", () => {
     await settled();
     expect(treeLines()).toEqual(["pics"]);
     expect(disk.listed).toEqual([]);
+  });
+
+  it("reads the subfolders again of a folder that comes back", async () => {
+    const folders: FakeFolders = {
+      "/run": ["sub/", "e1.png"],
+      "/run/sub": ["s1.png"],
+    };
+    const disk = fakeDisk(folders);
+    const watchFolders = vi.fn(disk.api.watchFolders);
+    stubApi({ ...disk.api, watchFolders });
+    render(<App />);
+    await disk.open("/run");
+    fireEvent.click(folderRow("sub"));
+    await settled();
+    const tree = treeLines();
+    expect(tree).toEqual(["run", "sub", "s1.png", "e1.png"]);
+
+    delete folders["/run"];
+    delete folders["/run/sub"];
+    fireEvent.focus(window);
+    await settled();
+    expect(treeLines()).toEqual(["run", "Folder not foundOpen folder…"]);
+
+    folders["/run/sub"] = ["s1.png"];
+    watchFolders.mockClear();
+    // The watcher of the folder inside went with it, so only this one tells.
+    await disk.change("/run", ["sub/", "e1.png"]);
+    expect(treeLines()).toEqual(tree);
+    expect(watchFolders).toHaveBeenCalledWith(["/run", "/run/sub"]);
   });
 
   it("never puts an older check for a collapsed folder over its listing", async () => {

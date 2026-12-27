@@ -88,18 +88,20 @@ export function isMissing(listing: FolderListing | undefined): boolean {
 /**
  * Whether the tree has the file, once the folders on the way are expanded. One
  * that wasn't read yet is taken to have it, or every image of a project would
- * be missing from the tree until its folders are read.
+ * be missing from the tree until its folders are read. Not a file that
+ * `isGone`, which the app knows from trying to read it.
  */
 export function canShow(
   open: readonly string[],
   listings: ReadonlyMap<string, FolderListing>,
   path: string,
+  isGone = false,
 ): boolean {
   if (!isTreeFile(open, path)) return false;
   const folders = foldersTo(open, path).map(pathKey);
   return folders.every((folder, i) => {
     const listing = listings.get(folder);
-    if (listing === undefined) return true;
+    if (listing === undefined) return !isGone;
     const next = folders[i + 1];
     const kind = next === undefined ? "image" : "folder";
     return (

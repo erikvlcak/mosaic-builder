@@ -162,6 +162,8 @@ describe("the items and their undo steps", () => {
     // Already filled: no step.
     fireEvent.click(screen.getByRole("button", { name: "Filled" }));
     fireEvent.click(button("Increase size"));
+    // As a press on it does.
+    act(() => color().focus());
     pick("#00aa00");
     pick("#00bb00");
     fireEvent.change(color());

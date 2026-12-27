@@ -233,13 +233,18 @@ The file tree offers what is on the disk; "Other images" below it lists the
 project's images that the tree can't show (`canShow`): their files are outside
 the open folders, in a hidden folder or one that can't be read, or gone.
 
+- A hidden folder inside an open one isn't in its tree, so it can be open by
+  itself. Ask `isTreeFile` or `foldersTo` which tree has a path, not `isInside`.
 - `hooks/useDocumentFolders.ts` has the open and expanded folders of a document,
   outside `FigureState`: Undo never changes them. **Only the active tab lists
   and watches**, because `watchFolders` replaces the window's whole set.
 - `usePlaceableFiles` is the selection and the drag, `useFilePlacement` the way
   into the figure, for clicks, keys, drops and files picked for a panel alike.
   It reads the headers first, one batch after the other, so go by the state that
-  `commit()` gives there, never by the state last drawn.
+  `commit()` gives there, never by the state last drawn. The figure can change
+  meanwhile: `panelFor` compares the panel with what it was at the drop, and an
+  image that came into an empty panel is never replaced. Until the files are in,
+  the tab counts as used (`isPlacing`).
 - **Compare paths only through `model/paths.ts`**, never with `===`: macOS and
   Windows spell one folder in several ways. The original spelling is what is
   shown, saved and sent to main. Whether two images have one file is a
@@ -362,7 +367,8 @@ Export menu alike.
 
 A menu is a `ContextMenu` with the parts in `menu-items.tsx`: a `MenuItem`
 runs and closes it, the other controls leave it open. An instant change
-goes through `useMenu().run`, which makes it one undo step. Gray is
+goes through `useMenu().run`, which makes it one undo step, or through `step`,
+which makes one of all presses on the same button. Gray is
 `aria-disabled`, never `disabled`, or the menu loses the focus and its keys.
 
 `DocumentMenu.tsx` maps a `MenuTarget` to its items. A new item goes into that

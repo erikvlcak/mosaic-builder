@@ -103,7 +103,6 @@ export function FilePanel({
     e.preventDefault();
     // Or the menu of what is selected on the canvas opens as well.
     e.stopPropagation();
-    if (target.kind !== "folder") files.actions.take(target.path);
     onOpenMenu(target, x, y);
   }
 
