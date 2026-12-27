@@ -5,26 +5,20 @@
  */
 
 import { mkdir, readFile, readdir, rename } from "node:fs/promises";
-import { createRequire } from "node:module";
 import path from "node:path";
-import {
-  _electron,
-  type ElectronApplication,
-  type Page,
-} from "playwright-core";
+import type { Page } from "playwright-core";
 import sharp from "sharp";
-import { afterEach, beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 import { tempDir } from "../helpers/temp-dir";
-
-const ROOT = path.resolve(__dirname, "../..");
-// Outside Electron, its package gives the path of the program.
-const ELECTRON = createRequire(__filename)("electron") as unknown as string;
+import { testedApp } from "../helpers/tested-app";
 
 const at = tempDir("e2e");
 // A space and an accent, as real folders have them.
 const inFigure = (name: string): string => at(path.join("Pokus č. 1", name));
 
-let app: ElectronApplication | undefined;
+const { start, running, quit, chooseFromMenu } = testedApp(() =>
+  at("user-data"),
+);
 
 beforeAll(async () => {
   await mkdir(inFigure(""), { recursive: true });
@@ -35,30 +29,9 @@ beforeAll(async () => {
     .toFile(inFigure("cells.png"));
 });
 
-// Only after a failure is it still running. Closing it would then wait for ever
-// for an answer about unsaved changes.
-afterEach(() => {
-  app?.process().kill("SIGKILL");
-});
-
-async function quit(): Promise<void> {
-  await app!.close();
-  app = undefined;
-}
-
-async function start(): Promise<Page> {
-  app = await _electron.launch({
-    executablePath: ELECTRON,
-    args: [`--user-data-dir=${at("user-data")}`, ROOT],
-  });
-  const page = await app.firstWindow();
-  await page.getByRole("tab").first().waitFor();
-  return page;
-}
-
 /** The system's dialogs can't be clicked, so the next ones answer with this. */
 async function answerDialogs(filePath: string): Promise<void> {
-  await app!.evaluate(({ dialog }, answer) => {
+  await running().evaluate(({ dialog }, answer) => {
     dialog.showOpenDialog = () =>
       Promise.resolve({ canceled: false, filePaths: [answer] });
     dialog.showSaveDialog = () =>
@@ -66,23 +39,14 @@ async function answerDialogs(filePath: string): Promise<void> {
   }, filePath);
 }
 
-async function chooseFromFileMenu(label: string): Promise<void> {
-  await app!.evaluate(({ BrowserWindow, Menu }, wanted) => {
-    const file = Menu.getApplicationMenu()?.items.find(
-      (item) => item.label === "File",
-    );
-    const item = file?.submenu?.items.find((i) => i.label === wanted);
-    if (item === undefined) throw new Error(`File has no "${wanted}"`);
-    // Electron types it as any function.
-    const click = item.click as (event: undefined, window?: object) => void;
-    click(undefined, BrowserWindow.getAllWindows()[0]);
-  }, label);
-}
+const chooseFromFileMenu = (label: string): Promise<void> =>
+  chooseFromMenu("File", label);
 
-/** The messages go after a few seconds; the next step may show the same one. */
+/** Closes the message too, because the next step may show the same one. */
 async function message(page: Page, text: string): Promise<void> {
   const shown = page.getByText(text, { exact: true });
   await shown.waitFor();
+  await page.getByRole("button", { name: "Dismiss notification" }).click();
   await shown.waitFor({ state: "detached" });
 }
 
