@@ -18,7 +18,7 @@ import type { FigureAction } from "../../model/figure-actions";
 import { setPanelCrop } from "../../model/figure-actions";
 import type { PanelCrop, PanelTransform } from "../../model/panels";
 import { isValidCrop } from "../../model/panels";
-import { useDocumentActive } from "../../tabs/DocumentActiveContext";
+import { Dialog } from "./Dialog";
 
 interface Props {
   panelId: string;
@@ -76,7 +76,6 @@ export function CropImageModal({
   // Each open tab can hold a crop modal; `url(#…)` resolves to the first
   // matching id in the page, so a fixed id would mask the wrong one.
   const holeId = useId();
-  const documentActive = useDocumentActive();
 
   const imageCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -130,27 +129,6 @@ export function CropImageModal({
       ctx.drawImage(bitmap, sx, sy, cw, ch, dx, dy, dw, dh);
     }
   }, [bitmap, crop, transform.fit]);
-
-  // Keyboard: Escape cancels; Enter applies.
-  useEffect(() => {
-    if (!documentActive) return;
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === "Enter") {
-        const t = e.target as HTMLElement | null;
-        const tag = t?.tagName;
-        if (tag === "INPUT" || tag === "SELECT" || tag === "BUTTON") {
-          e.preventDefault();
-          onApply();
-        }
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [crop, documentActive]);
 
   const aspectRatio: number | null = useMemo(() => {
     switch (aspect) {
@@ -279,228 +257,221 @@ export function CropImageModal({
   };
 
   return (
-    <div
-      data-testid="crop-backdrop"
-      className="dialog-backdrop"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <Dialog
+      title="Crop image"
+      name="crop"
+      style={{ padding: 20, minWidth: canvasW + PREVIEW_W + 80 }}
+      onClose={onClose}
+      onSubmit={onApply}
     >
-      <div
-        data-testid="crop-modal"
-        className="dialog"
-        style={{ padding: 20, minWidth: canvasW + PREVIEW_W + 80 }}
-      >
-        <h2 className="dialog-title">Crop image</h2>
-        <p className="dialog-body">
-          Drag the rectangle or its edges to choose a sub-region of the source
-          image. The original image is preserved — only this panel&apos;s view
-          changes.
-        </p>
-        <div style={{ display: "flex", gap: 20, alignItems: "flex-start" }}>
-          <div
-            data-testid="crop-canvas-wrapper"
+      <p className="dialog-body">
+        Drag the rectangle or its edges to choose a sub-region of the source
+        image. The original image is preserved — only this panel&apos;s view
+        changes.
+      </p>
+      <div style={{ display: "flex", gap: 20, alignItems: "flex-start" }}>
+        <div
+          data-testid="crop-canvas-wrapper"
+          style={{
+            position: "relative",
+            width: canvasW,
+            height: canvasH,
+            userSelect: "none",
+            touchAction: "none",
+          }}
+          onPointerMove={onCanvasPointerMove}
+          onPointerUp={onCanvasPointerUp}
+          onPointerCancel={onCanvasPointerUp}
+        >
+          <canvas
+            ref={imageCanvasRef}
+            width={canvasW}
+            height={canvasH}
             style={{
-              position: "relative",
-              width: canvasW,
-              height: canvasH,
-              userSelect: "none",
-              touchAction: "none",
+              display: "block",
+              border: "1px solid var(--c-border-strong)",
+              borderRadius: "var(--r-sm)",
             }}
-            onPointerMove={onCanvasPointerMove}
-            onPointerUp={onCanvasPointerUp}
-            onPointerCancel={onCanvasPointerUp}
+          />
+          {/* Dimmed overlay outside the crop rect. */}
+          <svg
+            width={canvasW}
+            height={canvasH}
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+            }}
           >
-            <canvas
-              ref={imageCanvasRef}
+            <defs>
+              <mask id={holeId}>
+                <rect
+                  x={0}
+                  y={0}
+                  width={canvasW}
+                  height={canvasH}
+                  fill="white"
+                />
+                <rect
+                  x={rectPx.x}
+                  y={rectPx.y}
+                  width={rectPx.w}
+                  height={rectPx.h}
+                  fill="black"
+                />
+              </mask>
+            </defs>
+            <rect
+              x={0}
+              y={0}
               width={canvasW}
               height={canvasH}
+              fill="rgba(15,23,42,0.45)"
+              mask={`url(#${holeId})`}
+            />
+            <rect
+              x={rectPx.x}
+              y={rectPx.y}
+              width={rectPx.w}
+              height={rectPx.h}
+              fill="none"
+              stroke="var(--c-accent)"
+              strokeWidth={2}
+            />
+          </svg>
+          {/* Move surface — the crop rect interior. */}
+          <div
+            data-testid="crop-rect"
+            role="presentation"
+            onPointerDown={(e) => onCanvasPointerDown(e, "move")}
+            style={{
+              position: "absolute",
+              left: rectPx.x,
+              top: rectPx.y,
+              width: rectPx.w,
+              height: rectPx.h,
+              cursor: "move",
+            }}
+          />
+          {HANDLES.map((h) => {
+            const pos = handlePos(h, rectPx);
+            return (
+              <div
+                key={h}
+                data-testid={`crop-handle-${h}`}
+                role="presentation"
+                onPointerDown={(e) => onCanvasPointerDown(e, h)}
+                style={{
+                  position: "absolute",
+                  left: pos.x - HANDLE_PX / 2,
+                  top: pos.y - HANDLE_PX / 2,
+                  width: HANDLE_PX,
+                  height: HANDLE_PX,
+                  background: "var(--c-surface)",
+                  border: "1px solid var(--c-accent)",
+                  borderRadius: 2,
+                  cursor: handleCursor(h),
+                }}
+              />
+            );
+          })}
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div>
+            <div
+              style={{
+                fontSize: 11,
+                textTransform: "uppercase",
+                letterSpacing: "0.04em",
+                color: "var(--c-text-muted)",
+                marginBottom: 4,
+              }}
+            >
+              Preview
+            </div>
+            <canvas
+              ref={previewCanvasRef}
+              width={PREVIEW_W}
+              height={PREVIEW_H}
+              data-testid="crop-preview"
               style={{
                 display: "block",
                 border: "1px solid var(--c-border-strong)",
                 borderRadius: "var(--r-sm)",
+                background: "var(--c-surface-muted)",
               }}
             />
-            {/* Dimmed overlay outside the crop rect. */}
-            <svg
-              width={canvasW}
-              height={canvasH}
-              style={{
-                position: "absolute",
-                inset: 0,
-                pointerEvents: "none",
-              }}
-            >
-              <defs>
-                <mask id={holeId}>
-                  <rect
-                    x={0}
-                    y={0}
-                    width={canvasW}
-                    height={canvasH}
-                    fill="white"
-                  />
-                  <rect
-                    x={rectPx.x}
-                    y={rectPx.y}
-                    width={rectPx.w}
-                    height={rectPx.h}
-                    fill="black"
-                  />
-                </mask>
-              </defs>
-              <rect
-                x={0}
-                y={0}
-                width={canvasW}
-                height={canvasH}
-                fill="rgba(15,23,42,0.45)"
-                mask={`url(#${holeId})`}
-              />
-              <rect
-                x={rectPx.x}
-                y={rectPx.y}
-                width={rectPx.w}
-                height={rectPx.h}
-                fill="none"
-                stroke="var(--c-accent)"
-                strokeWidth={2}
-              />
-            </svg>
-            {/* Move surface — the crop rect interior. */}
-            <div
-              data-testid="crop-rect"
-              role="presentation"
-              onPointerDown={(e) => onCanvasPointerDown(e, "move")}
-              style={{
-                position: "absolute",
-                left: rectPx.x,
-                top: rectPx.y,
-                width: rectPx.w,
-                height: rectPx.h,
-                cursor: "move",
-              }}
-            />
-            {HANDLES.map((h) => {
-              const pos = handlePos(h, rectPx);
-              return (
-                <div
-                  key={h}
-                  data-testid={`crop-handle-${h}`}
-                  role="presentation"
-                  onPointerDown={(e) => onCanvasPointerDown(e, h)}
-                  style={{
-                    position: "absolute",
-                    left: pos.x - HANDLE_PX / 2,
-                    top: pos.y - HANDLE_PX / 2,
-                    width: HANDLE_PX,
-                    height: HANDLE_PX,
-                    background: "var(--c-surface)",
-                    border: "1px solid var(--c-accent)",
-                    borderRadius: 2,
-                    cursor: handleCursor(h),
-                  }}
-                />
-              );
-            })}
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <div>
-              <div
-                style={{
-                  fontSize: 11,
-                  textTransform: "uppercase",
-                  letterSpacing: "0.04em",
-                  color: "var(--c-text-muted)",
-                  marginBottom: 4,
-                }}
-              >
-                Preview
-              </div>
-              <canvas
-                ref={previewCanvasRef}
-                width={PREVIEW_W}
-                height={PREVIEW_H}
-                data-testid="crop-preview"
-                style={{
-                  display: "block",
-                  border: "1px solid var(--c-border-strong)",
-                  borderRadius: "var(--r-sm)",
-                  background: "var(--c-surface-muted)",
-                }}
-              />
-            </div>
-            <label
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 4,
-                fontSize: 12,
-              }}
+          <label
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+              fontSize: 12,
+            }}
+          >
+            <span style={{ color: "var(--c-text-muted)" }}>Aspect</span>
+            <select
+              className="input"
+              data-testid="crop-aspect"
+              value={aspect}
+              onChange={(e) => setAspect(e.target.value as AspectMode)}
             >
-              <span style={{ color: "var(--c-text-muted)" }}>Aspect</span>
-              <select
-                className="input"
-                data-testid="crop-aspect"
-                value={aspect}
-                onChange={(e) => setAspect(e.target.value as AspectMode)}
-              >
-                <option value="free">Free</option>
-                <option value="1:1">1 : 1</option>
-                <option value="4:3">4 : 3</option>
-                <option value="16:9">16 : 9</option>
-                <option value="match">Match panel</option>
-              </select>
-            </label>
-            <div
-              style={{
-                fontSize: 11,
-                color: "var(--c-text-muted)",
-                fontVariantNumeric: "tabular-nums",
-              }}
-            >
-              <div>x: {(crop.x * 100).toFixed(1)}%</div>
-              <div>y: {(crop.y * 100).toFixed(1)}%</div>
-              <div>w: {(crop.w * 100).toFixed(1)}%</div>
-              <div>h: {(crop.h * 100).toFixed(1)}%</div>
-            </div>
+              <option value="free">Free</option>
+              <option value="1:1">1 : 1</option>
+              <option value="4:3">4 : 3</option>
+              <option value="16:9">16 : 9</option>
+              <option value="match">Match panel</option>
+            </select>
+          </label>
+          <div
+            style={{
+              fontSize: 11,
+              color: "var(--c-text-muted)",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            <div>x: {(crop.x * 100).toFixed(1)}%</div>
+            <div>y: {(crop.y * 100).toFixed(1)}%</div>
+            <div>w: {(crop.w * 100).toFixed(1)}%</div>
+            <div>h: {(crop.h * 100).toFixed(1)}%</div>
           </div>
-        </div>
-        <div
-          style={{
-            marginTop: 16,
-            display: "flex",
-            justifyContent: "flex-end",
-            gap: 8,
-          }}
-        >
-          <button
-            type="button"
-            className="btn"
-            data-testid="crop-reset"
-            onClick={onResetCrop}
-          >
-            Reset
-          </button>
-          <button
-            type="button"
-            className="btn"
-            data-testid="crop-cancel"
-            onClick={onClose}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            data-testid="crop-apply"
-            onClick={onApply}
-          >
-            Apply
-          </button>
         </div>
       </div>
-    </div>
+      <div
+        style={{
+          marginTop: 16,
+          display: "flex",
+          justifyContent: "flex-end",
+          gap: 8,
+        }}
+      >
+        <button
+          type="button"
+          className="btn"
+          data-testid="crop-reset"
+          onClick={onResetCrop}
+        >
+          Reset
+        </button>
+        <button
+          type="button"
+          className="btn"
+          data-testid="crop-cancel"
+          onClick={onClose}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-testid="crop-apply"
+          onClick={onApply}
+        >
+          Apply
+        </button>
+      </div>
+    </Dialog>
   );
 }
 

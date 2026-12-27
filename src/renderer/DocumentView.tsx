@@ -131,6 +131,7 @@ import {
 import { routeDocumentMenuEvent } from "./hooks/useMenuEvents";
 import { useFigureExport } from "./hooks/useFigureExport";
 import { useOpenFields } from "./hooks/useOpenFields";
+import { changeTyping } from "./hooks/change-typing";
 import { usePlaceableFiles } from "./hooks/usePlaceableFiles";
 import { useOriginalFiles } from "./hooks/useOriginalFiles";
 import { useWorkingCopies } from "./hooks/useWorkingCopies";
@@ -316,9 +317,6 @@ export const DocumentView = memo(function DocumentView({
   // UI-only, like the picker defaults above: at most one STYLE popover open.
   const [openStylePopover, setOpenStylePopover] =
     useState<StylePopoverId | null>(null);
-  // Space = hand tool (viewport pan override). Owned here, provided to
-  // deep handlers via InteractionProvider.
-  const spaceHeld = useSpaceHeldState(isActive);
   // A tab opened from a file is that file from its first render, before the
   // load lands: otherwise it would report itself untouched and
   // "Untitled", and a second Open could load into it or open the file twice.
@@ -341,6 +339,15 @@ export const DocumentView = memo(function DocumentView({
     keepArmed: boolean;
   } | null>(null);
   const [croppingPanelId, setCroppingPanelId] = useState<string | null>(null);
+  const isModalOpen =
+    calibratingImageId !== null ||
+    croppingPanelId !== null ||
+    missingImages.length > 0;
+  /** An open window has the keyboard, and the figure behind it gets no key. */
+  const hasKeys = isActive && !isModalOpen;
+  // Space = hand tool (viewport pan override). Owned here, provided to
+  // deep handlers via InteractionProvider.
+  const spaceHeld = useSpaceHeldState(hasKeys);
   const [annotationEditing, setAnnotationEditing] = useState<boolean>(false);
   const { place, placePicked, drop, addOpened } = useFilePlacement({
     api: window.api,
@@ -839,11 +846,15 @@ export const DocumentView = memo(function DocumentView({
     setPanelInteraction({ mode: "selected", panelId: focusedPanelId });
   }, [focusedPanelId, dispatch, history]);
 
+  // The Edit menu reaches the figure behind a window too. There, only what is
+  // being typed in the window can be undone.
   const onUndo = (): void => {
-    if (!openFields.undo()) history.undo();
+    if (isModalOpen) changeTyping("undo");
+    else if (!openFields.undo()) history.undo();
   };
   const onRedo = (): void => {
-    if (!openFields.redo()) history.redo();
+    if (isModalOpen) changeTyping("redo");
+    else if (!openFields.redo()) history.redo();
   };
 
   const ignore = (): void => {};
@@ -874,7 +885,7 @@ export const DocumentView = memo(function DocumentView({
           onUndo,
           onRedo,
         },
-    isActive,
+    hasKeys,
   );
 
   const canMerge = useMemo(() => {
@@ -1005,7 +1016,7 @@ export const DocumentView = memo(function DocumentView({
     dispatch,
     onCommit: history.commit,
     onExit: onExitFrame,
-    enabled: isActive,
+    enabled: hasKeys,
   });
 
   // The single owner of canvas-pane wheel + background-pan gestures.
@@ -1059,10 +1070,6 @@ export const DocumentView = memo(function DocumentView({
     [dispatch, reloadPictures, currentState, pushToast],
   );
 
-  const isModalOpen =
-    calibratingImageId !== null ||
-    croppingPanelId !== null ||
-    missingImages.length > 0;
   const fileDrops = useFileDrops({
     enabled: !isModalOpen,
     scrollRef: scrollRef as React.RefObject<HTMLElement>,
@@ -1101,7 +1108,7 @@ export const DocumentView = memo(function DocumentView({
       setActiveTool("select");
       setOpenStylePopover(null);
     },
-    keysEnabled: isActive && !isModalOpen,
+    keysEnabled: hasKeys,
   });
   const closeMenu = documentMenu.close;
 
@@ -1408,8 +1415,9 @@ export const DocumentView = memo(function DocumentView({
   const croppingBitmap =
     croppingImageId !== undefined ? bitmaps.get(croppingImageId) : undefined;
 
-  // Undo can take the picture from under an open window. The window closes for
-  // good: left set, its id would open it again once the picture is back.
+  // The picture can go from under an open window, when its file changed and the
+  // new one can't be read. The window closes for good: left set, its id would
+  // open it again once the picture is back.
   useEffect(() => {
     if (calibratingBitmap !== undefined) return;
     setCalibratingImageId(null);

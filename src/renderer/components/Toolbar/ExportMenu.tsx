@@ -8,6 +8,7 @@ import {
 import type { ExportStatus } from "../../hooks/useFigureExport";
 import { PDF_DPI, TIFF_DPI } from "../../model/export-size";
 import { gigabytesRoundedUp } from "../../model/file-size";
+import { useEscape } from "../../hooks/useEscape";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 import { isMenuKey } from "../ContextMenu/menu-keys";
 
@@ -49,6 +50,7 @@ export function ExportMenu({
 
   const exporting = status.kind === "exporting";
 
+  useEscape(open, close);
   useEffect(() => {
     if (!open || !documentActive) return;
     function onDoc(e: PointerEvent): void {
@@ -56,7 +58,7 @@ export function ExportMenu({
       if (!wrapRef.current.contains(e.target as Node)) close();
     }
     function onKey(e: KeyboardEvent): void {
-      if (e.key === "Escape" || isMenuKey(e)) close();
+      if (isMenuKey(e)) close();
     }
     // In the capture phase, or a press whose propagation is stopped leaves the
     // menu open.

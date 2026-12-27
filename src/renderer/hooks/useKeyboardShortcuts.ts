@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { isPressedByEnter } from "../interaction/hit-test";
 
 export interface ShortcutHandlers {
   onMerge: () => void;
@@ -33,8 +34,8 @@ function isTypingTarget(t: EventTarget | null): boolean {
 }
 
 /**
- * `enabled` is false while the document is a background tab (design D15),
- * so only the visible document answers shortcuts.
+ * `enabled` is false while the document is a background tab (design D15) or
+ * behind an open window, so only what the user sees answers.
  */
 export function useKeyboardShortcuts(
   h: ShortcutHandlers,
@@ -100,15 +101,7 @@ export function useKeyboardShortcuts(
           if (!consumed) handlers.onUnplacePanel?.();
         }
       } else if (e.key === "Enter") {
-        // Don't hijack Enter from focusable controls (buttons, rows of
-        // the left panel) — their own activation semantics win.
-        const t = e.target;
-        if (
-          t instanceof HTMLElement &&
-          (t.tagName === "BUTTON" || t.tagName === "A" || t.tabIndex >= 0)
-        ) {
-          return;
-        }
+        if (isPressedByEnter(e.target)) return;
         if (handlers.onEnterFrame) handlers.onEnterFrame();
       } else if (e.key === "Escape") {
         handlers.onEscape();

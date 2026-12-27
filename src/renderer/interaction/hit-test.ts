@@ -36,3 +36,13 @@ export function isInContextMenu(target: EventTarget | null): boolean {
     target instanceof Element && target.closest("[data-context-menu]") !== null
   );
 }
+
+/** A button, a link or a row of the left panel: Enter is theirs. */
+export function isPressedByEnter(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.tagName === "BUTTON" ||
+      target.tagName === "A" ||
+      target.tabIndex >= 0)
+  );
+}

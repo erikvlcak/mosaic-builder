@@ -9,7 +9,7 @@ import {
   snapTransform,
   type PanelRect,
 } from "../render/coords";
-import { isInContextMenu, isMenuPress } from "./hit-test";
+import { isInContextMenu, isMenuPress, isPressedByEnter } from "./hit-test";
 import { resolvePointerDown } from "./resolve";
 
 /** Zoom multiplier for the +/− key steps in Frame mode. */
@@ -315,6 +315,7 @@ export function useFrameGestures(args: {
           cur.onExit();
           return;
         case "Enter":
+          if (isPressedByEnter(e.target)) return;
           e.preventDefault();
           e.stopPropagation();
           cur.onExit();
@@ -352,9 +353,10 @@ export function useFrameGestures(args: {
     }
 
     // Capture phase so consumed keys never reach useKeyboardShortcuts'
-    // bubble-phase listener (Esc would otherwise ALSO clear selections).
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    // bubble-phase listener (Esc would otherwise ALSO clear selections). On
+    // `document`, below `useEscape`: what lies over the figure closes first.
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
   }, [active, zoomBy, snappedPan, applyTransform, scheduleCommit]);
 
   return { wheelPan, wheelZoom };
