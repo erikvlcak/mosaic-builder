@@ -84,6 +84,7 @@ export function ImageMenu({
             key={fit}
             label={label}
             pressed={t.fit === fit}
+            isChoice
             {...(fit === "stretch" ? { title: STRETCH_TITLE } : {})}
             onPress={() => dispatch(setPanelFit(panelId, fit))}
           />

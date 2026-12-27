@@ -164,7 +164,9 @@ describe("a right-click on the canvas", () => {
   it("on a symbol's handle is about the symbol", () => {
     menuClick(panel("0-0"), IMAGE);
     fireEvent.click(
-      within(screen.getByRole("menu")).getByRole("button", { name: "Symbol" }),
+      within(screen.getByRole("menu")).getByRole("menuitem", {
+        name: "Symbol",
+      }),
     );
     const handle = () => screen.getByTestId("anno-symbol-handle-rotate");
     fireEvent.pointerDown(screen.getByTestId(/^anno-hit-(?!t|letter)/));
@@ -172,7 +174,7 @@ describe("a right-click on the canvas", () => {
     const id = selected().at(-1);
     const { left, top } = handle().style;
     menuClick(handle(), [parseFloat(left) + 4, parseFloat(top) + 4]);
-    expect(screen.getByRole("menu", { name: "Symbol" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Symbol" })).toBeTruthy();
     expect(selected()).toEqual([id]);
   });
 

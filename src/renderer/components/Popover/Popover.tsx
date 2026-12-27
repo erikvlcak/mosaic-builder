@@ -47,7 +47,12 @@ export function Popover({
   onCloseRef.current = onClose;
   const documentActive = useDocumentActive();
 
-  useEscape(open, onClose);
+  useEscape(open, () => {
+    if (panelRef.current?.contains(document.activeElement) === true) {
+      anchorRef.current?.focus();
+    }
+    onClose();
+  });
 
   useEffect(() => {
     if (!open || !documentActive) return;
@@ -63,7 +68,10 @@ export function Popover({
       document.removeEventListener("pointerdown", onPointerDown, true);
   }, [open, documentActive, anchorRef]);
 
-  const [place, setPlace] = useState({ left: 0, maxHeight: 0 });
+  const [place, setPlace] = useState<{
+    left: number;
+    maxHeight: number;
+  } | null>(null);
   useLayoutEffect(() => {
     if (!open || !documentActive) return;
     function measure(): void {
@@ -79,17 +87,28 @@ export function Popover({
     }
     measure();
     window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
+    return () => {
+      window.removeEventListener("resize", measure);
+      setPlace(null);
+    };
   }, [open, documentActive]);
 
   if (!open) return null;
   return (
     <div
       ref={panelRef}
-      style={place}
+      // Until it is measured it grows to the left. Past the right edge it would
+      // give the window scrollbars, which stay because of their own size.
+      style={place ?? { right: 0 }}
       role="dialog"
       aria-label={label}
       className="menu popover"
+      onBlur={(e) => {
+        // Null when the window or a picker of the system takes the focus.
+        const to = e.relatedTarget;
+        if (to === null || e.currentTarget.contains(to)) return;
+        if (anchorRef.current?.contains(to) !== true) onClose();
+      }}
     >
       {children}
     </div>

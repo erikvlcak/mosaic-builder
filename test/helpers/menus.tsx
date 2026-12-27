@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import {
   DocumentMenu,
   type MenuEnv,
@@ -7,8 +7,34 @@ import type { MenuTarget } from "../../src/renderer/interaction/intents";
 import type { FigureState } from "../../src/renderer/model/figure-state";
 import { useHistoryReducer } from "../../src/renderer/state/use-history-reducer";
 
-export const menu = () => screen.queryByRole("menu");
-export const item = (name: string) => screen.getByRole("menuitem", { name });
+/** One with fields in it is a dialog, and its items are buttons. */
+export const menu = () =>
+  screen.queryByRole("menu") ?? document.querySelector("[data-context-menu]");
+export const item = (name: string) =>
+  within(menu() as HTMLElement).getByRole(
+    menu()?.getAttribute("role") === "menu" ? "menuitem" : "button",
+    { name },
+  );
+const ROLES = [
+  "button",
+  "checkbox",
+  "menuitem",
+  "menuitemcheckbox",
+  "menuitemradio",
+];
+/** One of the menu's controls, whatever it is announced as. */
+export function control(name: string): HTMLElement {
+  const inMenu = within(menu() as HTMLElement);
+  const [found] = ROLES.flatMap((role) =>
+    inMenu.queryAllByRole(role, { name }),
+  );
+  if (found === undefined) throw new Error(`The menu has no "${name}"`);
+  return found;
+}
+export const isOn = (el: Element) =>
+  [el.getAttribute("aria-pressed"), el.getAttribute("aria-checked")].includes(
+    "true",
+  );
 export const isGray = (el: Element) =>
   el.getAttribute("aria-disabled") === "true";
 

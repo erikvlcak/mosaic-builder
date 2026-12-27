@@ -108,3 +108,7 @@ export function resolveTabShortcut(
   }
   return null;
 }
+
+/** The ids by which a tab and its figure name each other on the page. */
+export const tabId = (id: string): string => `tab-of-${id}`;
+export const figureId = (id: string): string => `figure-of-${id}`;

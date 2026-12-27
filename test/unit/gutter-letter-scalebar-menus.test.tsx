@@ -11,7 +11,14 @@ import { DEFAULT_TRANSFORM, type Panel } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { openInApp, stubBrowser } from "../helpers/app";
 import { image } from "../helpers/figures";
-import { isGray, item, menu, openMenuOf, renderMenu } from "../helpers/menus";
+import {
+  control,
+  isGray,
+  item,
+  menu,
+  openMenuOf,
+  renderMenu,
+} from "../helpers/menus";
 
 // Read once on import, for the glyph of the Delete key.
 vi.hoisted(() =>
@@ -143,9 +150,7 @@ describe("the items and their undo steps", () => {
     press("Increase gutter width");
     expect(state.gutterPx).toBe(40);
     expect(isGray(inMenu("Increase gutter width"))).toBe(true);
-    fireEvent.click(
-      screen.getByRole("menuitemcheckbox", { name: "Outer gutter" }),
-    );
+    fireEvent.click(control("Outer gutter"));
     expect(state.outerGutter).toBe(false);
     expect(onClose).not.toHaveBeenCalled();
     undo();

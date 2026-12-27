@@ -60,6 +60,16 @@ describe("the menu of a tab", () => {
     await send("menu:open");
   });
 
+  it("each tab names the part of the page with its figure", () => {
+    const figures = document.querySelectorAll('[role="tabpanel"]');
+    expect(Array.from(figures, (el) => el.id)).toEqual(
+      screen.getAllByRole("tab").map((t) => t.getAttribute("aria-controls")),
+    );
+    expect(
+      screen.getByRole("tabpanel", { name: /b\.mosaic/ }).style.display,
+    ).toBe("flex");
+  });
+
   it("opens without switching, with the keys on the active tab only", () => {
     expect(rightClick(tab(/a\.mosaic/))).toBe(false);
     expect(items()).toEqual(["Save", "Save As…", "Close", "Close others"]);

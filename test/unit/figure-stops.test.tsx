@@ -1,0 +1,197 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import type { MosaicApi } from "../../src/preload/api";
+import {
+  initialFigureState,
+  type FigureState,
+} from "../../src/renderer/model/figure-state";
+import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
+import { openInApp, stubBrowser } from "../helpers/app";
+import { figureWithScaleBar, image, label } from "../helpers/figures";
+import { menu } from "../helpers/menus";
+
+/** 2 × 2: a picture that can't be read, one that is loading, an empty and a hidden panel. */
+const FIGURE = ((): FigureState => {
+  const blank = initialFigureState();
+  const imageIds = ["broken", "cells"];
+  return {
+    ...blank,
+    pool: imageIds.map(image),
+    panels: blank.panels.map((panel, i) => {
+      const imageId = imageIds[i];
+      if (imageId !== undefined) {
+        return { ...panel, imageId, transform: DEFAULT_TRANSFORM };
+      }
+      return i === 3 ? { ...panel, hidden: true } : panel;
+    }),
+    annotations: [label("low", 60, 450), label("high", 500, 60)],
+  };
+})();
+
+const openImages = vi.fn<MosaicApi["openImages"]>();
+
+stubBrowser();
+beforeEach(() => {
+  openImages.mockReset().mockResolvedValue({ canceled: true });
+});
+
+const stops = () =>
+  within(screen.getByRole("listbox", { name: "Panels" })).getAllByRole(
+    "option",
+  );
+const focused = () => document.activeElement?.getAttribute("aria-label");
+const title = () =>
+  screen.getByTestId("properties-panel").querySelector("h2, h3")?.textContent;
+const selected = () =>
+  stops()
+    .filter((stop) => stop.getAttribute("aria-selected") === "true")
+    .map((stop) => stops().indexOf(stop));
+
+/** As Tab does it: jsdom doesn't move the focus itself. */
+function tabTo(el: HTMLElement): void {
+  fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+  act(() => el.focus());
+}
+const press = (key: string, more: object = {}) =>
+  fireEvent.keyDown(document.activeElement!, { key, ...more });
+
+const open = (figure: FigureState = FIGURE) =>
+  openInApp(figure, {
+    openImages,
+    loadWorkingCopy: (path) =>
+      path.includes("broken")
+        ? Promise.resolve({
+            ok: false,
+            reason: "unreadable",
+            message: "no",
+          } as never)
+        : new Promise(() => {}),
+  });
+
+describe("the figure for a screen reader (F-5.32)", () => {
+  it("is an image with a name, and says what stands in each panel", async () => {
+    await open();
+    expect(
+      screen.getByRole("img", { name: "Figure with 4 panels" }),
+    ).toBeTruthy();
+    expect(stops().map((stop) => stop.getAttribute("aria-label"))).toEqual([
+      "Panel A, row 1, column 1: broken.png, can't be read",
+      "Panel B, row 1, column 2: cells.png, loading",
+      "Panel C, row 2, column 1: empty",
+      "Panel, row 2, column 2: hidden",
+    ]);
+  });
+});
+
+describe("panels by keyboard (F-5.29)", () => {
+  it("are one stop of the Tab key, and the arrow keys select the next one", async () => {
+    await open();
+    expect(stops().map((stop) => stop.tabIndex)).toEqual([0, -1, -1, -1]);
+    tabTo(stops()[0]!);
+    expect(selected()).toEqual([0]);
+    press("ArrowDown");
+    expect(focused()).toMatch(/^Panel C/);
+    expect(selected()).toEqual([2]);
+    expect(stops().map((stop) => stop.tabIndex)).toEqual([-1, -1, 0, -1]);
+    press("ArrowLeft");
+    expect(selected()).toEqual([2]);
+    press("ArrowRight");
+    expect(selected()).toEqual([3]);
+    press("F10", { shiftKey: true });
+    expect(menu()?.getAttribute("aria-label")).toBe("Hidden panel");
+  });
+
+  it("take an image with Enter when they are empty", async () => {
+    await open();
+    tabTo(stops()[0]!);
+    press("ArrowDown");
+    press("Enter");
+    expect(openImages).toHaveBeenCalledOnce();
+  });
+
+  it("are marked with Shift and the arrow keys, and merged with M", async () => {
+    await open();
+    tabTo(stops()[0]!);
+    press("ArrowRight", { shiftKey: true });
+    expect(selected()).toEqual([0, 1]);
+    press("m");
+    expect(stops()).toHaveLength(3);
+    expect(focused()).toMatch(/^Panel A, row 1, column 1: broken\.png/);
+    expect(selected()).toEqual([0]);
+  });
+
+  it("come back with Enter once they were deleted", async () => {
+    const { panels, ...rest } = initialFigureState();
+    await open({ ...rest, panels: panels.slice(1) });
+    expect(stops()[0]!.getAttribute("aria-label")).toBe(
+      "Deleted panel, row 1, column 1",
+    );
+    tabTo(stops()[0]!);
+    press("Enter");
+    expect(focused()).toMatch(/^Panel A, row 1, column 1: empty/);
+  });
+
+  it("leave the arrow keys alone after a click elsewhere", async () => {
+    await open();
+    tabTo(stops()[0]!);
+    fireEvent.pointerDown(document.body);
+    press("ArrowRight");
+    expect(focused()).toMatch(/^Panel A/);
+  });
+});
+
+describe("labels by keyboard (F-5.29)", () => {
+  const stopOf = (name: string, at = 0) =>
+    screen.getAllByRole("button", { name })[at]!;
+  const undo = () => fireEvent.click(screen.getByTestId("undo-btn"));
+  const spot = (id: string) => {
+    const { left, top } = screen.getByTestId(`anno-hit-${id}`).style;
+    return [parseFloat(left), parseFloat(top)];
+  };
+
+  it("are stops of the Tab key, each of which selects its label", async () => {
+    await open();
+    tabTo(stopOf("Text “hello”", 1));
+    expect(title()).toBe("Text annotation");
+    expect(screen.getByTestId("anno-selection-chrome-high")).toBeTruthy();
+    expect(stopOf("Text “hello”", 1).getAttribute("aria-pressed")).toBe("true");
+    expect(stopOf("Text “hello”", 0).getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+  });
+
+  it("move with the arrow keys, ten times as far with Shift, as one step", async () => {
+    await open();
+    tabTo(stopOf("Text “hello”"));
+    const [x, y] = spot("low") as [number, number];
+    press("ArrowRight");
+    press("ArrowRight");
+    press("ArrowUp", { shiftKey: true });
+    expect(spot("low")).toEqual([x + 2, y - 10]);
+    undo();
+    expect(spot("low")).toEqual([x, y]);
+  });
+
+  it("a scale bar goes to the corner in that direction", async () => {
+    await open(figureWithScaleBar("/figs/cells.png", 200, 100));
+    tabTo(stopOf("Scale bar, 50 µm"));
+    const pressedCorner = () =>
+      screen
+        .getAllByRole("button", { pressed: true })
+        .map((el) => el.getAttribute("aria-label") ?? el.textContent)
+        .find((name) => /left|right/i.test(name ?? ""));
+    const before = pressedCorner();
+    press("ArrowUp");
+    press("ArrowLeft");
+    expect(before).not.toBe(pressedCorner());
+    expect(pressedCorner()).toMatch(/top.left/i);
+  });
+
+  it("lets a text be changed after Enter", async () => {
+    await open();
+    tabTo(stopOf("Text “hello”"));
+    press("Enter");
+    expect(document.activeElement).toBeInstanceOf(HTMLTextAreaElement);
+  });
+});

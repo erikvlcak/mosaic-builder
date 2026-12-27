@@ -44,6 +44,7 @@ describe("controlForKey", () => {
           <label><select id="unit"><option>um</option></select></label>
           <label><textarea id="note"></textarea></label>
           <label><input id="text" type="text" /></label>
+          <label><input id="quality" type="range" /></label>
         </div>
         <button id="delete"></button>
       </div>`;
@@ -59,9 +60,11 @@ describe("controlForKey", () => {
     ["length", "ArrowUp", "rotate"],
     ["unit", "ArrowDown", "note"],
     ["unit", "ArrowUp", "length"],
+    ["quality", "ArrowRight", null],
+    ["quality", "ArrowDown", "delete"],
     ["note", "ArrowDown", null],
     ["note", "ArrowUp", null],
-    ["text", "ArrowDown", "delete"],
+    ["text", "ArrowDown", "quality"],
     ["delete", "ArrowDown", "rotate"],
     ["rotate", "ArrowUp", "delete"],
     ["rotate", "ArrowRight", "flip"],
@@ -131,4 +134,17 @@ describe("isMenuKey", () => {
   ])("%s with %o: %s", (key, held, expected) => {
     expect(isMenuKey(pressed(key, held))).toBe(expected);
   });
+});
+
+it("the Menu key of a Windows keyboard is one too, but not with others", () => {
+  const key = {
+    shiftKey: false,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+  };
+  expect(isMenuKey({ ...key, key: "ContextMenu" })).toBe(true);
+  expect(isMenuKey({ ...key, key: "ContextMenu", ctrlKey: true })).toBe(false);
+  expect(isMenuKey({ ...key, key: "F10", shiftKey: true })).toBe(true);
+  expect(isMenuKey({ ...key, key: "F10" })).toBe(false);
 });

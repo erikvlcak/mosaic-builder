@@ -25,6 +25,7 @@ interface Menu {
   /** Like `run`, but presses on one button after the other are one step. */
   step: (button: string, action: () => void) => void;
   close: () => void;
+  hasFields: boolean;
 }
 
 const MenuContext = createContext<Menu | null>(null);
@@ -44,6 +45,11 @@ interface Props {
   beside?: Box | undefined;
   /** Accessible name of the menu. */
   label: string;
+  /**
+   * A menu can only hold items. One with fields is a dialog for a screen
+   * reader, and its items are buttons.
+   */
+  hasFields?: boolean;
   onClose: () => void;
   /** Turns what is pending into an undo step; does nothing when all is saved. */
   onSettle?: () => void;
@@ -64,6 +70,7 @@ export function ContextMenu({
   y,
   beside,
   label,
+  hasFields = false,
   onClose,
   onSettle,
   children,
@@ -87,6 +94,7 @@ export function ContextMenu({
       onSettleRef.current?.();
     };
     return {
+      hasFields,
       settle,
       /** The end of a visit to a control, unless its caret is still there. */
       settleChange: (e: Event): void => {
@@ -109,7 +117,7 @@ export function ContextMenu({
         onCloseRef.current();
       },
     };
-  }, []);
+  }, [hasFields]);
 
   useLayoutEffect(() => {
     const layer = layerRef.current;
@@ -237,7 +245,7 @@ export function ContextMenu({
       <div
         ref={menuRef}
         className="menu context-menu"
-        role="menu"
+        role={hasFields ? "dialog" : "menu"}
         aria-label={label}
         data-context-menu
         tabIndex={-1}

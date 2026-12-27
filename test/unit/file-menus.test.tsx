@@ -37,7 +37,8 @@ beforeEach(() => {
   scrolledTo.mockReset();
   showInFolder.mockReset().mockResolvedValue(null);
   Element.prototype.scrollIntoView = function (this: Element) {
-    scrolledTo(this);
+    // The strip shows the active tab the same way.
+    if (!this.matches(".tab")) scrolledTo(this);
   };
 });
 

@@ -433,6 +433,8 @@ function GridCellsImpl({
               <button
                 type="button"
                 className="panel-browse-zone"
+                // The keyboard has Enter on the panel (`FigureStops`).
+                tabIndex={-1}
                 data-testid={`browse-zone-${panel.row}-${panel.col}`}
                 aria-label={`Add image to panel at row ${panel.row + 1}, column ${panel.col + 1}`}
                 title="Click to browse for an image"

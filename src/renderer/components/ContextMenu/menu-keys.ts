@@ -35,9 +35,10 @@ export function isNumberStep(e: {
   );
 }
 
-/** Shift+F10, which opens the menu of what is selected. */
+/** Shift+F10 or a Windows keyboard's Menu key: the menu of what is selected. */
 export function isMenuKey(e: MenuKey): boolean {
-  return e.key === "F10" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
+  if (e.altKey || e.ctrlKey || e.metaKey) return false;
+  return e.shiftKey ? e.key === "F10" : e.key === "ContextMenu";
 }
 
 /** The control a key moves to, or null when the key isn't the menu's. */
@@ -69,7 +70,9 @@ export function controlForKey(
  */
 function keepsArrow(control: HTMLElement, vertical: boolean): boolean {
   if (control instanceof HTMLTextAreaElement) return true;
-  return !vertical && isTextEntry(control);
+  const isSlider =
+    control instanceof HTMLInputElement && control.type === "range";
+  return !vertical && (isSlider || isTextEntry(control));
 }
 
 function rowsOf(controls: HTMLElement[]): HTMLElement[][] {

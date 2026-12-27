@@ -66,7 +66,9 @@ function openPage(page: JSX.Element): ReturnType<typeof render> {
   return view;
 }
 
+/** One of the menu, or of the page around it. */
 const button = (name: string): HTMLElement =>
+  screen.queryByRole("menuitem", { name }) ??
   screen.getByRole("button", { name });
 const item = (name: string): HTMLElement =>
   screen.getByRole("menuitem", { name });
