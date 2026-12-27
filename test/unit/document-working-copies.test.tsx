@@ -559,7 +559,8 @@ describe("Calibrate and Crop without a picture", () => {
     painted();
     fireEvent.click(screen.getByTestId("calibration-save"));
     expect(screen.queryByTestId("calibration-modal")).toBeNull();
-    expect(painted()).not.toContain("100 µm");
+    const texts = painted().filter((what) => typeof what === "string");
+    expect(texts.filter((text) => text.includes("µm"))).toEqual([]);
   });
 
   it.each(["Calibrate scale…", "Crop…"])(

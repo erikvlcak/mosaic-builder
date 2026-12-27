@@ -57,6 +57,9 @@ interface Props {
   onPanelCropBadgeClick?: (panelId: string) => void;
   /** The badge of a panel whose typed scale is yet to be checked. */
   onPanelScaleBadgeClick?: (imageId: string) => void;
+  /** Panel id → its scale bar that is longer than the picture. */
+  barsTooLong?: ReadonlyMap<string, string>;
+  onPanelBarBadgeClick?: (annotationId: string) => void;
   /** Click on an empty panel's centred browse target — opens the picker. */
   onPanelBrowseClick?: (panelId: string) => void;
   /**
@@ -93,6 +96,8 @@ function GridCellsImpl({
   onHoleClick,
   onPanelCropBadgeClick,
   onPanelScaleBadgeClick,
+  barsTooLong,
+  onPanelBarBadgeClick,
   onPanelBrowseClick,
   onTrackWeightChange,
   onTrackWeightDone,
@@ -224,6 +229,7 @@ function GridCellsImpl({
         if (r === undefined) return null;
         const occupied = panel.imageId !== undefined;
         const isHidden = panel.hidden === true;
+        const barTooLong = barsTooLong?.get(panel.id);
         const browseZone = browseZoneRect(r);
         const refusesDrag = (): boolean =>
           dragSource !== null &&
@@ -386,20 +392,35 @@ function GridCellsImpl({
                 ✂
               </button>
             )}
-            {panel.imageId !== undefined && unchecked.has(panel.imageId) && (
-              <button
-                type="button"
-                className="grid-panel-scale-badge"
-                title="The file has another size in pixels since its scale was typed"
-                onClick={(e) => {
-                  // As the crop badge: not a click on the panel.
-                  e.stopPropagation();
-                  onPanelScaleBadgeClick?.(panel.imageId!);
-                }}
-              >
-                Check scale
-              </button>
-            )}
+            <div className="grid-panel-warnings">
+              {panel.imageId !== undefined && unchecked.has(panel.imageId) && (
+                <button
+                  type="button"
+                  className="grid-panel-warning"
+                  title="The file has another size in pixels since its scale was typed"
+                  onClick={(e) => {
+                    // As the crop badge: not a click on the panel.
+                    e.stopPropagation();
+                    onPanelScaleBadgeClick?.(panel.imageId!);
+                  }}
+                >
+                  Check scale
+                </button>
+              )}
+              {barTooLong !== undefined && (
+                <button
+                  type="button"
+                  className="grid-panel-warning"
+                  title="The scale bar is longer than the picture, so it can't be exported. Click to change its length."
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onPanelBarBadgeClick?.(barTooLong);
+                  }}
+                >
+                  Scale bar too long
+                </button>
+              )}
+            </div>
             {!occupied && !isHidden && onPanelBrowseClick !== undefined && (
               <button
                 type="button"

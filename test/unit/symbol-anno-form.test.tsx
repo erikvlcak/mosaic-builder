@@ -53,6 +53,24 @@ describe("<SymbolAnnoForm>", () => {
     ).toBe(true);
   });
 
+  it("Halo is one change that is complete at once", async () => {
+    const dispatch = vi.fn();
+    const commit = { markDirty: vi.fn(), flush: vi.fn() };
+    render(<SymbolAnnoForm anno={ann()} dispatch={dispatch} commit={commit} />);
+    await userEvent.click(screen.getByLabelText("Halo"));
+    expect(dispatch.mock.calls).toEqual([
+      [
+        {
+          type: "UPDATE_ANNOTATION",
+          annotationId: "s1",
+          patch: { halo: true },
+        },
+      ],
+    ]);
+    expect(commit.markDirty).toHaveBeenCalledOnce();
+    expect(commit.flush).toHaveBeenCalledOnce();
+  });
+
   it("Filled toggle disabled when current shape is stroke-only", () => {
     render(
       <SymbolAnnoForm

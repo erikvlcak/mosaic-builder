@@ -8,11 +8,9 @@ import type {
   MosaicApi,
   StartExportResult,
 } from "../../src/preload/api";
-import { newScaleBar } from "../../src/renderer/components/Annotations/new-annotation";
 import { DEFAULT_EXPORT_SETTINGS } from "../../src/renderer/export/export-options";
 import * as overlay from "../../src/renderer/export/overlay-tiles";
 import { useFigureExport } from "../../src/renderer/hooks/useFigureExport";
-import { initialDefaultScalebarStyle } from "../../src/renderer/model/default-scalebar-style";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
@@ -432,11 +430,65 @@ describe("useFigureExport: originals", () => {
   );
 });
 
-describe("useFigureExport: a typed scale that is yet to be checked", () => {
-  const bar: ResolvedAnnotation = {
-    ...newScaleBar("p1", "a", initialDefaultScalebarStyle()),
-    resolvedPanelId: "p1",
+const bar: ResolvedAnnotation = {
+  id: "bar",
+  kind: "scalebar",
+  z: 1,
+  panelId: "p1",
+  resolvedPanelId: "p1",
+  lengthValue: 100,
+  lengthUnit: "um",
+};
+
+describe("useFigureExport: a scale bar longer than its picture", () => {
+  // 100 px wide, so 50 µm.
+  const pool = new Map<string, ImagePoolItem>([
+    [
+      "a",
+      {
+        ...image("a"),
+        calibration: { unit: "um", pixelsPerUnit: 2, source: "manual" },
+      },
+    ],
+  ]);
+  const letter: ResolvedAnnotation = {
+    id: "letter",
+    kind: "letter",
+    z: 0,
+    panelId: "p1",
+    text: "B",
   };
+  const plain = {
+    ...DEFAULT_GLOBAL_STYLE,
+    letters: { ...DEFAULT_GLOBAL_STYLE.letters, enabled: false },
+  };
+
+  it.each([
+    ["its letter", DEFAULT_GLOBAL_STYLE, "panel B (a.tif)"],
+    ["its file without letters", plain, "a.tif"],
+  ])("stops the export and names the panel by %s", async (_, style, name) => {
+    const annotations = [letter, bar];
+    const figure = { ...FIGURE, annotations, globalStyle: style };
+    const { result } = setUp({ pool, figure });
+    await act(() => result.current.run("png"));
+    expect(requests).toHaveLength(0);
+    expect(toasts()).toEqual([
+      {
+        kind: "error",
+        message: `Export stopped: the scale bar of 100 µm on ${name} is longer than the picture. Shorten it, then export again.`,
+      },
+    ]);
+  });
+
+  it("doesn't stop one that fits", async () => {
+    const figure = { ...FIGURE, annotations: [{ ...bar, lengthValue: 50 }] };
+    const { result } = setUp({ pool, figure });
+    await act(() => result.current.run("png"));
+    expect(requests).toHaveLength(1);
+  });
+});
+
+describe("useFigureExport: a typed scale that is yet to be checked", () => {
   const marked: ImagePoolItem = {
     ...image("a"),
     calibration: {

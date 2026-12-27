@@ -13,16 +13,17 @@ import type { Corner } from "./global-style";
  * through STYLE ▸ Scale bar (`ScalebarStylePopover`).
  */
 export interface DefaultScalebarStyle {
-  lengthValue: number;
+  /** Null until the user chooses one: each bar gets one that fits its image. */
+  lengthValue: number | null;
   lengthUnit: "um" | "mm" | "px";
-  /** Corner the new scalebar is pinned to (overrides global default). */
-  cornerOverride: Corner;
+  /** Null until the user chooses one: a new bar goes where STYLE says. */
+  cornerOverride: Corner | null;
 }
 
 export function initialDefaultScalebarStyle(): DefaultScalebarStyle {
   return {
-    lengthValue: 100,
+    lengthValue: null,
     lengthUnit: "um",
-    cornerOverride: "br",
+    cornerOverride: null,
   };
 }

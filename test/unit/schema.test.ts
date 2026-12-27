@@ -131,6 +131,40 @@ describe("validateMosaicFile", () => {
     if (!r.ok) expect(r.error).toMatch(/halo/);
   });
 
+  it("rejects a halo that is not a boolean, of the scale bars and a symbol", () => {
+    const { globalStyle } = MIN_VALID.state;
+    const symbol = {
+      id: "s1",
+      kind: "symbol",
+      z: 0,
+      symbolId: "shape-circle",
+      x: 10,
+      y: 10,
+      sizePx: 20,
+      rotationDeg: 0,
+      color: "#000000",
+      strokeWidthPx: 2,
+      fillMode: "filled",
+      strokeStyle: "solid",
+    };
+    const errorOf = (halo: unknown, more: object): string | null => {
+      const state = { ...MIN_VALID.state, ...more };
+      const r = validateMosaicFile({ ...MIN_VALID, state });
+      return r.ok ? null : `${typeof halo}: ${r.error}`;
+    };
+    for (const halo of [true, "yes"]) {
+      const bad =
+        halo === true ? null : (expect.stringMatching(/halo/) as string);
+      const scalebar = { ...globalStyle.scalebar, halo };
+      expect(
+        errorOf(halo, { globalStyle: { ...globalStyle, scalebar } }),
+      ).toEqual(bad);
+      expect(errorOf(halo, { annotations: [{ ...symbol, halo }] })).toEqual(
+        bad,
+      );
+    }
+  });
+
   it("rejects schemaVersion 4 with a clear error", () => {
     const r = validateMosaicFile({ ...MIN_VALID, schemaVersion: 4 });
     expect(r.ok).toBe(false);

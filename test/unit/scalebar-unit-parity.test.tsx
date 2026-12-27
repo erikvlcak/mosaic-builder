@@ -16,6 +16,7 @@ describe("scalebar Unit options parity (4.2)", () => {
     render(
       <ScalebarPickerPanel
         value={initialDefaultScalebarStyle()}
+        figureCorner="br"
         onChange={() => {}}
       />,
     );

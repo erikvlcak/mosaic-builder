@@ -62,6 +62,13 @@ describe("ScalebarStylePopover", () => {
     expect(commit.flush).toHaveBeenCalledTimes(1);
   });
 
+  it("Halo is on at first, and turning it off is one undo step", () => {
+    const { lastBar, commit } = setup();
+    fireEvent.click(screen.getByLabelText("Halo"));
+    expect(lastBar()?.halo).toBe(false);
+    expectSealed(commit);
+  });
+
   it("one Color writes both the bar and its label", () => {
     const { lastBar } = setup();
     fireEvent.change(screen.getByLabelText("Color hex"), {

@@ -1,5 +1,6 @@
 import type { ScaleBarAnnotation } from "../../model/annotations";
 import { updateAnnotation } from "../../model/figure-actions";
+import { withUnit } from "../../render/scalebar";
 import { LENGTH_UNITS } from "../Properties/ScalebarAnnoForm";
 import { CornerField } from "../Properties/inputs/CornerField";
 import { NumberField } from "../Properties/inputs/NumberField";
@@ -38,7 +39,9 @@ export function ScaleBarMenu({
           label="Unit"
           value={anno.lengthUnit}
           options={LENGTH_UNITS}
-          onChange={(lengthUnit) => menu.run(() => patch({ lengthUnit }))}
+          onChange={(lengthUnit) =>
+            menu.run(() => patch(withUnit(anno, lengthUnit)))
+          }
         />
         <CornerField
           label="Corner"

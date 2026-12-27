@@ -77,6 +77,15 @@ export function ScalebarStylePopover({
         onChange={(barColor) => patch({ barColor, color: barColor })}
         onBlur={commit.flush}
       />
+      <label className="checkbox-row">
+        <input
+          type="checkbox"
+          aria-label="Halo"
+          checked={bar.halo === true}
+          onChange={(e) => patch({ halo: e.currentTarget.checked }, true)}
+        />
+        Halo (outline for contrast)
+      </label>
       <CornerField
         label="Corner (all bars)"
         value={bar.corner}

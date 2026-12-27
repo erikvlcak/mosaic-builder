@@ -17,6 +17,8 @@ export interface DefaultSymbolStyle {
   strokeStyle: StrokeStyle;
   strokeWidthPx: number;
   color: string;
+  /** Contrasting outline around the shape; see `TextAnnotation.halo`. */
+  halo?: boolean;
 }
 
 export function initialDefaultSymbolStyle(): DefaultSymbolStyle {
@@ -26,5 +28,6 @@ export function initialDefaultSymbolStyle(): DefaultSymbolStyle {
     strokeStyle: "solid",
     strokeWidthPx: 2,
     color: "#000000",
+    halo: true,
   };
 }

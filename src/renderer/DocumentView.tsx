@@ -94,16 +94,18 @@ import {
   addAnnotation,
   unplacePanel,
 } from "./model/figure-actions";
-import type { Corner } from "./model/global-style";
 import { useHistoryReducer } from "./state/use-history-reducer";
 import { isDirty } from "./state/dirty";
 import { projectStateFrom } from "./state/load-project";
-import { emptySelection, singleSelectedId } from "./state/anno-selection";
+import {
+  emptySelection,
+  replaceSelection,
+  singleSelectedId,
+} from "./state/anno-selection";
 import type { ImagePoolItem } from "./model/pool";
 import { deriveFigure } from "./model/figure-derivations";
-import { gridHitAt, type HitFigure } from "./interaction/figure-hit";
+import { barsTooLong, gridHitAt, hitFigureOf } from "./interaction/figure-hit";
 import type { CanvasSelection } from "./interaction/menu-target";
-import { computePanelRects, type PanelRect } from "./render/coords";
 import {
   DEFAULT_EXPORT_SETTINGS,
   type ExportSettings,
@@ -159,6 +161,11 @@ import type {
 const CANVAS_BG = "#FFFFFF";
 const FIGURE_PX_W = 800;
 const FIGURE_PX_H = 600;
+const FIGURE_CANVAS = {
+  widthPx: FIGURE_PX_W,
+  heightPx: FIGURE_PX_H,
+  background: CANVAS_BG,
+};
 
 /** The tab's project file as the last save or load left it. */
 interface ProjectFile {
@@ -474,14 +481,7 @@ export const DocumentView = memo(function DocumentView({
   const shownState = dropPreview?.state ?? previewState ?? state;
 
   const figure = useMemo(
-    () =>
-      deriveFigure(shownState, {
-        canvas: {
-          widthPx: FIGURE_PX_W,
-          heightPx: FIGURE_PX_H,
-          background: CANVAS_BG,
-        },
-      }),
+    () => deriveFigure(shownState, { canvas: FIGURE_CANVAS }),
     [shownState],
   );
 
@@ -753,11 +753,11 @@ export const DocumentView = memo(function DocumentView({
     [dispatch],
   );
 
-  // "Corner (all bars)" also points the Scale tool's picker at that corner,
+  // After "Corner (all bars)" the Scale tool follows the figure's corner again,
   // so the next bar placed lands with the others (design D6).
   const onScalebarCornerAll = useCallback(
-    (cornerOverride: Corner) =>
-      setDefaultScalebarStyle((prev) => ({ ...prev, cornerOverride })),
+    () =>
+      setDefaultScalebarStyle((prev) => ({ ...prev, cornerOverride: null })),
     [],
   );
 
@@ -857,20 +857,17 @@ export const DocumentView = memo(function DocumentView({
     focusedPanel !== undefined &&
     (focusedPanel.rowSpan > 1 || focusedPanel.colSpan > 1);
 
-  // Compute panel rects once (used by the focused-panel rect AND the
-  // annotation interaction layer's hit/click routing).
-  const panelRectsByIdMemo = useMemo<Map<string, PanelRect>>(() => {
-    const rects = computePanelRects(figure);
-    const map = new Map<string, PanelRect>();
-    for (let i = 0; i < figure.panels.length; i++) {
-      const p = figure.panels[i];
-      const r = rects[i];
-      if (p?.panelId !== undefined && r !== undefined) {
-        map.set(p.panelId, r);
-      }
-    }
-    return map;
-  }, [figure]);
+  // Computed once for the focused panel's rect, the annotation layer and the
+  // right-click menu.
+  const hit = useMemo(
+    () => hitFigureOf(figure, imagesByIdMemo),
+    [figure, imagesByIdMemo],
+  );
+  const panelRectsByIdMemo = hit.panelRectsById;
+  const tooLongByPanel = useMemo(
+    () => new Map(barsTooLong(hit).map(({ bar }) => [bar.panelId, bar.id])),
+    [hit],
+  );
 
   const onOriginalsMissing = useCallback((images: readonly ImagePoolItem[]) => {
     setMissingImages(
@@ -1000,11 +997,6 @@ export const DocumentView = memo(function DocumentView({
     flushFieldCommit();
     return commitHistory();
   }, [flushFieldCommit, commitHistory]);
-  const hit: HitFigure = {
-    figure,
-    panelRectsById: panelRectsByIdMemo,
-    imagesById: imagesByIdMemo,
-  };
   const isModalOpen =
     calibratingImageId !== null ||
     croppingPanelId !== null ||
@@ -1105,18 +1097,34 @@ export const DocumentView = memo(function DocumentView({
     [requirePicture],
   );
 
+  const { clear: clearCells } = selection;
+  const selectAnnotation = useCallback(
+    (id: string) => {
+      setPanelInteraction(null);
+      clearCells();
+      setSelectedAnnotationIds(replaceSelection(id));
+    },
+    [clearCells],
+  );
+
   const addScaleBar = useCallback(
     (panelId: string) => {
-      const panel = stateRef.current.panels.find((p) => p.id === panelId);
-      if (panel?.imageId === undefined) return;
-      dispatch(
-        addAnnotation(
-          newScaleBar(panelId, panel.imageId, defaultScalebarStyle),
+      // The state of this moment: the calibration that asked for the bar may
+      // not have been drawn yet.
+      const now = currentState();
+      const bar = newScaleBar(
+        panelId,
+        defaultScalebarStyle,
+        hitFigureOf(
+          deriveFigure(now, { canvas: FIGURE_CANVAS }),
+          new Map(now.pool.map((item) => [item.id, item])),
         ),
       );
+      if (bar === null) return;
+      dispatch(addAnnotation(bar));
       history.commit();
     },
-    [defaultScalebarStyle, dispatch, history],
+    [currentState, defaultScalebarStyle, dispatch, history],
   );
 
   // Calibration succeeded — if it was opened to add a scale bar, place the
@@ -1163,11 +1171,7 @@ export const DocumentView = memo(function DocumentView({
       const written = settleEdits();
       const file = toMosaicFile({
         state: written,
-        canvas: {
-          widthPx: FIGURE_PX_W,
-          heightPx: FIGURE_PX_H,
-          background: CANVAS_BG,
-        },
+        canvas: FIGURE_CANVAS,
         appVersion: APP_VERSION,
         folders: folders.folders,
         createdAt: fileRef.current?.createdAt,
@@ -1607,6 +1611,8 @@ export const DocumentView = memo(function DocumentView({
                     onHoleClick={onHoleClick}
                     onPanelCropBadgeClick={openCrop}
                     onPanelScaleBadgeClick={openCalibration}
+                    barsTooLong={tooLongByPanel}
+                    onPanelBarBadgeClick={selectAnnotation}
                     onPanelBrowseClick={onPanelBrowseClick}
                     onTrackWeightChange={onTrackWeightChange}
                     onTrackWeightDone={history.commit}

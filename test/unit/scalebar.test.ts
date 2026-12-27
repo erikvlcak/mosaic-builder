@@ -1,11 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
+  fittingLength,
+  isBarTooLong,
   placeScaleBar,
   scaleBarFigurePx,
   scaleBarRect,
   visibleImageDims,
+  withUnit,
 } from "../../src/renderer/render/scalebar";
-import { effectivePanelScale } from "../../src/renderer/render/coords";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import type { Calibration } from "../../src/renderer/model/pool";
 import type { PanelTransform } from "../../src/renderer/model/panels";
@@ -33,26 +35,6 @@ const CAL_MM: Calibration = {
   source: "manual",
 }; // 6450 src px / mm == 6.45 src px / µm
 const CAL_PX: Calibration = { unit: "px", pixelsPerUnit: 1, source: "manual" };
-
-describe("effectivePanelScale", () => {
-  it("Contain 1:1 panel/image at zoom=1 → S=1", () => {
-    expect(effectivePanelScale(T, 100, 100, 100, 100)).toBeCloseTo(1, 10);
-  });
-  it("Contain at zoom=2 → S=2", () => {
-    const t: PanelTransform = { ...T, zoom: 2 };
-    expect(effectivePanelScale(t, 100, 100, 100, 100)).toBeCloseTo(2, 10);
-  });
-  it("Stretch falls back to min-axis * zoom", () => {
-    const t: PanelTransform = { ...T, fit: "stretch", zoom: 1 };
-    // panel 100x100, img 200x100 → min(100/200, 100/100) = 0.5
-    expect(effectivePanelScale(t, 100, 100, 200, 100)).toBeCloseTo(0.5, 10);
-  });
-  it("Cover wide image in square panel → max ratio * zoom", () => {
-    const t: PanelTransform = { ...T, fit: "cover", zoom: 1 };
-    // panel 100x100, img 200x100 → cover = max(100/200, 100/100) = 1
-    expect(effectivePanelScale(t, 100, 100, 200, 100)).toBeCloseTo(1, 10);
-  });
-});
 
 describe("visibleImageDims", () => {
   it("is the whole image without a crop, and the crop's share of each axis with one", () => {
@@ -133,11 +115,7 @@ describe("scaleBarFigurePx", () => {
   });
 
   it("px length ignores calibration; lengthValue=100 at S=0.5 → 50", () => {
-    // Force S=0.5 via stretch fit on a wider image.
-    const t: PanelTransform = { ...T, fit: "stretch", zoom: 1 };
-    const S = effectivePanelScale(t, 100, 100, 200, 100);
-    expect(S).toBeCloseTo(0.5, 10);
-    const px = scaleBarFigurePx(100, "px", undefined, t, 100, 100, 200, 100);
+    const px = scaleBarFigurePx(100, "px", undefined, T, 100, 100, 200, 100);
     expect(px).toBeCloseTo(50, 6);
   });
 
@@ -153,13 +131,27 @@ describe("scaleBarFigurePx", () => {
     ).toBe(0);
   });
 
-  it("Stretch fit produces a positive bar via min-axis fallback", () => {
-    const t: PanelTransform = { ...T, fit: "stretch", zoom: 1 };
-    const px = scaleBarFigurePx(50, "um", CAL_UM, t, 100, 100, 200, 100);
-    // S = min(100/200, 100/100) = 0.5; px = 50 * 6.45 * 0.5 = 161.25
-    expect(px).toBeGreaterThan(0);
-    expect(px).toBeCloseTo(161.25, 6);
-  });
+  it.each([
+    ["a wide panel", 0, 300, 100, 3],
+    ["a narrow panel", 0, 100, 300, 1],
+    ["a turned image", 90, 300, 100, 1.5],
+  ] as const)(
+    "with Stretch it goes by the horizontal scale, in %s",
+    (_where, rotation, panelW, panelH, scale) => {
+      const t: PanelTransform = { ...T, fit: "stretch", rotation };
+      const px = scaleBarFigurePx(
+        50,
+        "um",
+        CAL_UM,
+        t,
+        panelW,
+        panelH,
+        100,
+        rotation === 90 ? 200 : 100,
+      );
+      expect(px).toBeCloseTo(50 * 6.45 * scale, 6);
+    },
+  );
 
   it("Rotated 90° image swaps base-scale dims; S recomputes accordingly", () => {
     // Image 200x100 rotated 90° → rotDims 100x200 in a 100x100 panel.
@@ -285,37 +277,194 @@ describe("placeScaleBar", () => {
     sizePt: 12,
   };
 
-  // The label's y is its baseline: 2 px above the bar, or a line of 12 px
+  const measure = (text: string) => text.length * 6;
+
+  // The label's y is its baseline: a quarter of 12 px for the tail of the µ
+  // and 2 px more above the bar, or a line of 12 px
   // and 2 px more below it, so that it stays inside the panel.
   it.each([
-    ["br", { x: 290, y: 236, w: 100, h: 4 }, { x: 340, y: 234 }],
-    ["bl", { x: 110, y: 236, w: 100, h: 4 }, { x: 160, y: 234 }],
+    ["br", { x: 290, y: 236, w: 100, h: 4 }, { x: 340, y: 231 }],
+    ["bl", { x: 110, y: 236, w: 100, h: 4 }, { x: 160, y: 231 }],
     ["tr", { x: 290, y: 60, w: 100, h: 4 }, { x: 340, y: 78 }],
     ["tl", { x: 110, y: 60, w: 100, h: 4 }, { x: 160, y: 78 }],
   ] as const)(
     "puts the bar and its label in the %s corner",
     (corner, rect, label) => {
-      const placed = { rect, label: { text: "50 µm", ...label } };
+      const placed = {
+        rect,
+        label: { text: "50 µm", ...label },
+      };
       const other: Corner = corner === "br" ? "tl" : "br";
       const own = { ...BAR, cornerOverride: corner };
       expect(
-        placeScaleBar(own, { ...STYLE, corner: other }, PANEL, T, IMAGE),
+        placeScaleBar(
+          own,
+          { ...STYLE, corner: other },
+          PANEL,
+          T,
+          IMAGE,
+          measure,
+        ),
       ).toEqual(placed);
-      expect(placeScaleBar(BAR, { ...STYLE, corner }, PANEL, T, IMAGE)).toEqual(
-        placed,
-      );
+      expect(
+        placeScaleBar(BAR, { ...STYLE, corner }, PANEL, T, IMAGE, measure),
+      ).toEqual(placed);
     },
   );
 
   it("has no label when labels are off", () => {
     const style = { ...STYLE, showLabel: false };
-    expect(placeScaleBar(BAR, style, PANEL, T, IMAGE)?.label).toBeNull();
+    expect(
+      placeScaleBar(BAR, style, PANEL, T, IMAGE, measure)?.label,
+    ).toBeNull();
   });
 
   it("is nothing when there is no length to draw", () => {
     const { calibration: _, ...uncalibrated } = IMAGE;
-    expect(placeScaleBar(BAR, STYLE, PANEL, T, uncalibrated)).toBeNull();
+    expect(
+      placeScaleBar(BAR, STYLE, PANEL, T, uncalibrated, measure),
+    ).toBeNull();
     const empty = { ...BAR, lengthValue: 0 };
-    expect(placeScaleBar(empty, STYLE, PANEL, T, IMAGE)).toBeNull();
+    expect(placeScaleBar(empty, STYLE, PANEL, T, IMAGE, measure)).toBeNull();
   });
+
+  it.each([
+    ["narrower than its panel", { width: 100, height: 200 }, {}, 290, 236],
+    ["lower than its panel", { width: 300, height: 100 }, {}, 390, 186],
+    [
+      "that is turned",
+      { width: 200, height: 100 },
+      { rotation: 90 as const },
+      290,
+      236,
+    ],
+    [
+      "that is cropped",
+      { width: 300, height: 200 },
+      { crop: { x: 0, y: 0, w: 1 / 3, h: 1 } },
+      290,
+      236,
+    ],
+    [
+      "that was moved",
+      { width: 300, height: 200 },
+      { panX: -50, panY: -20 },
+      340,
+      216,
+    ],
+    [
+      "that is larger than its panel",
+      { width: 300, height: 200 },
+      { zoom: 2 },
+      390,
+      236,
+    ],
+  ])("lies on a picture %s", (_which, size, more, right, y) => {
+    const t = { ...T, ...more };
+    const bar = { ...BAR, lengthValue: 10 };
+    const placed = placeScaleBar(
+      bar,
+      STYLE,
+      PANEL,
+      t,
+      { ...IMAGE, ...size },
+      measure,
+    )!;
+    expect(placed.rect.x + placed.rect.w).toBeCloseTo(right, 6);
+    expect(placed.rect.y).toBeCloseTo(y, 6);
+  });
+
+  it("is nothing when none of the picture is in the panel", () => {
+    const t = { ...T, panX: 400 };
+    expect(placeScaleBar(BAR, STYLE, PANEL, t, IMAGE, measure)).toBeNull();
+  });
+
+  it.each([
+    [140, false],
+    [150, false],
+    [151, true],
+  ])("%i µm on a picture of 150 µm is too long: %s", (lengthValue, tooLong) => {
+    const bar = { ...BAR, lengthValue };
+    expect(isBarTooLong(bar, PANEL, T, IMAGE)).toBe(tooLong);
+    // One that just fits gives up its padding.
+    const { rect } = placeScaleBar(bar, STYLE, PANEL, T, IMAGE, measure)!;
+    expect(rect.x >= PANEL.x && rect.x + rect.w <= PANEL.x + PANEL.w).toBe(
+      !tooLong,
+    );
+  });
+
+  it("no bar is too long that isn't drawn", () => {
+    const bar = { ...BAR, lengthValue: 1000 };
+    const { calibration: _, ...unscaled } = IMAGE;
+    expect(isBarTooLong(bar, PANEL, T, unscaled)).toBe(false);
+    expect(isBarTooLong(bar, PANEL, { ...T, panX: 400 }, IMAGE)).toBe(false);
+  });
+
+  it.each([
+    ["br", 386],
+    ["tl", 114],
+  ] as const)(
+    "keeps the label of a short bar in the picture, %s",
+    (corner, x) => {
+      const bar = { ...BAR, lengthValue: 1, cornerOverride: corner };
+      const label = placeScaleBar(bar, STYLE, PANEL, T, IMAGE, measure)!.label!;
+      // Half of its 24 px, and 2 px to the edge of the picture.
+      expect(label.x).toBe(x);
+    },
+  );
+});
+
+describe("fittingLength", () => {
+  const PANEL = { x: 0, y: 0, w: 300, h: 200 };
+  const wide = (um: number) =>
+    ({
+      width: 300,
+      height: 200,
+      calibration: { unit: "um", pixelsPerUnit: 300 / um, source: "manual" },
+    }) as const;
+
+  it.each([
+    [40, 10, "um"],
+    [85, 20, "um"],
+    [200, 50, "um"],
+    [1000, 200, "um"],
+    [5000, 1, "mm"],
+    [0.9, 0.2, "um"],
+  ])("on a picture of %d µm it is %d %s", (um, lengthValue, lengthUnit) => {
+    expect(fittingLength(PANEL, T, wide(um), "um")).toEqual({
+      lengthValue,
+      lengthUnit,
+    });
+  });
+
+  it("is in the pixels of the original when they are asked for", () => {
+    const image = { width: 3000, height: 2000 };
+    expect(fittingLength(PANEL, T, image, "px")).toEqual({
+      lengthValue: 1000,
+      lengthUnit: "px",
+    });
+  });
+
+  it("is null without a scale", () => {
+    expect(fittingLength(PANEL, T, { width: 3, height: 2 }, "um")).toBeNull();
+  });
+});
+
+describe("withUnit", () => {
+  it.each([
+    [100, "um", "mm", 0.1],
+    [0.07, "mm", "um", 70],
+    [100, "um", "um", 100],
+    // A px has no fixed length.
+    [100, "um", "px", 100],
+    [100, "px", "mm", 100],
+  ] as const)(
+    "%d %s in %s is %d",
+    (lengthValue, from, lengthUnit, expected) => {
+      expect(withUnit({ lengthValue, lengthUnit: from }, lengthUnit)).toEqual({
+        lengthValue: expected,
+        lengthUnit,
+      });
+    },
+  );
 });

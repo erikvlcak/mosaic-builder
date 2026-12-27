@@ -706,10 +706,12 @@ describe("labels follow their image", () => {
       ...IMG,
       calibration: { pixelsPerUnit: 2, unit: "um", source: "manual" },
     };
-    const bar = newScaleBar(panelId, "img", initialDefaultScalebarStyle());
+    const start = { ...state, pool: [calibrated] };
+    const style = initialDefaultScalebarStyle();
+    const bar = newScaleBar(panelId, style, hitFigure(start))!;
     const { imageId: _old, ...unbound } = bar;
     const s = run(
-      { ...state, pool: [calibrated] },
+      start,
       addAnnotations([bar, { ...unbound, id: "from-an-old-file" }]),
       mergeCells([
         { row: 0, col: 0 },

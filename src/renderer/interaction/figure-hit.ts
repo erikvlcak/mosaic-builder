@@ -6,17 +6,23 @@
 
 import type { ImageAnchor } from "../model/annotations";
 import type { FigureState } from "../model/figure-state";
+import type { Corner } from "../model/global-style";
 import { cellsWithoutPanel, panelCovers, type Panel } from "../model/panels";
 import type { ImagePoolItem } from "../model/pool";
 import type { Figure, ResolvedAnnotation } from "../model/types";
 import {
   computeCellRects,
   computePanelRectMap,
+  computePanelRects,
   imageAnchorAt,
   rectContains,
   type PanelRect,
 } from "../render/coords";
-import { placeScaleBar } from "../render/scalebar";
+import {
+  isBarTooLong,
+  placeScaleBar,
+  visiblePicture,
+} from "../render/scalebar";
 import { lineHeight, textLines } from "../render/text-lines";
 import type { MenuHits, PanelMenuKind } from "./intents";
 
@@ -100,19 +106,10 @@ export function panelAt(
 export function imageContextAt(
   fx: number,
   fy: number,
-  { figure, panelRectsById, imagesById }: HitFigure,
+  hit: HitFigure,
 ): ImageContext | null {
-  const panelId = panelAt(panelRectsById, fx, fy);
-  if (panelId === null) return null;
-  const panel = figure.panels.find(
-    (p) => p.panelId === panelId && p.kind === "image",
-  );
-  if (panel === undefined || panel.kind !== "image") return null;
-  const panelRect = panelRectsById.get(panelId);
-  if (panelRect === undefined) return null;
-  const image = imagesById.get(panel.imageId);
-  if (image === undefined) return null;
-  return { imageId: panel.imageId, panel, panelRect, image };
+  const panelId = panelAt(hit.panelRectsById, fx, fy);
+  return panelId === null ? null : imageContextOf(panelId, hit);
 }
 
 /**
@@ -136,18 +133,86 @@ export function anchorFromFigure(
   );
 }
 
-/** The drawn bar with its label, or null when no bar is drawn. */
-function scaleBarHitRect(
-  a: Extract<UserAnno, { kind: "scalebar" }>,
+type ResolvedBar = Extract<UserAnno, { kind: "scalebar" }>;
+
+export function hitFigureOf(
+  figure: Figure,
+  imagesById: Map<string, ImagePoolItem>,
+): HitFigure {
+  const rects = computePanelRects(figure);
+  const panelRectsById = new Map<string, PanelRect>();
+  figure.panels.forEach(({ panelId }, i) => {
+    const rect = rects[i];
+    if (panelId !== undefined && rect !== undefined) {
+      panelRectsById.set(panelId, rect);
+    }
+  });
+  return { figure, panelRectsById, imagesById };
+}
+
+/** The image that a panel shows, or null when it shows none. */
+export function imageContextOf(
+  panelId: string,
   { figure, panelRectsById, imagesById }: HitFigure,
-): PanelRect | null {
-  const panelRect = panelRectsById.get(a.panelId);
-  const panel = figure.panels.find((p) => p.panelId === a.panelId);
-  if (panelRect === undefined || panel?.kind !== "image") return null;
+): ImageContext | null {
+  const panel = figure.panels.find((p) => p.panelId === panelId);
+  const panelRect = panelRectsById.get(panelId);
+  if (panel?.kind !== "image" || panelRect === undefined) return null;
   const image = imagesById.get(panel.imageId);
   if (image === undefined) return null;
-  const style = figure.globalStyle.scalebar;
-  const placed = placeScaleBar(a, style, panelRect, panel.transform, image);
+  return { imageId: panel.imageId, panel, panelRect, image };
+}
+
+/** The bars that are longer than the picture they lie on. */
+export function barsTooLong(
+  hit: HitFigure,
+): { bar: ResolvedBar; image: ImagePoolItem }[] {
+  return hit.figure.annotations.flatMap((bar) => {
+    if (bar.kind !== "scalebar") return [];
+    const ctx = imageContextOf(bar.panelId, hit);
+    if (ctx === null) return [];
+    const { panel, panelRect, image } = ctx;
+    return isBarTooLong(bar, panelRect, panel.transform, image)
+      ? [{ bar, image }]
+      : [];
+  });
+}
+
+/**
+ * The corner of the picture that a scale bar is nearest to once it is moved by
+ * `(dx, dy)` figure px, or null for one that isn't drawn.
+ */
+export function nearestCorner(
+  bar: ResolvedBar,
+  dx: number,
+  dy: number,
+  hit: HitFigure,
+): Corner | null {
+  const rect = scaleBarHitRect(bar, hit);
+  const ctx = imageContextOf(bar.panelId, hit);
+  if (rect === null || ctx === null) return null;
+  const { panel, panelRect, image } = ctx;
+  const picture = visiblePicture(panelRect, panel.transform, image);
+  if (picture === null) return null;
+  const isLeft = rect.x + rect.w / 2 + dx < picture.x + picture.w / 2;
+  const isTop = rect.y + rect.h / 2 + dy < picture.y + picture.h / 2;
+  return `${isTop ? "t" : "b"}${isLeft ? "l" : "r"}`;
+}
+
+/** The drawn bar with its label, or null when no bar is drawn. */
+function scaleBarHitRect(a: ResolvedBar, hit: HitFigure): PanelRect | null {
+  const ctx = imageContextOf(a.panelId, hit);
+  if (ctx === null) return null;
+  const { panel, panelRect, image } = ctx;
+  const style = hit.figure.globalStyle.scalebar;
+  const placed = placeScaleBar(
+    a,
+    style,
+    panelRect,
+    panel.transform,
+    image,
+    (text) => textWidth(text, style.sizePt),
+  );
   if (placed === null) return null;
 
   const { rect, label } = placed;

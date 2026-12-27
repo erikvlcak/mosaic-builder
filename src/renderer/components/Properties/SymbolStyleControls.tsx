@@ -7,6 +7,7 @@ export interface SymbolStyleValue {
   strokeStyle: StrokeStyle;
   strokeWidthPx: number;
   color: string;
+  halo?: boolean;
 }
 
 interface Props {
@@ -104,6 +105,18 @@ export function SymbolStyleControls({
         onChange={(color) => onChange({ color })}
         {...(onCommit !== undefined ? { onBlur: onCommit } : {})}
       />
+      <label className="checkbox-row">
+        <input
+          type="checkbox"
+          aria-label="Halo"
+          checked={value.halo === true}
+          onChange={(e) => {
+            onChange({ halo: e.currentTarget.checked });
+            onCommit?.();
+          }}
+        />
+        Halo (outline for contrast)
+      </label>
     </div>
   );
 }

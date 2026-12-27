@@ -101,6 +101,8 @@ export interface SymbolAnnotation extends BaseAnnotation {
   /** Degrees clockwise. 0 = library default orientation. */
   rotationDeg: number;
   color: string;
+  /** Contrasting outline around the shape; see `TextAnnotation.halo`. */
+  halo?: boolean;
   /** Stroke width when outlined (or for stroke-only geometries). */
   strokeWidthPx: number;
   /**
@@ -139,4 +141,7 @@ export interface LetterAnnotation extends BaseAnnotation {
 }
 
 /** User-creatable annotations. `LetterAnnotation` is derived, not in this union. */
+/** A number with its unit, as the user gives it. */
+export type BarLength = Pick<ScaleBarAnnotation, "lengthValue" | "lengthUnit">;
+
 export type Annotation = TextAnnotation | SymbolAnnotation | ScaleBarAnnotation;

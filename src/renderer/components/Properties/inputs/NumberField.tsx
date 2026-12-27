@@ -3,13 +3,17 @@ import { useDraft } from "./useDraft";
 
 interface Props {
   label: string;
-  value: number;
+  /** Null while there is none, which `placeholder` then explains. */
+  value: number | null;
+  placeholder?: string;
   min?: number;
   max?: number;
   step?: number;
   disabled?: boolean;
   "data-testid"?: string;
   onChange: (n: number) => void;
+  /** The field was emptied. Without it, the old value comes back on blur. */
+  onClear?: () => void;
   onBlur?: () => void;
 }
 
@@ -54,7 +58,9 @@ export function NumberInput({
   step = 1,
   disabled,
   onChange,
+  onClear,
   onBlur,
+  placeholder,
   className = "input",
   title,
   ...rest
@@ -70,7 +76,8 @@ export function NumberInput({
       type="number"
       className={className}
       title={title}
-      value={typed ?? value}
+      value={typed ?? value ?? ""}
+      placeholder={placeholder}
       step={step}
       // EOPT (exactOptionalPropertyTypes) requires conditional spread for optional DOM attrs;
       // passing min={undefined} is a type error even though the DOM accepts it.
@@ -82,6 +89,7 @@ export function NumberInput({
         const raw = e.currentTarget.value;
         if (raw === "") {
           setTyped(raw);
+          onClear?.();
           return;
         }
         const n = Number(raw);
