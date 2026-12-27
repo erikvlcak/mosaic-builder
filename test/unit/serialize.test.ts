@@ -12,11 +12,7 @@ import {
 } from "../../src/renderer/model/figure-actions";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import type { FolderSet } from "../../src/renderer/model/folders";
-import type {
-  MosaicFile,
-  MosaicFileV1,
-  V1ArrowAnnotation,
-} from "../../src/renderer/model/schema";
+import type { MosaicFile } from "../../src/renderer/model/schema";
 
 const SAMPLE_IMG: ImagePoolItem = {
   id: "img1",
@@ -221,7 +217,7 @@ describe("open folders", () => {
     const file = save({ open: [folder], expanded: [] });
     const old = file.folders!.map((f) => ({ ...f, relPath: "./old" }));
     const saved = withRelPathsFor({ ...file, folders: old }, mosaicPath);
-    return (saved as typeof file).folders![0]!.relPath;
+    return saved.folders![0]!.relPath;
   };
 
   it("come back in their order, with what was expanded in each (B9)", () => {
@@ -380,168 +376,6 @@ describe("relink round-trip (2.2)", () => {
   });
 });
 
-describe("v1 → v2 migration on fromMosaicFile", () => {
-  it("converts a v1 file with arrow annotations to a v2 state with symbol annotations", () => {
-    // Build a v1 file directly as a MosaicFileV1 literal — the schema
-    // explicitly admits the legacy arrow shape via V1Annotation.
-    const v1Annotations: V1ArrowAnnotation[] = [
-      {
-        id: "a1",
-        kind: "arrow",
-        z: 0,
-        x1: 10,
-        y1: 20,
-        x2: 110,
-        y2: 20,
-        color: "#F00",
-        thicknessPx: 3,
-        head: "filled",
-      },
-    ];
-    const v1: MosaicFileV1 = {
-      schemaVersion: 1,
-      app: "mosaic-builder",
-      appVersion: "0.1.0",
-      createdAt: "2025-12-01T00:00:00Z",
-      modifiedAt: "2025-12-01T00:00:00Z",
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      state: {
-        rows: 1,
-        cols: 1,
-        gutterPx: 4,
-        gutterColor: "#FFFFFF",
-        outerGutter: true,
-        pool: [],
-        panels: [
-          {
-            id: "p1",
-            row: 0,
-            col: 0,
-            rowSpan: 1,
-            colSpan: 1,
-          },
-        ],
-        annotations: v1Annotations,
-        globalStyle: {
-          letters: {
-            enabled: true,
-            font: "Arial",
-            sizePt: 14,
-            color: "#000000",
-            paddingPx: 4,
-            bold: true,
-            italic: false,
-            corner: "tl",
-          },
-          scalebar: {
-            font: "Arial",
-            sizePt: 12,
-            color: "#000000",
-            barColor: "#000000",
-            thicknessPx: 4,
-            paddingPx: 8,
-            showLabel: true,
-            corner: "br",
-          },
-        },
-        letterOverrides: {},
-        // v1 predates letterPattern/layout; loader ignores these for v1 files.
-        letterPattern: "uppercase",
-        layout: {
-          kind: "uniform",
-          colWeights: [1],
-          rowWeights: [1],
-        },
-      },
-    };
-    const { state } = fromMosaicFile(v1);
-    expect(state.annotations).toHaveLength(1);
-    expect(state.annotations[0]).toMatchObject({
-      kind: "symbol",
-      symbolId: "arrow-filled-right",
-      x: 60,
-      y: 20,
-      sizePx: 100,
-      rotationDeg: 0,
-    });
-  });
-
-  it("toMosaicFile always writes schemaVersion=5", () => {
-    const f = toMosaicFile({
-      state: initialFigureState(),
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      appVersion: "0.1.0",
-      now: () => "2026-05-09T00:00:00Z",
-    });
-    expect(f.schemaVersion).toBe(5);
-  });
-
-  it("v1 file with string-shaped letterOverrides loads as v3 LetterOverride map", () => {
-    // Old (v1/v2) callers stored letterOverrides as Record<panelId, string>.
-    // The loader must lift each string into `{ text }` so all downstream code
-    // sees the v3 shape.
-    const v1: MosaicFileV1 = {
-      schemaVersion: 1,
-      app: "mosaic-builder",
-      appVersion: "0.1.0",
-      createdAt: "2025-12-01T00:00:00Z",
-      modifiedAt: "2025-12-01T00:00:00Z",
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      state: {
-        rows: 1,
-        cols: 1,
-        gutterPx: 4,
-        gutterColor: "#FFFFFF",
-        outerGutter: true,
-        pool: [],
-        panels: [{ id: "p1", row: 0, col: 0, rowSpan: 1, colSpan: 1 }],
-        annotations: [],
-        globalStyle: {
-          letters: {
-            enabled: true,
-            font: "Arial",
-            sizePt: 14,
-            color: "#000000",
-            paddingPx: 4,
-            bold: true,
-            corner: "tl",
-            // intentionally no italic — tests pre-spec-08 default
-          } as MosaicFileV1["state"]["globalStyle"]["letters"],
-          scalebar: {
-            font: "Arial",
-            sizePt: 12,
-            color: "#000000",
-            barColor: "#000000",
-            thicknessPx: 4,
-            paddingPx: 8,
-            showLabel: true,
-            corner: "br",
-          },
-        },
-        // v1 used a flat string here.
-        letterOverrides: {
-          p1: "A1",
-        } as unknown as MosaicFileV1["state"]["letterOverrides"],
-        // v1 files predate letterPattern/layout; the loader ignores these for
-        // schemaVersion 1 (see fromMosaicFile), so they're present only to
-        // satisfy the FigureState-derived type.
-        letterPattern: "uppercase",
-        layout: {
-          kind: "uniform",
-          colWeights: [1],
-          rowWeights: [1],
-        },
-      },
-    };
-    const { state } = fromMosaicFile(v1);
-    expect(state.letterOverrides).toEqual({ p1: { text: "A1" } });
-    // Default pattern lands on uppercase since v1 files lack `letterPattern`.
-    expect(state.letterPattern).toBe("uppercase");
-    // italic defaults to false on legacy files.
-    expect(state.globalStyle.letters.italic).toBe(false);
-  });
-});
-
 describe("serialize — letter halo (optional, backward-compatible)", () => {
   it("round-trips globalStyle.letters.halo = true through v5", () => {
     const base = initialFigureState();
@@ -685,65 +519,5 @@ describe("serialize — layout v5 (spec 11 carried into v5)", () => {
     });
     const back = fromMosaicFile(file);
     expect(back.state.layout).toEqual(free.layout);
-  });
-
-  it("fromMosaicFile on a v3 file seeds uniform layout", () => {
-    // Hand-build a minimal v3 file to verify migration.
-    const v3 = {
-      schemaVersion: 3 as const,
-      app: "mosaic-builder" as const,
-      appVersion: "0.1.0",
-      createdAt: "2026-05-02T00:00:00Z",
-      modifiedAt: "2026-05-02T00:00:00Z",
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      state: {
-        rows: 3,
-        cols: 2,
-        gutterPx: 12,
-        gutterColor: "#FFFFFF",
-        outerGutter: true,
-        pool: [],
-        panels: [
-          { id: "p1", row: 0, col: 0, rowSpan: 1, colSpan: 1 },
-          { id: "p2", row: 0, col: 1, rowSpan: 1, colSpan: 1 },
-          { id: "p3", row: 1, col: 0, rowSpan: 1, colSpan: 1 },
-          { id: "p4", row: 1, col: 1, rowSpan: 1, colSpan: 1 },
-          { id: "p5", row: 2, col: 0, rowSpan: 1, colSpan: 1 },
-          { id: "p6", row: 2, col: 1, rowSpan: 1, colSpan: 1 },
-        ],
-        annotations: [],
-        globalStyle: {
-          letters: {
-            enabled: true,
-            font: "Arial",
-            sizePt: 12,
-            color: "#000000",
-            corner: "tl" as const,
-            paddingPx: 6,
-            bold: true,
-            italic: false,
-          },
-          scalebar: {
-            font: "Arial",
-            sizePt: 10,
-            color: "#FFFFFF",
-            barColor: "#FFFFFF",
-            thicknessPx: 4,
-            corner: "br" as const,
-            paddingPx: 8,
-            showLabel: true,
-          },
-        },
-        letterOverrides: {},
-        letterPattern: "uppercase" as const,
-        // Intentionally no `layout`: v3 files predate spec-11 layout, and this
-        // test verifies the loader seeds a uniform layout on read.
-      },
-    };
-    const r = fromMosaicFile(v3 as unknown as MosaicFile);
-    expect(r.state.layout.kind).toBe("uniform");
-    if (r.state.layout.kind !== "uniform") throw new Error("unreachable");
-    expect(r.state.layout.colWeights.length).toBe(2);
-    expect(r.state.layout.rowWeights.length).toBe(3);
   });
 });

@@ -93,7 +93,8 @@ export function foldersTo(open: readonly string[], path: string): string[] {
   return top === undefined ? [] : [top, ...foldersBetween(top, path)];
 }
 
-function parentOf(path: string): string {
+/** The folder that a file or folder lies in, spelled as in `path`. */
+export function parentOf(path: string): string {
   const name = isWindowsPath(path) ? /[\\/]+[^\\/]*[\\/]*$/ : /\/+[^/]*\/*$/;
   return path.replace(name, "");
 }

@@ -18,6 +18,7 @@ import { isFolder } from "./folders/list-folder";
 import type { ProbeImage } from "./images/helper-host";
 import { messageOf } from "../renderer/model/message-of";
 import { mimeFromExt } from "./mime";
+import type { RefusedServer } from "./servers";
 
 /**
  * Decoupled from `electron.dialog` so tests can stub it. Production wires
@@ -65,21 +66,25 @@ export async function pickAndProbeImages(
 export async function readPaths(
   paths: readonly string[],
   probe: ProbeImage,
+  refusedServer: RefusedServer = () => null,
 ): Promise<ReadPathsResult> {
-  const areFolders = await Promise.all(paths.map(isFolder));
+  const areFolders = await Promise.all(
+    paths.map((p) => refusedServer(p) === null && isFolder(p)),
+  );
   const folders = paths.filter((_, i) => areFolders[i]);
   const others = paths.filter((_, i) => !areFolders[i]);
-  return { folders, ...(await openAll(others, probe)) };
+  return { folders, ...(await openAll(others, probe, refusedServer)) };
 }
 
 async function openAll(
   filePaths: readonly string[],
   probe: ProbeImage,
+  refusedServer: RefusedServer = () => null,
 ): Promise<Omit<ReadPathsResult, "folders">> {
   // All at once, so that the headers wait together in the helper's queue. One
   // by one, a working copy of an earlier import could get in before each.
   const outcomes = await Promise.all(
-    filePaths.map((filePath) => openOrRefuse(filePath, probe)),
+    filePaths.map((filePath) => openOrRefuse(filePath, probe, refusedServer)),
   );
   const files: OpenedImageDto[] = [];
   const refused: string[] = [];
@@ -97,10 +102,15 @@ async function openAll(
 async function openOrRefuse(
   filePath: string,
   probe: ProbeImage,
+  refusedServer: RefusedServer,
 ): Promise<OpenedImageDto | string> {
   const mime = mimeFromExt(filePath);
   const name = path.basename(filePath);
   if (mime === null) return `${name} is not a PNG, JPEG or TIFF image.`;
+  const server = refusedServer(filePath);
+  if (server !== null) {
+    return `${name} is on the server ${server}, which you haven't opened anything from. Open its folder first.`;
+  }
   const bytes = await fileSize(filePath);
   if (bytes > MAX_FILE_BYTES) {
     return `${name} is ${gigabytesRoundedUp(bytes)} GB. Mosaic Builder can open files up to 4 GB.`;

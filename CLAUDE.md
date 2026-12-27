@@ -328,8 +328,9 @@ into `FigureState`.
 
 ### Persistence (`.mosaic` files)
 
-- `model/schema.ts` defines every version of `MosaicFile` and a hand-rolled
-  validator returning `Result<T>`. **Do not add `zod`** — schema is small and
+- `model/schema.ts` defines `MosaicFile` and a hand-rolled validator returning
+  `Result<T>`. Only the current version opens; nothing converts an older one.
+  **Do not add `zod`** — schema is small and
   tightly coupled to error messages.
 - `model/serialize.ts` translates between runtime `FigureState` (+ canvas)
   and on-disk `MosaicFile`. Computes posix `relPath` for pool images
@@ -339,6 +340,10 @@ into `FigureState`.
 - `main/project-io.ts` owns disk I/O. Loader returns `images` (where each
   file is now, with its header), `folders` (where each one is now) and `missing`
   (paths to relink); the renderer's `RelinkModal` resolves stragglers.
+- **A path from a project file or the page may name any server**, and Windows
+  offers it the user's sign-in. So main asks `servers.ts` before it touches such
+  a path (`guarded-reads.ts`); what the user picks or drops makes its server
+  trusted.
 - Every load and save gives the file's `version`, a hash of its content. The tab
   sends it with the next save, and main asks before it overwrites anything else.
   A tab's saves run one after the other (`saveTo` in `DocumentView`), and a

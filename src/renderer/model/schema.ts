@@ -1,7 +1,10 @@
 /**
- * `.mosaic` file schema (v1) + a hand-rolled validator returning a typed
- * Result. We don't use zod — the codebase has no validator dep, the schema
- * is small, and the error messages are tightly tied to the file shape.
+ * `.mosaic` file schema + a hand-rolled validator returning a typed Result.
+ * Only the current version opens. A file from another one gets a sentence of its
+ * own (`savedByAnother`), and nothing is converted.
+ *
+ * We don't use zod — the codebase has no validator dep, the schema is small,
+ * and the error messages are tightly tied to the file shape.
  *
  * The on-disk file mirrors `FigureState` (under a `state` field) plus a
  * `canvas` block for figure dimensions/background and book-keeping fields
@@ -13,46 +16,20 @@
  * changes them and all of `state` becomes `FigureState` (file tree, design D12).
  */
 
-import type { FigureState, LetterOverride } from "./figure-state";
+import type { FigureState } from "./figure-state";
 import type { ImagePoolItem } from "./pool";
-import type { Panel } from "./panels";
-import type { Annotation, ImageAnchor } from "./annotations";
+import { assertPanelsValid, type Panel } from "./panels";
 import type { GridLayout } from "./grid-layout";
+import { messageOf } from "./message-of";
 
 export const CURRENT_SCHEMA_VERSION = 5;
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
-/**
- * V1-only annotation shape: the schema-1 arrow annotation. Kept here as a
- * data-only mirror of the runtime ArrowAnnotation we used to have (now
- * deleted — see migrate-v1-to-v2.ts for the runtime migration).
- */
-export interface V1ArrowAnnotation {
-  id: string;
-  kind: "arrow";
-  z: number;
-  panelId?: string;
-  imageId?: string;
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  anchor1?: ImageAnchor;
-  anchor2?: ImageAnchor;
-  color: string;
-  thicknessPx: number;
-  head: "none" | "open" | "filled";
-}
+type PoolEntry = ImagePoolItem & { relPath?: string; sha256?: string };
 
-/**
- * What an annotation may legally be inside a v1 .mosaic file. Equivalent to
- * the post-Task-2 `Annotation` union plus the deleted ArrowAnnotation.
- */
-export type V1Annotation = Annotation | V1ArrowAnnotation;
-
-export interface MosaicFileV1 {
-  schemaVersion: 1;
+export interface MosaicFile {
+  schemaVersion: typeof CURRENT_SCHEMA_VERSION;
   app: "mosaic-builder";
   appVersion: string;
   createdAt: string;
@@ -63,62 +40,10 @@ export interface MosaicFileV1 {
     background: string;
   };
   /**
-   * Mirrors `FigureState` 1:1, EXCEPT pool entries may carry `relPath`
-   * and `sha256`, which the runtime store ignores, and `annotations` may
-   * include legacy `arrow` shapes.
-   * `fromMosaicFile` migrates arrows to `symbol` shape before constructing
-   * runtime state.
+   * Mirrors `FigureState` 1:1, except that pool entries may carry `relPath`
+   * and `sha256`, which the runtime store ignores.
    */
-  state: Omit<FigureState, "annotations" | "pool"> & {
-    annotations: V1Annotation[];
-    pool: (ImagePoolItem & { relPath?: string; sha256?: string })[];
-  };
-}
-
-/** v2: identical to v1 but `arrow` annotations are replaced by `symbol`. */
-export interface MosaicFileV2
-  extends Omit<MosaicFileV1, "schemaVersion" | "state"> {
-  schemaVersion: 2;
-  state: Omit<MosaicFileV1["state"], "annotations"> & {
-    annotations: Annotation[];
-  };
-}
-
-/**
- * v3: spec 08 — `letterOverrides` becomes `Record<panelId, LetterOverride>`
- * (was `Record<panelId, string>`); `letterPattern` is added; `globalStyle.letters`
- * gains `italic`. Loader migrates v1/v2 → v3 in-memory; we only WRITE v3.
- */
-export interface MosaicFileV3
-  extends Omit<MosaicFileV2, "schemaVersion" | "state"> {
-  schemaVersion: 3;
-  state: Omit<MosaicFileV2["state"], "letterOverrides"> & {
-    letterOverrides: Record<string, LetterOverride>;
-    letterPattern: FigureState["letterPattern"];
-  };
-}
-
-/**
- * v4: spec 11 — adds `state.layout: GridLayout`. Loader migrates v1/v2/v3 →
- * v4 in-memory by seeding a uniform layout with equal weights.
- */
-export interface MosaicFileV4
-  extends Omit<MosaicFileV3, "schemaVersion" | "state"> {
-  schemaVersion: 4;
-  state: MosaicFileV3["state"] & { layout: GridLayout };
-}
-
-/**
- * v5: spec 06 (symbol picker rework) — `BoxAnnotation` removed from the
- * annotation union; `SymbolAnnotation` gains required `fillMode` and
- * `strokeStyle` fields. There is no migration: v4 and earlier files are
- * rejected at load with a clear error, since no production v4 files exist
- * (the user has confirmed this).
- */
-export interface MosaicFileV5
-  extends Omit<MosaicFileV4, "schemaVersion" | "state"> {
-  schemaVersion: 5;
-  state: MosaicFileV4["state"];
+  state: Omit<FigureState, "pool"> & { pool: PoolEntry[] };
   /** In the order they are listed. Absent when none is open. */
   folders?: MosaicFolder[];
 }
@@ -135,14 +60,6 @@ export interface MosaicFolder {
    */
   expanded: string[];
 }
-
-/** Type alias used by callers that don't care about version. */
-export type MosaicFile =
-  | MosaicFileV1
-  | MosaicFileV2
-  | MosaicFileV3
-  | MosaicFileV4
-  | MosaicFileV5;
 
 function isObj(x: unknown): x is Record<string, unknown> {
   return typeof x === "object" && x !== null && !Array.isArray(x);
@@ -168,13 +85,10 @@ function err<T>(msg: string): Result<T> {
   return { ok: false, error: msg };
 }
 
-function validatePool(
-  x: unknown,
-  path: string,
-): Result<MosaicFileV1["state"]["pool"]> {
+function validatePool(x: unknown, path: string): Result<PoolEntry[]> {
   if (!Array.isArray(x)) return err(`${path}: expected array`);
   const arr = x as unknown[];
-  const out: MosaicFileV1["state"]["pool"] = [];
+  const out: PoolEntry[] = [];
   for (let i = 0; i < arr.length; i++) {
     const item: unknown = arr[i];
     if (!isObj(item)) return err(`${path}[${i}]: expected object`);
@@ -221,12 +135,17 @@ function validatePool(
         return err(`${path}[${i}].calibration.needsCheck: must be true`);
       }
     }
-    out.push(item as unknown as MosaicFileV1["state"]["pool"][number]);
+    out.push(item as unknown as PoolEntry);
   }
   return { ok: true, value: out };
 }
 
-function validatePanels(x: unknown, path: string): Result<Panel[]> {
+function validatePanels(
+  x: unknown,
+  path: string,
+  rows: number,
+  cols: number,
+): Result<Panel[]> {
   if (!Array.isArray(x)) return err(`${path}: expected array`);
   const arr = x as unknown[];
   for (let i = 0; i < arr.length; i++) {
@@ -289,13 +208,22 @@ function validatePanels(x: unknown, path: string): Result<Panel[]> {
       }
     }
   }
-  return { ok: true, value: x as Panel[] };
+  const panels = x as Panel[];
+  const ids = panels.map((p) => p.id);
+  const twice = ids.find((id, i) => ids.indexOf(id) !== i);
+  if (twice !== undefined) return err(`${path}: two panels are ${twice}`);
+  try {
+    // Before anything draws them: a huge span would take forever.
+    assertPanelsValid(panels, rows, cols);
+  } catch (e) {
+    return err(`${path}: ${messageOf(e)}`);
+  }
+  return { ok: true, value: panels };
 }
 
 function validateAnnotations(
   x: unknown,
   path: string,
-  schemaVersion: 1 | 2 | 3 | 5,
 ): Result<FigureState["annotations"]> {
   if (!Array.isArray(x)) return err(`${path}: expected array`);
   const arr = x as unknown[];
@@ -329,37 +257,7 @@ function validateAnnotations(
       if (a.halo !== undefined && typeof a.halo !== "boolean") {
         return err(`${path}[${i}].halo`);
       }
-    } else if (k === "arrow") {
-      // arrow annotations only exist in v1 files; v2 files use `symbol`.
-      if (schemaVersion !== 1) {
-        return err(
-          `${path}[${i}].kind: arrow not allowed in v${schemaVersion}`,
-        );
-      }
-      if (
-        !isNum(a.x1) ||
-        !isNum(a.y1) ||
-        !isNum(a.x2) ||
-        !isNum(a.y2) ||
-        !isStr(a.color) ||
-        !isNum(a.thicknessPx) ||
-        (a.head !== "none" && a.head !== "open" && a.head !== "filled")
-      ) {
-        return err(`${path}[${i}]: malformed arrow annotation`);
-      }
-      if (a.anchor1 !== undefined && !isImageAnchor(a.anchor1)) {
-        return err(`${path}[${i}].anchor1`);
-      }
-      if (a.anchor2 !== undefined && !isImageAnchor(a.anchor2)) {
-        return err(`${path}[${i}].anchor2`);
-      }
     } else if (k === "symbol") {
-      // symbol annotations only exist in v2+ files; v1 files use `arrow`.
-      if (schemaVersion === 1) {
-        return err(
-          `${path}[${i}].kind: symbol not allowed in v${schemaVersion}`,
-        );
-      }
       if (
         !isStr(a.symbolId) ||
         !isNum(a.x) ||
@@ -379,24 +277,18 @@ function validateAnnotations(
       if (a.anchor !== undefined && !isImageAnchor(a.anchor)) {
         return err(`${path}[${i}].anchor`);
       }
-      if (schemaVersion === 5) {
-        if (a.fillMode !== "filled" && a.fillMode !== "outlined") {
-          return err(`${path}[${i}].fillMode: must be 'filled' or 'outlined'`);
-        }
-        if (
-          a.strokeStyle !== "solid" &&
-          a.strokeStyle !== "dashed" &&
-          a.strokeStyle !== "dotted"
-        ) {
-          return err(
-            `${path}[${i}].strokeStyle: must be 'solid'|'dashed'|'dotted'`,
-          );
-        }
+      if (a.fillMode !== "filled" && a.fillMode !== "outlined") {
+        return err(`${path}[${i}].fillMode: must be 'filled' or 'outlined'`);
       }
-    } else if (k === "box") {
-      return err(
-        `${path}[${i}].kind: 'box' annotations are not supported in v${schemaVersion}`,
-      );
+      if (
+        a.strokeStyle !== "solid" &&
+        a.strokeStyle !== "dashed" &&
+        a.strokeStyle !== "dotted"
+      ) {
+        return err(
+          `${path}[${i}].strokeStyle: must be 'solid'|'dashed'|'dotted'`,
+        );
+      }
     } else if (k === "scalebar") {
       if (
         !isStr(a.panelId) ||
@@ -408,9 +300,7 @@ function validateAnnotations(
         return err(`${path}[${i}]: malformed scalebar annotation`);
       }
     } else {
-      return err(
-        `${path}[${i}].kind: must be text|symbol|scalebar (or arrow in v1)`,
-      );
+      return err(`${path}[${i}].kind: must be text|symbol|scalebar`);
     }
   }
   return { ok: true, value: x as FigureState["annotations"] };
@@ -484,23 +374,23 @@ function validateGlobalStyle(
   return { ok: true, value: x as unknown as FigureState["globalStyle"] };
 }
 
+/**
+ * Whether an older or a newer version of the app saved the file, for which
+ * there is more to say than that it can't be read.
+ */
+export function savedByAnother(x: unknown): "older" | "newer" | null {
+  if (!isObj(x) || x.app !== "mosaic-builder" || !isInt(x.schemaVersion)) {
+    return null;
+  }
+  if (x.schemaVersion === CURRENT_SCHEMA_VERSION) return null;
+  return x.schemaVersion < CURRENT_SCHEMA_VERSION ? "older" : "newer";
+}
+
 export function validateMosaicFile(x: unknown): Result<MosaicFile> {
   if (!isObj(x)) return err("root: expected object");
   if (x.schemaVersion === undefined) return err("schemaVersion: required");
-  if (
-    x.schemaVersion !== 1 &&
-    x.schemaVersion !== 2 &&
-    x.schemaVersion !== 3 &&
-    x.schemaVersion !== 5
-  ) {
-    if (x.schemaVersion === 4) {
-      return err(
-        "schemaVersion: this file uses an older format (v4) that is not supported. Re-create the project in the current app.",
-      );
-    }
+  if (x.schemaVersion !== CURRENT_SCHEMA_VERSION)
     return err(`schemaVersion: unsupported (${String(x.schemaVersion)})`);
-  }
-  const sv: 1 | 2 | 3 | 5 = x.schemaVersion;
   if (x.app !== "mosaic-builder") return err("app: must be 'mosaic-builder'");
   if (!isStr(x.appVersion)) return err("appVersion: expected string");
   if (!isStr(x.createdAt)) return err("createdAt: expected ISO string");
@@ -523,86 +413,65 @@ export function validateMosaicFile(x: unknown): Result<MosaicFile> {
   if (!isInt(st.gutterPx) || st.gutterPx < 0)
     return err("state.gutterPx: non-negative int");
   if (!isHex(st.gutterColor)) return err("state.gutterColor");
-  // Optional in v1 (added post-launch); pre-toggle files default to true.
+  // Absent in files from before the toggle: the loader takes true.
   if (st.outerGutter !== undefined && typeof st.outerGutter !== "boolean") {
     return err("state.outerGutter: expected boolean");
   }
 
   const pool = validatePool(st.pool, "state.pool");
   if (!pool.ok) return pool;
-  const panels = validatePanels(st.panels, "state.panels");
+  const panels = validatePanels(st.panels, "state.panels", st.rows, st.cols);
   if (!panels.ok) return panels;
-  const ann = validateAnnotations(st.annotations, "state.annotations", sv);
+  const ann = validateAnnotations(st.annotations, "state.annotations");
   if (!ann.ok) return ann;
   const gs = validateGlobalStyle(st.globalStyle, "state.globalStyle");
   if (!gs.ok) return gs;
 
   if (!isObj(st.letterOverrides))
     return err("state.letterOverrides: expected object");
-  // v1/v2 stored letterOverrides as Record<panelId, string>. v3 stores
-  // Record<panelId, LetterOverride>. We accept either at the validator level
-  // and let `fromMosaicFile` migrate the old shape — that keeps the type
-  // story for the in-memory FigureState clean (one shape, one path).
   const lo = st.letterOverrides;
   for (const k in lo) {
     const v = lo[k];
-    if (sv === 3 || sv === 5) {
-      if (!isObj(v)) {
-        return err(
-          `state.letterOverrides.${k}: expected LetterOverride object`,
-        );
-      }
-      const ov = v;
-      if (ov.text !== undefined && !isStr(ov.text)) {
-        return err(`state.letterOverrides.${k}.text`);
-      }
-      if (ov.style !== undefined) {
-        if (!isObj(ov.style))
-          return err(`state.letterOverrides.${k}.style: expected object`);
-        const s = ov.style;
-        if (s.color !== undefined && !isHex(s.color))
-          return err(`state.letterOverrides.${k}.style.color`);
-        if (s.bgColor !== undefined && !isHex(s.bgColor))
-          return err(`state.letterOverrides.${k}.style.bgColor`);
-        if (s.font !== undefined && !isStr(s.font))
-          return err(`state.letterOverrides.${k}.style.font`);
-        if (s.sizePt !== undefined && !isNum(s.sizePt))
-          return err(`state.letterOverrides.${k}.style.sizePt`);
-        if (s.bold !== undefined && typeof s.bold !== "boolean")
-          return err(`state.letterOverrides.${k}.style.bold`);
-        if (s.italic !== undefined && typeof s.italic !== "boolean")
-          return err(`state.letterOverrides.${k}.style.italic`);
-      }
-    } else {
-      if (!isStr(v)) {
-        return err(`state.letterOverrides.${k}: expected string`);
-      }
+    if (!isObj(v)) {
+      return err(`state.letterOverrides.${k}: expected LetterOverride object`);
+    }
+    const ov = v;
+    if (ov.text !== undefined && !isStr(ov.text)) {
+      return err(`state.letterOverrides.${k}.text`);
+    }
+    if (ov.style !== undefined) {
+      if (!isObj(ov.style))
+        return err(`state.letterOverrides.${k}.style: expected object`);
+      const s = ov.style;
+      if (s.color !== undefined && !isHex(s.color))
+        return err(`state.letterOverrides.${k}.style.color`);
+      if (s.bgColor !== undefined && !isHex(s.bgColor))
+        return err(`state.letterOverrides.${k}.style.bgColor`);
+      if (s.font !== undefined && !isStr(s.font))
+        return err(`state.letterOverrides.${k}.style.font`);
+      if (s.sizePt !== undefined && !isNum(s.sizePt))
+        return err(`state.letterOverrides.${k}.style.sizePt`);
+      if (s.bold !== undefined && typeof s.bold !== "boolean")
+        return err(`state.letterOverrides.${k}.style.bold`);
+      if (s.italic !== undefined && typeof s.italic !== "boolean")
+        return err(`state.letterOverrides.${k}.style.italic`);
     }
   }
-  // letterPattern only exists in v3+ files; older files default in the loader.
-  if (sv === 3 || sv === 5) {
-    if (
-      st.letterPattern !== "uppercase" &&
-      st.letterPattern !== "lowercase" &&
-      st.letterPattern !== "numeric" &&
-      st.letterPattern !== "uppercase-paren" &&
-      st.letterPattern !== "uppercase-bracket" &&
-      st.letterPattern !== "rowcol-mixed"
-    ) {
-      return err("state.letterPattern: invalid");
-    }
+  if (
+    st.letterPattern !== "uppercase" &&
+    st.letterPattern !== "lowercase" &&
+    st.letterPattern !== "numeric" &&
+    st.letterPattern !== "uppercase-paren" &&
+    st.letterPattern !== "uppercase-bracket" &&
+    st.letterPattern !== "rowcol-mixed"
+  ) {
+    return err("state.letterPattern: invalid");
   }
-
-  // layout only exists in v4+ files (introduced in spec 11); v5 carries it
-  // forward unchanged. Older files default to uniform in the loader.
-  // Validate cross-checks (col/row-weight length must match cols/rows).
-  if (sv === 5) {
-    const layout = validateLayout(st.layout, "state.layout", st.rows, st.cols);
-    if (!layout.ok) return layout;
-    if (x.folders !== undefined) {
-      const folders = validateFolders(x.folders, "folders");
-      if (!folders.ok) return folders;
-    }
+  const layout = validateLayout(st.layout, "state.layout", st.rows, st.cols);
+  if (!layout.ok) return layout;
+  if (x.folders !== undefined) {
+    const folders = validateFolders(x.folders, "folders");
+    if (!folders.ok) return folders;
   }
 
   return { ok: true, value: x as unknown as MosaicFile };

@@ -13,6 +13,7 @@ import {
   rm,
   stat,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -27,6 +28,7 @@ import {
   saveProject,
   type SaveProjectDeps,
 } from "../../src/main/project-io";
+import { createServers } from "../../src/main/servers";
 import {
   initialFigureState,
   type FigureState,
@@ -241,14 +243,184 @@ describe("loadProjectFromPath", () => {
     expect(r.missing[0]!.attemptedPaths.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("returns ok:false on schema validation failure", async () => {
-    const target = path.join(dir, "fig.mosaic");
-    await writeFile(target, JSON.stringify({ not: "valid" }));
-    const r = await loadProjectFromPath(target, probeImage);
-    expect(r.ok).toBe(false);
-    if (r.ok) return;
-    expect(r.error).toContain("schemaVersion");
+  describe("a file that can't be opened", () => {
+    const valid = () => fileWith([], path.join(dir, "fig.mosaic"));
+    const DAMAGED = "fig.mosaic is damaged or is not a Mosaic Builder project.";
+
+    it.each<[string, () => string, string]>([
+      ["an empty file", () => "", DAMAGED],
+      ["another JSON file", () => '{"not":"valid"}', DAMAGED],
+      [
+        "a grid that is too large",
+        () => {
+          const file = valid();
+          return JSON.stringify({
+            ...file,
+            state: { ...file.state, rows: 11 },
+          });
+        },
+        DAMAGED,
+      ],
+      ...[1, 2, 3, 4].map((schemaVersion): [string, () => string, string] => [
+        `format ${schemaVersion}`,
+        () => JSON.stringify({ ...valid(), schemaVersion }),
+        "fig.mosaic was saved by an older version of Mosaic Builder, and this version can't open it.",
+      ]),
+      [
+        "a later format",
+        () => JSON.stringify({ ...valid(), schemaVersion: 99 }),
+        "fig.mosaic was saved by a newer version of Mosaic Builder. Update the app to open it.",
+      ],
+    ])("%s is refused in a sentence", async (_what, content, error) => {
+      const target = path.join(dir, "fig.mosaic");
+      await writeFile(target, content());
+      const r = await loadProjectFromPath(target, probeImage);
+      expect(r).toEqual({ ok: false, error });
+    });
+
+    it("is named when it is gone", async () => {
+      const r = await loadProjectFromPath(
+        path.join(dir, "gone.mosaic"),
+        probeImage,
+      );
+      expect(r).toEqual({
+        ok: false,
+        error: "gone.mosaic isn't there any more.",
+      });
+    });
   });
+
+  it("opens a file that an editor saved with a byte order mark", async () => {
+    const target = path.join(dir, "fig.mosaic");
+    const file = fileWith([], target);
+    await writeFile(target, `\uFEFF${JSON.stringify(file)}`);
+    expect((await open(target)).state).toEqual(file.state);
+  });
+
+  describe("an image that lies beside a copied project and at its saved place", () => {
+    /** `exp1` with a project, and `exp2` with a copy of the project alone. */
+    async function copyOnlyProject(inItsFolder = "") {
+      const [exp1, exp2] = ["exp1", "exp2"].map((name) => path.join(dir, name));
+      const images = path.join(exp1!, inItsFolder);
+      const others = path.join(exp2!, inItsFolder);
+      await mkdir(images, { recursive: true });
+      await mkdir(others, { recursive: true });
+      const image = path.join(images, "a.png");
+      await writePng(image);
+      const project = path.join(exp1!, "fig.mosaic");
+      await saveWithImage(images, image, project);
+      const copy = path.join(exp2!, "fig.mosaic");
+      await copyFile(project, copy);
+      return {
+        image,
+        images,
+        others,
+        copy,
+        beside: path.join(others, "a.png"),
+      };
+    }
+    const notesOf = async (project: string) => (await open(project)).notes;
+
+    it("is the one beside it, and a message says so when they differ", async () => {
+      const { image, copy, beside } = await copyOnlyProject();
+      await writePng(beside, "#c00");
+      await utimes(beside, 1000, 1000);
+      const { state, notes } = await open(copy);
+      expect(state.pool[0]!.filePath).toBe(beside);
+      expect(notes).toEqual([
+        `a.png is now the file in ${path.dirname(beside)}. The one in ${path.dirname(image)} has another size or date.`,
+      ]);
+    });
+
+    it("needs no message for a copy, or when the first one is gone", async () => {
+      const { image, copy, beside } = await copyOnlyProject();
+      await copyFile(image, beside);
+      const { atime, mtime } = await stat(image);
+      await utimes(beside, atime, mtime);
+      expect(await notesOf(copy)).toEqual([]);
+      await rm(image);
+      await utimes(beside, 1000, 1000);
+      expect(await notesOf(copy)).toEqual([]);
+    });
+
+    it("keeps its own open folder, when the one beside it has none of its images", async () => {
+      const { images, others, copy, beside } = await copyOnlyProject("images");
+      await writePng(path.join(others, "b.png"));
+      expect((await open(copy)).folders.open).toEqual([images]);
+      await writePng(beside);
+      expect((await open(copy)).folders.open).toEqual([others]);
+    });
+  });
+
+  it("doesn't ask a server that only the project file names (F-1.21)", async () => {
+    const target = path.join(dir, "fig.mosaic");
+    await mkdir(path.join(dir, "share"));
+    await writePng(path.join(dir, "share", "a.png"));
+    const item = path.join(dir, "share", "a.png");
+    await saveWithImage(path.join(dir, "share"), item, target);
+    const refused = (filePath: string) =>
+      filePath.includes("share") ? "lab" : null;
+    const asked = vi.fn(() => Promise.resolve(HEADER));
+    const r = await loadProjectFromPath(target, asked, refused);
+    if (!r.ok) throw new Error(r.error);
+    expect(asked).not.toHaveBeenCalled();
+    expect(r.images).toEqual([]);
+    expect(r.missing).toEqual([
+      {
+        imageId: "a.png",
+        filename: "a.png",
+        attemptedPaths: [item],
+        server: "lab",
+      },
+    ]);
+    expect(r.folders).toEqual([
+      { path: path.join(dir, "share"), expanded: ["."] },
+    ]);
+  });
+
+  it.skipIf(process.platform !== "win32")(
+    "takes a server in a relative path for one as well (F-1.21)",
+    async () => {
+      const target = path.join(dir, "fig.mosaic");
+      const file = fileWith([poolItem("a.png")], target);
+      const relPath = "//no-such-server/share";
+      const pool = file.state.pool.map((item) => ({
+        ...item,
+        relPath: `${relPath}/a.png`,
+      }));
+      const folders = [{ path: "C:\\gone", relPath, expanded: [] }];
+      const state = { ...file.state, pool };
+      await writeFile(target, JSON.stringify({ ...file, state, folders }));
+      const servers = createServers({ file: path.join(dir, "servers.json") });
+      const r = await loadProjectFromPath(target, probeImage, servers.refused);
+      if (!r.ok) throw new Error(r.error);
+      expect(r.missing).toMatchObject([{ server: "no-such-server" }]);
+      expect(r.folders).toEqual([{ path: "C:\\gone", expanded: [] }]);
+    },
+  );
+
+  itWithPermissions(
+    "takes an image in a folder without access for one that can't be read, not for a missing one",
+    async () => {
+      const locked = path.join(dir, "locked");
+      await mkdir(locked);
+      const image = path.join(locked, "a.png");
+      await writePng(image);
+      const target = path.join(dir, "fig.mosaic");
+      await saveWithImage(locked, image, target);
+      await chmod(locked, 0o000);
+      try {
+        const r = await loadProjectFromPath(target, probeImage);
+        if (!r.ok) throw new Error(r.error);
+        expect(r.missing).toEqual([]);
+        expect(r.images).toEqual([
+          { imageId: "a.png", filePath: image, mime: "image/png" },
+        ]);
+      } finally {
+        await chmod(locked, 0o700);
+      }
+    },
+  );
 
   it("asks for every header at once and keeps the pool's order; one that can't be read stays, without a header (B19)", async () => {
     const names = ["a.png", "gone.png", "bad.png", "c.png"];
@@ -323,7 +495,9 @@ describe("loadProjectFromPath", () => {
     expect(state.pool).toMatchObject([
       { ...item, filePath: moved, stamp: await fileStamp(moved) },
     ]);
-    expect(notes).toEqual([]);
+    expect(notes).toEqual([
+      expect.stringContaining("has another size or date"),
+    ]);
 
     await save(state, after);
     const written = await readFile(path.join(after, "fig.mosaic"), "utf8");
@@ -398,7 +572,7 @@ describe("loadProjectFromPath", () => {
     const file = toMosaicFile({
       state: {
         ...initialFigureState(),
-        pool: [{ ...poolItem("a.png"), filePath: item }],
+        pool: [{ ...poolItem("a.png"), width: 3, height: 2, filePath: item }],
       },
       canvas: CANVAS,
       appVersion: "0.1.0",
@@ -410,9 +584,9 @@ describe("loadProjectFromPath", () => {
     );
   }
 
-  const writePng = (filePath: string) =>
+  const writePng = (filePath: string, background = "#369") =>
     sharp({
-      create: { width: 3, height: 2, channels: 3, background: "#369" },
+      create: { width: 3, height: 2, channels: 3, background },
     }).toFile(filePath);
 
   it.each([
@@ -450,43 +624,29 @@ describe("loadProjectFromPath", () => {
     expect(folders.open).toEqual([images]);
   });
 
-  it.each([1, 2, 3, 5])(
-    "opens a format %i file as the same figure, and ignores an image's hash (B-keep5)",
-    async (schemaVersion) => {
-      await sharp({
-        create: { width: 30, height: 20, channels: 3, background: "#369" },
-      }).toFile(path.join(dir, "a.png"));
-      const saved: FigureState = {
-        ...initialFigureState(),
-        pool: [{ ...poolItem("a.png"), width: 30, height: 20 }],
-      };
-      const panelId = saved.panels[0]!.id;
-      saved.letterOverrides = { [panelId]: { text: "x" } };
+  it("opens a file as the same figure, and ignores an image's hash (B-keep5)", async () => {
+    await sharp({
+      create: { width: 30, height: 20, channels: 3, background: "#369" },
+    }).toFile(path.join(dir, "a.png"));
+    const saved: FigureState = {
+      ...initialFigureState(),
+      pool: [{ ...poolItem("a.png"), width: 30, height: 20 }],
+    };
+    saved.letterOverrides = { [saved.panels[0]!.id]: { text: "x" } };
+    const target = path.join(dir, "fig.mosaic");
+    const file = fileWith(saved.pool, target);
+    const pool = file.state.pool.map((p) => ({ ...p, sha256: "deadbeef" }));
+    await writeFile(
+      target,
+      JSON.stringify({ ...file, state: { ...saved, pool } }),
+    );
 
-      const target = path.join(dir, "fig.mosaic");
-      const file = fileWith(saved.pool, target);
-      const { layout, letterPattern, ...common } = saved;
-      const pool = file.state.pool.map((p) => ({ ...p, sha256: "deadbeef" }));
-      const state = {
-        ...common,
-        pool,
-        ...(schemaVersion < 3
-          ? { letterOverrides: { [panelId]: "x" } }
-          : { letterPattern }),
-        ...(schemaVersion === 5 ? { layout } : {}),
-      };
-      await writeFile(
-        target,
-        JSON.stringify({ ...file, schemaVersion, state }),
-      );
-
-      const opened = await open(target);
-      const stamp = await fileStamp(path.join(dir, "a.png"));
-      const [image] = saved.pool;
-      expect(opened.state).toEqual({ ...saved, pool: [{ ...image, stamp }] });
-      expect(opened.folders).toEqual({ open: [], expanded: [] });
-    },
-  );
+    const opened = await open(target);
+    const stamp = await fileStamp(path.join(dir, "a.png"));
+    const [image] = saved.pool;
+    expect(opened.state).toEqual({ ...saved, pool: [{ ...image, stamp }] });
+    expect(opened.folders).toEqual({ open: [], expanded: [] });
+  });
 });
 
 describe("saveProject", () => {

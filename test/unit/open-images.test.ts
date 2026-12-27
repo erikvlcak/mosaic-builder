@@ -213,4 +213,19 @@ describe("readPaths", () => {
       ],
     });
   });
+
+  it("doesn't ask a server that the user has opened nothing from", async () => {
+    await mkdir(at("share"));
+    const probe = vi.fn<Probe>(() => Promise.resolve(HEADER));
+    const r = await readPaths(
+      [at("share"), at("share/a.png")],
+      probe,
+      () => "lab",
+    );
+    expect(probe).not.toHaveBeenCalled();
+    expect(r.folders).toEqual([]);
+    expect(r.refused[1]).toBe(
+      "a.png is on the server lab, which you haven't opened anything from. Open its folder first.",
+    );
+  });
 });

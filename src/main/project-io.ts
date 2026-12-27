@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { writeFile, readFile, realpath, stat, rm } from "node:fs/promises";
 import path from "node:path";
 import {
+  savedByAnother,
   validateMosaicFile,
   type MosaicFile,
   type MosaicFolder,
@@ -19,6 +20,7 @@ import type { ProbeImage } from "./images/helper-host";
 import { messageOf } from "../renderer/model/message-of";
 import { codeOf, findDestination, replaceFile } from "./replace-file";
 import { mimeFromExt } from "./mime";
+import type { RefusedServer } from "./servers";
 
 export type LoadProjectResult =
   | { ok: false; error: string }
@@ -175,34 +177,55 @@ async function isOneOf(
   return others.some((other) => samePath(other, wanted));
 }
 
+/** `refused` stands before everything that the project file names. */
 export async function loadProjectFromPath(
   target: string,
   probe: ProbeImage,
+  refused: RefusedServer = () => null,
 ): Promise<LoadProjectResult> {
+  const name = path.basename(target);
+  const failed = (error: string): LoadProjectResult => ({ ok: false, error });
   let raw: string;
   try {
     raw = await readFile(target, "utf8");
   } catch (e) {
-    return { ok: false, error: messageOf(e) };
+    return failed(
+      isGone(e)
+        ? `${name} isn't there any more.`
+        : `${name} can't be read (${codeOf(e) ?? messageOf(e)}).`,
+    );
   }
+  const damaged = (why: string): LoadProjectResult => {
+    console.warn(`${name} was refused: ${why}`);
+    return failed(`${name} is damaged or is not a Mosaic Builder project.`);
+  };
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    // Some editors put a byte order mark before the text.
+    parsed = JSON.parse(raw.replace(/^\uFEFF/, ""));
   } catch (e) {
-    return {
-      ok: false,
-      error: `JSON parse: ${messageOf(e)}`,
-    };
+    return damaged(messageOf(e));
+  }
+  switch (savedByAnother(parsed)) {
+    case "older":
+      return failed(
+        `${name} was saved by an older version of Mosaic Builder, and this version can't open it.`,
+      );
+    case "newer":
+      return failed(
+        `${name} was saved by a newer version of Mosaic Builder. Update the app to open it.`,
+      );
+    case null:
   }
   const v = validateMosaicFile(parsed);
-  if (!v.ok) return { ok: false, error: v.error };
+  if (!v.ok) return damaged(v.error);
   const file = v.value;
 
   const baseDir = path.dirname(target);
   // All at once, as for an import: one by one, a working copy of another tab
   // could get into the helper's queue before each header.
   const found = await Promise.all(
-    file.state.pool.map((item) => findImage(item, baseDir, probe)),
+    file.state.pool.map((item) => findImage(item, baseDir, probe, refused)),
   );
   const images: ResolvedImageDto[] = [];
   const missing: MissingImageDto[] = [];
@@ -210,9 +233,12 @@ export async function loadProjectFromPath(
     if ("filePath" in image) images.push(image);
     else missing.push(image);
   }
-  const saved = file.schemaVersion === 5 ? (file.folders ?? []) : [];
+  const canOpen = (folder: string): Promise<boolean> =>
+    refused(folder) === null ? isFolder(folder) : Promise.resolve(false);
   const folders = await Promise.all(
-    saved.map((f) => findFolder(f, baseDir, file.state.pool, images)),
+    (file.folders ?? []).map((f) =>
+      findFolder(f, baseDir, file.state.pool, images, canOpen),
+    ),
   );
   return {
     ok: true,
@@ -234,19 +260,23 @@ async function findFolder(
   baseDir: string,
   pool: MosaicFile["state"]["pool"],
   images: readonly ResolvedImageDto[],
+  canOpen: (folder: string) => Promise<boolean>,
 ): Promise<MosaicFolder> {
   const asSaved = { path: saved, expanded };
   if (relPath === undefined) return asSaved;
   const place = path.resolve(baseDir, relPath);
-  if (!(await isFolder(place))) return asSaved;
-  // "." and ".." always lead to some folder. For a project that was moved out
-  // of its image folder it is a strange one, and the right one is still there.
-  // A duplicate of the folder has another name too, but brought its images.
+  if (!(await canOpen(place))) return asSaved;
+  // Every experiment can have a folder "images", so its name says little when
+  // the project's images are still at the saved place. "." and ".." always lead
+  // to some folder. For a project that was moved out of its image folder it is
+  // a strange one, and the right one is still there. A duplicate of the folder
+  // has another name too, but brought its images.
   const hasItsName = samePath(path.basename(place), path.basename(saved));
+  const isElsewhere = !hasItsName || hasImages(saved, saved, pool, images);
   if (
-    !hasItsName &&
-    !movedAlong(saved, place, pool, images) &&
-    (await isFolder(saved))
+    isElsewhere &&
+    !hasImages(saved, place, pool, images) &&
+    (await canOpen(saved))
   ) {
     return asSaved;
   }
@@ -254,7 +284,7 @@ async function findFolder(
 }
 
 /** Whether an image of the folder `saved` was found at the same spot in `place`. */
-function movedAlong(
+function hasImages(
   saved: string,
   place: string,
   pool: MosaicFile["state"]["pool"],
@@ -279,35 +309,84 @@ async function findImage(
   item: MosaicFile["state"]["pool"][number],
   baseDir: string,
   probe: ProbeImage,
+  refused: RefusedServer,
 ): Promise<ResolvedImageDto | MissingImageDto> {
-  const tries: string[] = [];
+  const { id: imageId, filename } = item;
+  const places: string[] = [];
   // Before the absolute path, which may still hold another file: after a move
   // the image that counts is the one that moved along.
-  if (typeof item.relPath === "string") {
-    tries.push(path.resolve(baseDir, item.relPath));
+  if (item.relPath !== undefined) {
+    places.push(path.resolve(baseDir, item.relPath));
   }
-  if (typeof item.filePath === "string" && path.isAbsolute(item.filePath)) {
+  if (path.isAbsolute(item.filePath)) {
     // Avoid duplicate try if relPath already resolved to the same absolute path.
     const abs = path.resolve(item.filePath);
-    if (!tries.includes(abs)) tries.push(abs);
+    if (!places.includes(abs)) places.push(abs);
   }
-  for (const filePath of tries) {
-    if (!(await isFile(filePath))) continue;
+  const asked = places.filter((place) => refused(place) === null);
+  const files = await Promise.all(asked.map(fileAt));
+  const first = files.find((file) => typeof file === "object");
+  if (first !== undefined) {
+    const { filePath } = first;
     const mime = mimeFromExt(filePath) ?? item.mime;
-    const image: ResolvedImageDto = { imageId: item.id, filePath, mime };
+    const other = files.find(
+      (file) => typeof file === "object" && isAnother(first, file),
+    );
+    const image: ResolvedImageDto = {
+      imageId,
+      filePath,
+      mime,
+      ...(typeof other === "object" ? { insteadOf: other.filePath } : {}),
+    };
     try {
       return { ...image, header: await probe(filePath, mime) };
     } catch {
       return image;
     }
   }
-  return { imageId: item.id, filename: item.filename, attemptedPaths: tries };
+  // It may well be there, so locating it is not what the user has to do.
+  const locked = asked[files.indexOf("locked")];
+  if (locked !== undefined) {
+    return { imageId, filePath: locked, mime: item.mime };
+  }
+  const server = places.map(refused).find((name) => name !== null);
+  return {
+    imageId,
+    filename,
+    attemptedPaths: places,
+    ...(server !== undefined ? { server } : {}),
+  };
 }
 
-async function isFile(filePath: string): Promise<boolean> {
+interface FoundFile {
+  filePath: string;
+  bytes: number;
+  mtimeMs: number;
+}
+
+async function fileAt(
+  filePath: string,
+): Promise<FoundFile | "none" | "locked"> {
   try {
-    return (await stat(filePath)).isFile();
-  } catch {
-    return false;
+    const found = await stat(filePath);
+    if (!found.isFile()) return "none";
+    return { filePath, bytes: found.size, mtimeMs: found.mtimeMs };
+  } catch (e) {
+    // Anything else, such as a drive that isn't connected, is no different to
+    // the user from a file that is gone.
+    const isLocked = codeOf(e) === "EACCES" || codeOf(e) === "EPERM";
+    return isLocked ? "locked" : "none";
   }
+}
+
+/** The coarsest time that a disk keeps, on a memory stick. */
+const TIME_STEP_MS = 2000;
+
+/** A copy keeps the size and the time. */
+function isAnother(a: FoundFile, b: FoundFile): boolean {
+  return a.bytes !== b.bytes || Math.abs(a.mtimeMs - b.mtimeMs) > TIME_STEP_MS;
+}
+
+function isGone(err: unknown): boolean {
+  return codeOf(err) === "ENOENT" || codeOf(err) === "ENOTDIR";
 }

@@ -2,6 +2,7 @@ import type { LoadProjectResult } from "../../preload/api";
 import { changeNotes } from "../image/changed-on-disk";
 import type { FigureState } from "../model/figure-state";
 import { withFile } from "../model/original-file";
+import { parentOf } from "../model/paths";
 import { fromMosaicFile } from "../model/serialize";
 
 /**
@@ -21,5 +22,13 @@ export function projectStateFrom(
     if (header === undefined) return { ...item, filePath, mime };
     return withFile(item, { ...header, filePath, mime });
   });
-  return { state: { ...state, pool }, notes: changeNotes(state.pool, pool) };
+  const replaced = state.pool.flatMap(({ id, filename }) => {
+    const { filePath, insteadOf } = found.get(id) ?? {};
+    if (filePath === undefined || insteadOf === undefined) return [];
+    return `${filename} is now the file in ${parentOf(filePath)}. The one in ${parentOf(insteadOf)} has another size or date.`;
+  });
+  return {
+    state: { ...state, pool },
+    notes: [...replaced, ...changeNotes(state.pool, pool)],
+  };
 }

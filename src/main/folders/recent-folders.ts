@@ -6,8 +6,9 @@ import { missingFolders } from "./list-folder";
 /** Those that still exist, in the same order (file tree, design D10). */
 export async function recentFolders(
   folders: readonly string[],
+  findMissing: typeof missingFolders = missingFolders,
 ): Promise<RecentFolder[]> {
-  const missing = new Set(await missingFolders(folders));
+  const missing = new Set(await findMissing(folders));
   return labelFolders(folders.filter((folder) => !missing.has(folder)));
 }
 

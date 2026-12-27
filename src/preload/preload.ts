@@ -87,7 +87,11 @@ const api: MosaicApi = {
       API_CHANNELS.readPaths,
       paths,
     ) as Promise<ReadPathsResult>,
-  pathOfFile: (file) => webUtils.getPathForFile(file),
+  pathOfFile: (file) => {
+    const path = webUtils.getPathForFile(file);
+    if (path !== "") ipcRenderer.send(API_CHANNELS.trustPath, path);
+    return path;
+  },
   showInFolder: (path) => {
     ipcRenderer.send(API_CHANNELS.showInFolder, path);
   },

@@ -32,12 +32,12 @@ import {
 } from "./dialogs";
 import type { ExportProcess } from "./export/export-host";
 import { createExports } from "./export/exports";
-import { listFolder, missingFolders } from "./folders/list-folder";
 import { recentFolders } from "./folders/recent-folders";
 import {
   createFolderWatches,
   type FolderWatches,
 } from "./folders/watch-folders";
+import { guardFolders, guardHelper } from "./guarded-reads";
 import {
   createImageHelper,
   loadPreview,
@@ -48,6 +48,7 @@ import { messageOf } from "../renderer/model/message-of";
 import type { ImageMime } from "./mime";
 import { pickAndProbeImages, readPaths } from "./open-images";
 import { saveProject, loadProjectFromPath } from "./project-io";
+import { createServers } from "./servers";
 import type { SaveProjectInput } from "../preload/api";
 
 // `vite-plugin-electron` sets this on process.env at dev-server start.
@@ -68,11 +69,22 @@ function forkImageHelper(): HelperProcess {
   };
 }
 
-const imageHelper = createImageHelper(forkImageHelper);
+const servers = createServers({
+  file: path.join(app.getPath("userData"), "servers.json"),
+});
+const folders = guardFolders(servers.refused);
+
+const imageHelper = guardHelper(
+  createImageHelper(forkImageHelper),
+  servers.refused,
+);
 
 // In a process of its own, so that a huge or damaged file in an open folder
 // neither delays an import nor fails it (file tree, design D6).
-const previewHelper = createImageHelper(forkImageHelper);
+const previewHelper = guardHelper(
+  createImageHelper(forkImageHelper),
+  servers.refused,
+);
 
 function forkExportHelper(): ExportProcess {
   const child = utilityProcess.fork(path.join(__dirname, "export-helper.js"));
@@ -296,47 +308,61 @@ function registerIpc(): void {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
     return pickAndProbeImages({
       parentWindow: senderWindow,
-      showOpenDialog: (parent, options) =>
-        parent !== null
-          ? dialog.showOpenDialog(parent, options)
-          : dialog.showOpenDialog(options),
+      showOpenDialog: async (parent, options) => {
+        const picked =
+          parent !== null
+            ? await dialog.showOpenDialog(parent, options)
+            : await dialog.showOpenDialog(options);
+        for (const filePath of picked.filePaths) servers.trust(filePath);
+        return picked;
+      },
       probe: imageHelper.probe,
       locate,
     });
   });
 
-  ipcMain.handle(API_CHANNELS.pickFolder, (event) =>
-    pickFolder({ parentWindow: BrowserWindow.fromWebContents(event.sender) }),
-  );
+  ipcMain.handle(API_CHANNELS.pickFolder, async (event) => {
+    const folder = await pickFolder({
+      parentWindow: BrowserWindow.fromWebContents(event.sender),
+    });
+    if (folder !== null) servers.trust(folder);
+    return folder;
+  });
+
+  ipcMain.on(API_CHANNELS.trustPath, (_event, filePath: string) => {
+    servers.trust(filePath);
+  });
 
   ipcMain.handle(API_CHANNELS.listFolder, (_event, folder: string) =>
-    listFolder(folder),
+    folders.list(folder),
   );
 
-  ipcMain.handle(API_CHANNELS.missingFolders, (_event, folders: string[]) =>
-    missingFolders(folders),
+  ipcMain.handle(API_CHANNELS.missingFolders, (_event, asked: string[]) =>
+    folders.missing(asked),
   );
 
-  ipcMain.on(API_CHANNELS.watchFolders, (event, folders: string[]) => {
+  ipcMain.on(API_CHANNELS.watchFolders, (event, asked: string[]) => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
     if (senderWindow === null) return;
-    watchesByWindow.get(senderWindow.id)?.set(folders);
+    watchesByWindow
+      .get(senderWindow.id)
+      ?.set(asked.filter((folder) => servers.refused(folder) === null));
   });
 
   ipcMain.handle(API_CHANNELS.readPaths, (_event, paths: string[]) =>
-    readPaths(paths, imageHelper.probe),
+    readPaths(paths, imageHelper.probe, servers.refused),
   );
 
   ipcMain.on(API_CHANNELS.showInFolder, (_event, filePath: string) => {
-    shell.showItemInFolder(filePath);
+    if (servers.refused(filePath) === null) shell.showItemInFolder(filePath);
   });
 
   ipcMain.handle(
     API_CHANNELS.syncRecentFolders,
-    async (event, folders: string[]) => {
+    async (event, stored: string[]) => {
       const senderWindow = BrowserWindow.fromWebContents(event.sender);
       const sync = ++lastFolderSync;
-      const recent = await recentFolders(folders);
+      const recent = await recentFolders(stored, (all) => folders.missing(all));
       // A slow drive can hold an older list up until after a newer one, or
       // until the window is gone.
       if (sync === lastFolderSync && senderWindow?.isDestroyed() === false) {
@@ -419,7 +445,12 @@ function registerIpc(): void {
     if (picked.canceled || picked.filePath === undefined) {
       return { ok: false, reason: "canceled" } as const;
     }
-    const r = await loadProjectFromPath(picked.filePath, imageHelper.probe);
+    servers.trust(picked.filePath);
+    const r = await loadProjectFromPath(
+      picked.filePath,
+      imageHelper.probe,
+      servers.refused,
+    );
     if (!r.ok) {
       return {
         ok: false,
