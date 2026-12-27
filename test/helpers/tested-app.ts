@@ -135,7 +135,13 @@ export function testedApp(userData: () => string): TestedApp {
 /** Waits for a message and closes it, because the next one can be the same. */
 export async function message(page: Page, text: string): Promise<void> {
   const shown = page.getByText(text, { exact: true });
-  await shown.waitFor();
+  try {
+    await shown.waitFor();
+  } catch (cause) {
+    // A run on another computer leaves nothing else to go by.
+    const screen = await page.locator("body").innerText();
+    throw new Error(`No "${text}". On screen:\n${screen}`, { cause });
+  }
   await page.getByRole("button", { name: "Dismiss notification" }).click();
   await shown.waitFor({ state: "detached" });
 }

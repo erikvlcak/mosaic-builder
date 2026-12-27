@@ -226,10 +226,10 @@ it("the first click beside a framed picture selects, and tools place on it", asy
   expect(await isShown(page, "t")).toBe(false);
   expect(await panels(page).count()).toBe(2);
 
-  // An empty panel, beside its middle.
+  // An empty panel, beside its middle and away from its letter.
   await panels(page).first().dblclick();
   await framing.waitFor();
-  await page.mouse.click(...p(60, 340));
+  await page.mouse.click(...p(60, 540));
   await page.getByText(/empty$/).waitFor();
 
   await panels(page).first().dblclick();
