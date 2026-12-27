@@ -1,6 +1,10 @@
 import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 import { describe, it, expect, vi } from "vitest";
-import { buildMenuTemplate, installMenu } from "../../src/main/menu";
+import {
+  buildMenuTemplate,
+  installMenu,
+  installMenuWithoutWindow,
+} from "../../src/main/menu";
 
 const installed = vi.hoisted(() =>
   vi.fn<(template: MenuItemConstructorOptions[]) => void>(),
@@ -225,6 +229,53 @@ describe("buildMenuTemplate", () => {
     const tpl = buildMenuTemplate({ isMac: true, send: vi.fn() });
     const file = itemsOf(itemNamed(tpl, "File"));
     expect(itemNamed(file, "Open Recent Folder")?.enabled).toBe(false);
+  });
+});
+
+describe("View ▸ Reload", () => {
+  const reload = (args: { canReload?: boolean }) =>
+    itemsOf(
+      itemNamed(
+        buildMenuTemplate({ isMac: false, send: vi.fn(), ...args }),
+        "View",
+      ),
+    ).find((item) => item.role === "reload");
+
+  it("is for development only: it drops every tab without asking", () => {
+    expect(reload({})).toBeUndefined();
+    expect(reload({ canReload: true })).toBeDefined();
+  });
+});
+
+describe("installMenuWithoutWindow", () => {
+  function install() {
+    const openWindow = vi.fn();
+    installMenuWithoutWindow(openWindow);
+    return { openWindow, tpl: installed.mock.lastCall![0] };
+  }
+
+  it("offers only what can open a window", () => {
+    const { tpl } = install();
+    const offered = ["File", "Edit", "View", "Window"].flatMap((name) =>
+      itemsOf(itemNamed(tpl, name))
+        .filter((item) => item.type !== "separator" && item.enabled !== false)
+        .map((item) => item.label),
+    );
+    expect(offered).toEqual(["New", "Open…", "Open Folder…"]);
+  });
+
+  it("leaves the app's own menu as it is", () => {
+    const { tpl } = install();
+    const quit = itemsOf(tpl[0]).find((item) => item.role === "quit");
+    expect(quit?.enabled).toBeUndefined();
+  });
+
+  it("hands on what was chosen, for the new window", () => {
+    const { openWindow, tpl } = install();
+    const file = itemsOf(itemNamed(tpl, "File"));
+    click(itemNamed(file, "New"));
+    click(itemNamed(file, "Open…"));
+    expect(openWindow.mock.calls).toEqual([["menu:new"], ["menu:open"]]);
   });
 });
 

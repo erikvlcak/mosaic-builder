@@ -1,11 +1,27 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import electron from "vite-plugin-electron/simple";
+
+/**
+ * The page gets no address to read from: the built app is loaded from a file,
+ * where `'self'` would mean every file on the disk. Only the dev server needs
+ * its own, for updates.
+ */
+const devConnections: Plugin = {
+  name: "dev-connections",
+  apply: "serve",
+  transformIndexHtml: (html) =>
+    html.replace(
+      "default-src 'none'",
+      "default-src 'none'; connect-src 'self'",
+    ),
+};
 
 export default defineConfig({
   publicDir: "resources",
   plugins: [
     react(),
+    devConnections,
     electron({
       main: {
         entry: {

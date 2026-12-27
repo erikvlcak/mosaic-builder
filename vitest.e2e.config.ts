@@ -4,6 +4,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     environment: "node",
+    globalSetup: ["./test/helpers/install-electron.ts"],
     include: ["test/e2e/**/*.e2e.ts"],
     testTimeout: 120_000,
     hookTimeout: 60_000,
