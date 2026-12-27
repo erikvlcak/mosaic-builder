@@ -29,6 +29,8 @@ export interface ImagePoolItem {
   printScale?: Calibration;
   /** The file that the fields above were read from. Never in a project. */
   stamp?: FileStamp;
+  /** As in `ImageHeader`. Ask `fileKey` whether two images have one file. */
+  realPath?: string;
 }
 
 /**

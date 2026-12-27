@@ -9,7 +9,7 @@ import { changeNotes } from "../image/changed-on-disk";
 import { oneMessage } from "../image/picked-files";
 import type { FigureState } from "../model/figure-state";
 import type { OriginalFile } from "../model/original-file";
-import { pathKey } from "../model/paths";
+import { fileKey } from "../model/paths";
 import type { ImagePoolItem } from "../model/pool";
 import {
   NO_TYPED_SCALES,
@@ -93,9 +93,9 @@ export function useOriginalFiles({
       const before = current().pool;
       const scales = typedScales();
       open(folders);
-      const kept = new Set(current().pool.map((i) => pathKey(i.filePath)));
+      const kept = new Set(current().pool.map(keyOf));
       const names = before
-        .filter((item) => !kept.has(pathKey(item.filePath)))
+        .filter((item) => !kept.has(keyOf(item)))
         .filter((item) => typedScaleFor(scales, item) !== undefined)
         .map((item) => item.filename);
       warn(names.map(movedToTree));
@@ -107,6 +107,10 @@ export function useOriginalFiles({
     () => ({ refresh, noteRead, typedScales, forgetScales, setOpenFolders }),
     [refresh, noteRead, typedScales, forgetScales, setOpenFolders],
   );
+}
+
+function keyOf({ filePath, realPath }: ImagePoolItem): string {
+  return fileKey(filePath, realPath);
 }
 
 function movedToTree(filename: string): string {

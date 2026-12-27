@@ -54,7 +54,7 @@ import { sameFolders, type FolderSet } from "./model/folders";
 import { otherImages } from "./model/other-images";
 import { messageOf } from "./model/message-of";
 import { isEmptyPanel } from "./model/panels";
-import { usedFiles } from "./model/used-files";
+import { usedFiles, usedFolders } from "./model/used-files";
 import {
   initialFigureState,
   figureReducer,
@@ -276,10 +276,10 @@ export const DocumentView = memo(function DocumentView({
   const panelImages = useSameValue(
     state.panels.map(({ imageId }) => ({ imageId })),
   );
-  const used = useMemo(
-    () => usedFiles({ pool: state.pool, panels: panelImages }),
-    [state.pool, panelImages],
-  );
+  const used = useMemo(() => {
+    const shown = { pool: state.pool, panels: panelImages };
+    return { files: usedFiles(shown), folders: usedFolders(shown) };
+  }, [state.pool, panelImages]);
   // Drag-and-drop preview state (UI-only — not in FigureState, not undoable).
   // Held here so the GridCells outline and the DropGhostLayer share truth.
   const [dragSource, setDragSource] = useState<DragPayload | null>(null);
@@ -1498,7 +1498,8 @@ export const DocumentView = memo(function DocumentView({
             <FilePanel
               folders={folders}
               folderMemory={folderMemory}
-              used={used}
+              used={used.files}
+              usedFolders={used.folders}
               others={others}
               currentFile={currentFile ?? null}
               files={placeable}

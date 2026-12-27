@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stat, truncate, writeFile } from "node:fs/promises";
+import { mkdir, stat, symlink, truncate, writeFile } from "node:fs/promises";
 import { deflateSync } from "node:zlib";
 import sharp, { type Sharp } from "sharp";
 import type { ImageMime } from "../../src/main/mime";
@@ -414,4 +414,19 @@ it("opens an image over sharp's own limit of 268 million pixels", async () => {
   });
   const copy = await makeWorkingCopy(file, TIFF);
   expect([copy.width, copy.height]).toEqual([2048, 1434]);
+});
+
+describe("a file that is reached through a link", () => {
+  it("says which one it is, and says nothing without a link", async () => {
+    await mkdir(inDir("real"));
+    const real = await saved("real/x.png", flat(4, 4).png());
+    await symlink(inDir("real"), inDir("folder-link"), "junction");
+    await symlink(real, inDir("link.png"));
+    for (const link of [inDir("folder-link/x.png"), inDir("link.png")]) {
+      expect((await probeImage(link, PNG)).realPath).toBe(real);
+      const { header } = await makeWorkingCopy(link, PNG);
+      expect(header.realPath).toBe(real);
+    }
+    expect(await probeImage(real, PNG)).not.toHaveProperty("realPath");
+  });
 });

@@ -3,7 +3,7 @@ import type { DocumentFolders } from "../../hooks/useDocumentFolders";
 import type { PlaceableFiles } from "../../hooks/usePlaceableFiles";
 import type { PreviewStore } from "../../image/preview-store";
 import type { OtherImage } from "../../model/other-images";
-import { pathKey } from "../../model/paths";
+import { fileKey, pathKey } from "../../model/paths";
 import { FileRow } from "./FileRow";
 
 interface Props {
@@ -44,9 +44,9 @@ export const OtherImages = memo(function OtherImages({
     <section className="other-images" aria-label="Other images">
       <h2 className="section-heading">Other images</h2>
       <ul ref={listRef}>
-        {images.map(({ path, name, mime, imageIds, stamp }) => {
+        {images.map(({ path, name, mime, imageIds, stamp, realPath }) => {
           const key = pathKey(path);
-          const placed = used.get(key) ?? 0;
+          const placed = used.get(fileKey(path, realPath)) ?? 0;
           return (
             <li key={key}>
               <FileRow

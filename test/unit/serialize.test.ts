@@ -33,6 +33,7 @@ it("a project has nothing that is only true of the file as it is now", () => {
   const item: ImagePoolItem = {
     ...SAMPLE_IMG,
     stamp: { bytes: 1, mtimeMs: 1 },
+    realPath: "/elsewhere/sample.png",
     printScale: { unit: "um", pixelsPerUnit: 0.01, source: "tiff-meta" },
     calibration: { ...typed, needsCheck: true },
   };

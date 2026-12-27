@@ -1,6 +1,10 @@
 import { removeFromPool, unplacePanels } from "../../model/figure-actions";
 import { firstEmptyPanel } from "../../model/panels";
-import { imagesOf, panelsShowing } from "../../model/used-files";
+import {
+  imagesOf,
+  panelsShowing,
+  type ListedFile,
+} from "../../model/used-files";
 import { IS_MAC } from "../../platform/shortcuts";
 import type { MenuEnv } from "./DocumentMenu";
 import { MenuItem } from "./menu-items";
@@ -9,17 +13,18 @@ const SHOW_ON_DISK = IS_MAC ? "Show in Finder" : "Show in File Explorer";
 
 /** A file in the left panel (file tree, design D18). */
 export function FileMenu({
-  path,
+  file,
   isOther,
   env,
 }: {
-  path: string;
+  file: ListedFile;
   /** Listed under "Other images". */
   isOther: boolean;
   env: MenuEnv;
 }): JSX.Element {
   const { state, dispatch } = env;
-  const panelIds = panelsShowing(state, path);
+  const { path } = file;
+  const panelIds = panelsShowing(state, file);
   return (
     <>
       <MenuItem
@@ -32,7 +37,7 @@ export function FileMenu({
       <MenuItem
         label="Show in figure"
         disabled={panelIds.length === 0}
-        onSelect={() => env.onShowInFigure(path)}
+        onSelect={() => env.onShowInFigure(file)}
       />
       <MenuItem
         label="Remove from figure"
@@ -45,7 +50,7 @@ export function FileMenu({
         <MenuItem
           label="Remove from project"
           danger
-          onSelect={() => dispatch(removeFromPool(imagesOf(state, path)))}
+          onSelect={() => dispatch(removeFromPool(imagesOf(state, file)))}
         />
       )}
     </>

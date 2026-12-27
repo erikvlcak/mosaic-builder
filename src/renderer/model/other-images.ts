@@ -1,4 +1,4 @@
-import { pathKey } from "./paths";
+import { fileKey } from "./paths";
 import type { ImagePoolItem } from "./pool";
 
 /** An image file of the project that the file tree doesn't show. */
@@ -10,6 +10,8 @@ export interface OtherImage {
   imageIds: readonly string[];
   /** The file as the project knows it. */
   stamp?: ImagePoolItem["stamp"];
+  /** As in `ImageHeader`. */
+  realPath?: string;
 }
 
 /**
@@ -21,14 +23,17 @@ export function otherImages(
   isInTree: (path: string) => boolean,
 ): OtherImage[] {
   const found = new Map<string, OtherImage>();
-  for (const { id, filePath: path, filename: name, mime, stamp } of pool) {
+  for (const item of pool) {
+    const { id, filePath: path, filename: name, mime } = item;
+    const { stamp, realPath } = item;
     if (isInTree(path)) continue;
-    const key = pathKey(path);
+    const key = fileKey(path, realPath);
     const { imageIds, ...file } = found.get(key) ?? {
       path,
       name,
       mime,
       ...(stamp !== undefined ? { stamp } : {}),
+      ...(realPath !== undefined ? { realPath } : {}),
       imageIds: [],
     };
     found.set(key, { ...file, imageIds: [...imageIds, id] });

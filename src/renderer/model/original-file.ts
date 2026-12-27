@@ -32,7 +32,8 @@ export function withFile(
 export function fileFields(
   file: OriginalFile,
 ): Omit<ImagePoolItem, "id" | "calibration"> {
-  const { filePath, mime, width, height, bitDepth, printScale, stamp } = file;
+  const { filePath, mime, width, height, bitDepth } = file;
+  const { printScale, stamp, realPath } = file;
   return {
     filename: basename(filePath),
     filePath,
@@ -42,6 +43,7 @@ export function fileFields(
     bitDepth,
     ...(printScale !== undefined ? { printScale } : {}),
     stamp,
+    ...(realPath !== undefined ? { realPath } : {}),
   };
 }
 

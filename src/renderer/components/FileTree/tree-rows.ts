@@ -32,6 +32,8 @@ export type TreeRow =
       depth: number;
       mime: OpenImagesMime;
       stamp: FileStamp;
+      /** As in `ImageHeader`. */
+      realPath?: string;
     }
   | {
       kind: "note";
@@ -70,8 +72,7 @@ export function treeRows(
       if (entry.kind === "folder") {
         addFolder(entry.path, entry.name, below);
       } else {
-        const { path, name, mime, stamp } = entry;
-        rows.push({ kind: "file", path, name, depth: below, mime, stamp });
+        rows.push({ ...entry, kind: "file", depth: below });
       }
     }
   }

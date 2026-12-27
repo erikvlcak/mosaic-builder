@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
+  fileKey,
   foldersTo,
   isHiddenName,
   isInside,
@@ -7,6 +8,36 @@ import {
   isTreeFile,
   pathKey,
 } from "../../src/renderer/model/paths";
+
+describe("the capitals of a path without a drive", () => {
+  async function pathsOn(platform: string) {
+    vi.stubGlobal("navigator", { platform });
+    vi.resetModules();
+    return import("../../src/renderer/model/paths");
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("don't count on a Mac, whose disk takes both for one file", async () => {
+    const { samePath, isInside } = await pathsOn("MacIntel");
+    expect(samePath("/Figs/Scan.TIF", "/figs/scan.tif")).toBe(true);
+    expect(isInside("/Figs", "/figs/scan.tif")).toBe(true);
+  });
+
+  it("count on Linux", async () => {
+    const { samePath } = await pathsOn("Linux x86_64");
+    expect(samePath("/Figs/Scan.TIF", "/figs/scan.tif")).toBe(false);
+  });
+});
+
+describe("fileKey", () => {
+  it("is that of the file which a link leads to", () => {
+    expect(fileKey("/lk/link.png", "/lk/x.png")).toBe(fileKey("/lk/x.png"));
+    expect(fileKey("/lk/y.png")).not.toBe(fileKey("/lk/x.png"));
+  });
+});
 
 describe("pathKey", () => {
   it.each([
@@ -19,12 +50,12 @@ describe("pathKey", () => {
     expect(pathKey(a)).toBe(pathKey(b));
   });
 
-  it.each([
-    ["the case", "/figs/A.tif", "/figs/a.tif"],
-    ["a backslash, which a name may have", "/figs/a\\b", "/figs/a/b"],
-  ])("tells posix paths apart by %s", (_what, a, b) => {
-    expect(pathKey(a)).not.toBe(pathKey(b));
-  });
+  it.each([["a backslash, which a name may have", "/figs/a\\b", "/figs/a/b"]])(
+    "tells posix paths apart by %s",
+    (_what, a, b) => {
+      expect(pathKey(a)).not.toBe(pathKey(b));
+    },
+  );
 });
 
 describe("isInside", () => {

@@ -6,6 +6,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  realpath,
   readdir,
   readFile,
   rename,
@@ -58,7 +59,7 @@ const UNASKED: SaveProjectDeps = { pick: vi.fn(), askChanged: vi.fn() };
 let dir: string;
 
 beforeEach(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), "mosaic-io-"));
+  dir = await realpath(await mkdtemp(path.join(tmpdir(), "mosaic-io-")));
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

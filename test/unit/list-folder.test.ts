@@ -75,7 +75,17 @@ describe("listFolder", () => {
       ok: true,
       entries: [
         { kind: "folder", name: "folder", path: at("links/folder") },
-        { kind: "image", name: "image.png", stamp: { bytes: 3 } },
+        {
+          kind: "image",
+          name: "image.png",
+          stamp: { bytes: 3 },
+          realPath: at("elsewhere/a.png"),
+        },
+      ],
+    });
+    expect(await listFolder(at("links/folder"))).toMatchObject({
+      entries: [
+        { path: at("links/folder/a.png"), realPath: at("elsewhere/a.png") },
       ],
     });
   });

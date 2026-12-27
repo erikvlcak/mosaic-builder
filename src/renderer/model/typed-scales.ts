@@ -1,8 +1,8 @@
-import { pathKey } from "./paths";
+import { fileKey } from "./paths";
 import type { Calibration, ImagePoolItem } from "./pool";
 
 /**
- * The scales typed in a tab, by `pathKey`, also of files that have left the
+ * The scales typed in a tab, by `fileKey`, also of files that have left the
  * project (scale of a picture, rule 5).
  */
 export type TypedScales = ReadonlyMap<
@@ -19,15 +19,15 @@ export function rememberScales(
 ): TypedScales {
   const next = new Map(known);
   const typed = new Set<string>();
-  for (const { filePath, width, height, calibration } of pool) {
+  for (const { filePath, realPath, width, height, calibration } of pool) {
     // One that is yet to be checked isn't known to be this file's.
     if (calibration?.source !== "manual" || calibration.needsCheck) continue;
-    const key = pathKey(filePath);
+    const key = fileKey(filePath, realPath);
     typed.add(key);
     next.set(key, { width, height, calibration });
   }
-  for (const { filePath } of pool) {
-    const key = pathKey(filePath);
+  for (const { filePath, realPath } of pool) {
+    const key = fileKey(filePath, realPath);
     // It is there without one: the user took it back, or the file changed.
     if (!typed.has(key)) next.delete(key);
   }
@@ -54,9 +54,9 @@ function isSame(a: TypedScales, b: TypedScales): boolean {
  */
 export function typedScaleFor(
   scales: TypedScales,
-  file: Pick<ImagePoolItem, "filePath" | "width" | "height">,
+  file: Pick<ImagePoolItem, "filePath" | "realPath" | "width" | "height">,
 ): Calibration | undefined {
-  const typed = scales.get(pathKey(file.filePath));
+  const typed = scales.get(fileKey(file.filePath, file.realPath));
   return typed?.width === file.width && typed.height === file.height
     ? typed.calibration
     : undefined;

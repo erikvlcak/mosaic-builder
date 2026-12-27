@@ -83,11 +83,11 @@ describe("menuCommands", () => {
 
   it("shows a file in the figure, and ends Frame mode", () => {
     const { commands, calls, interaction } = setup();
-    commands.onShowInFigure("/figs/unplaced.png");
+    commands.onShowInFigure({ path: "/figs/unplaced.png" });
     expect(calls.clearCells).not.toHaveBeenCalled();
-    commands.onShowInFigure("/figs/raw.png");
+    commands.onShowInFigure({ path: "/figs/raw.png" });
     expect(interaction()).toEqual({ mode: "selected", panelId: "p1" });
-    commands.onShowInFigure("/figs/calibrated.png");
+    commands.onShowInFigure({ path: "/figs/calibrated.png" });
     expect(interaction()).toEqual({ mode: "selected", panelId: "p2" });
     expect(calls.selectAnnotations).toHaveBeenLastCalledWith(new Set());
   });

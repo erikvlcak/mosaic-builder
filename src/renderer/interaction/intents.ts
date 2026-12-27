@@ -13,6 +13,8 @@
  * negotiate precedence among themselves.
  */
 
+import type { ListedFile } from "../model/used-files";
+
 export type WheelIntent =
   | "pan-view"
   | "zoom-view"
@@ -48,7 +50,7 @@ export type MenuTarget =
   | { kind: "annotations"; annotationIds: readonly string[] }
   | { kind: "letter"; panelId: string }
   /** Of the file tree, and of "Other images". */
-  | { kind: "file" | "other-image"; path: string }
+  | ({ kind: "file" | "other-image" } & ListedFile)
   | { kind: "folder"; path: string; isOpenFolder: boolean }
   | { kind: "pane" };
 

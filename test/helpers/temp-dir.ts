@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll } from "vitest";
@@ -10,7 +10,8 @@ import { afterAll, beforeAll } from "vitest";
 export function tempDir(name: string): (file?: string) => string {
   let dir: string;
   beforeAll(async () => {
-    dir = await mkdtemp(path.join(tmpdir(), `mosaic-${name}-`));
+    // A Mac's own temporary folder is a link, and Windows shortens its name.
+    dir = await realpath(await mkdtemp(path.join(tmpdir(), `mosaic-${name}-`)));
   });
   afterAll(async () => {
     // Windows holds a file for a moment after the program using it has ended.

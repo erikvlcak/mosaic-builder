@@ -85,8 +85,8 @@ export function menuCommands({
     },
 
     // Selecting alone never scrolls (right-click menu, design D18).
-    onShowInFigure: (path) => {
-      const showing = panelsShowing(state, path);
+    onShowInFigure: (file) => {
+      const showing = panelsShowing(state, file);
       const at = showing.findIndex((id) => id === focusedPanelId);
       const panelId = showing[(at + 1) % showing.length];
       if (panelId === undefined) return;

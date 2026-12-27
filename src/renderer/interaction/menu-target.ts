@@ -150,7 +150,7 @@ export function targetExists(target: MenuTarget, state: FigureState): boolean {
         state.panels.some((p) => p.id === target.panelId && p.hidden !== true)
       );
     case "other-image":
-      return imagesOf(state, target.path).length > 0;
+      return imagesOf(state, target).length > 0;
     // The disk isn't in the state. An item for a file that has gone does
     // nothing.
     case "file":
