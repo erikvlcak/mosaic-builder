@@ -177,10 +177,45 @@ describe("ColorField", () => {
     await userEvent.clear(text);
     await userEvent.type(text, "#00ff0");
     expect(text.value).toBe("#00ff0");
-    expect(onChange).not.toHaveBeenCalled();
+    // "#00f" is a whole color too.
+    expect(onChange.mock.calls).toEqual([["#0000ff"]]);
     await userEvent.type(text, "0");
-    expect(onChange.mock.calls).toEqual([["#00ff00"]]);
+    expect(onChange).toHaveBeenLastCalledWith("#00ff00");
     expect(text.value).toBe("#00ff00");
+  });
+
+  it.each([
+    ["FF8800", "#FF8800"],
+    ["#F80", "#FF8800"],
+    ["f80", "#ff8800"],
+    [" #FF8800 ", "#FF8800"],
+  ])("takes a pasted %j", (pasted, hex) => {
+    const onChange = vi.fn();
+    render(<ControlledColor onChange={onChange} />);
+    const text = screen.getByLabelText<HTMLInputElement>("C hex");
+    fireEvent.change(text, { target: { value: pasted } });
+    expect(onChange.mock.calls).toEqual([[hex]]);
+    // What is typed stays as it is until the field is left.
+    expect(text.value).toBe(pasted);
+    fireEvent.blur(text);
+    expect(text.value).toBe(hex);
+  });
+
+  it("takes a transparent hex without its # only where it can be transparent", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <ColorField label="C" value="#FF0000" onChange={onChange} />,
+    );
+    const paste = (value: string): void => {
+      fireEvent.change(screen.getByLabelText("C hex"), { target: { value } });
+    };
+    paste("FF880080");
+    expect(onChange).not.toHaveBeenCalled();
+    rerender(
+      <ColorField label="C" value="#FF0000" allowAlpha onChange={onChange} />,
+    );
+    paste("00880080");
+    expect(onChange.mock.calls).toEqual([["#00880080"]]);
   });
 
   it("goes back to the last whole hex when it is left", async () => {

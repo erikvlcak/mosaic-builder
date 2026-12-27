@@ -285,6 +285,38 @@ describe("PropertiesPanel routes to MultiAnnoForm when selectedAnnos.length > 1"
     expect(screen.getByTestId("multi-anno-summary")).toBeTruthy();
   });
 
+  it.each([
+    ["one", ["t1"]],
+    ["several", ["t1", "t2"]],
+  ])("offers the other labels too while %s of them is selected", (_n, ids) => {
+    const texts = [textAnno("t1"), textAnno("t2")];
+    const selected = texts.filter((t) => ids.includes(t.id));
+    const onSelectionChange = vi.fn();
+    const panel = (annotations: Annotation[]): JSX.Element => (
+      <PropertiesPanel
+        state={{ ...initialFigureState(), annotations }}
+        focusedPanel={undefined}
+        selectedAnno={selected.length === 1 ? selected[0] : undefined}
+        selectedAnnos={selected}
+        selectedAnnotationIds={new Set(ids)}
+        onSelectionChange={onSelectionChange}
+        dispatch={vi.fn()}
+        commit={COMMIT}
+        onCalibrate={() => {}}
+        onCrop={() => {}}
+      />
+    );
+    const { rerender } = render(panel([...texts, symbolAnno("s1")]));
+    fireEvent.click(screen.getByTestId("anno-overview-select-symbol"), {
+      shiftKey: true,
+    });
+    expect(onSelectionChange).toHaveBeenCalledWith(new Set([...ids, "s1"]));
+
+    // With nothing more to add, the form stands alone.
+    rerender(panel(selected));
+    expect(screen.queryByTestId("annotation-overview")).toBeNull();
+  });
+
   it("falls through to single-select when selectedAnnos has 1 entry", () => {
     render(
       <PropertiesPanel

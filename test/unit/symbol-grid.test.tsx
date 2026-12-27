@@ -74,6 +74,25 @@ describe("<SymbolGrid>", () => {
     expect(path?.getAttribute("fill")).toBe("#00FF00");
   });
 
+  it.each([
+    ["#FFFFFF", "dark"],
+    ["#000000", "light"],
+    ["#FF0000", null],
+  ])("puts %s on a ground it can be seen on: %s", (color, ground) => {
+    render(
+      <SymbolGrid
+        value="shape-circle"
+        currentColor={color}
+        currentStrokeWidthPx={2}
+        currentFillMode="filled"
+        currentStrokeStyle="solid"
+        onChange={() => {}}
+      />,
+    );
+    const cell = screen.getByTestId("symbol-grid-cell-shape-square");
+    expect(cell.getAttribute("data-ground")).toBe(ground);
+  });
+
   it("preview SVGs stroke instead of fill when fillMode='outlined'", () => {
     render(
       <SymbolGrid

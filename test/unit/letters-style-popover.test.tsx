@@ -136,7 +136,9 @@ describe("LettersStylePopover", () => {
     const btn = screen.getByRole("button", {
       name: /reset all letter overrides/i,
     });
-    expect(btn.getAttribute("title")).toMatch(/pattern|override/i);
+    expect(btn.getAttribute("title")).toBe(
+      "Removes the text, font, size, style, color and background set on single letters. All follow the pattern and the style above again.",
+    );
     fireEvent.click(btn);
     expect(dispatch).toHaveBeenCalledWith({
       type: "CLEAR_ALL_LETTER_OVERRIDES",

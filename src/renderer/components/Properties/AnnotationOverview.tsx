@@ -3,10 +3,11 @@ import type { Annotation } from "../../model/annotations";
 import { setSelection, unionSelection } from "../../state/anno-selection";
 
 /**
- * Per-kind overview shown in the empty-state Properties panel. Each row
- * lists how many annotations of that kind currently exist; the "Select all"
- * button replaces the selection with every id of that kind. Shift-clicking
- * the button unions with the existing selection instead of replacing.
+ * Per-kind overview, shown while nothing is selected and below the form of
+ * selected annotations. Each row lists how many annotations of that kind
+ * currently exist; the "Select all" button replaces the selection with every
+ * id of that kind. Shift-clicking the button unions with the existing
+ * selection instead of replacing.
  *
  * The "Letters" row is intentionally omitted: letter annotations are
  * derived (not user-creatable) until spec 08 lands. We can light up that

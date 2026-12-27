@@ -10,7 +10,6 @@ interface Props {
   allowAlpha?: boolean;
 }
 
-const HEX6 = /^#[0-9A-Fa-f]{6}$/;
 const HEX8 = /^#[0-9A-Fa-f]{8}$/;
 
 /**
@@ -19,8 +18,16 @@ const HEX8 = /^#[0-9A-Fa-f]{8}$/;
  */
 export const TRANSPARENT_HEX = "#FFFFFF00";
 
-function isValidHex(s: string, allowAlpha: boolean): boolean {
-  return HEX6.test(s) || (allowAlpha && HEX8.test(s));
+/**
+ * The color that is meant, as "#RRGGBB" or "#RRGGBBAA". Other programs copy it
+ * without the "#", in the short form, or with a space.
+ */
+function hexOf(typed: string, allowAlpha: boolean): string | null {
+  const digits = /^#?([0-9A-Fa-f]+)$/.exec(typed.trim())?.[1];
+  if (digits === undefined) return null;
+  if (digits.length === 3) return `#${digits.replace(/./g, "$&$&")}`;
+  const isWhole = digits.length === 6 || (allowAlpha && digits.length === 8);
+  return isWhole ? `#${digits}` : null;
 }
 
 export function isTransparentHex(s: string): boolean {
@@ -29,9 +36,9 @@ export function isTransparentHex(s: string): boolean {
 
 /**
  * Native color picker swatch + hex text input. The text input ONLY emits
- * `onChange` when the value is a complete valid `#RRGGBB` (or `#RRGGBBAA`
- * if `allowAlpha`). Anything else stays in the field while it is typed, and
- * leaving the field brings the last valid color back.
+ * `onChange` when the text is a whole color (`hexOf`). Anything else stays in
+ * the field while it is typed, and leaving the field brings the last whole
+ * color back.
  */
 export function ColorField({
   label,
@@ -104,7 +111,8 @@ export function ColorInputs({
         onChange={(e) => {
           const raw = e.currentTarget.value;
           setTyped(raw);
-          if (isValidHex(raw, allowAlpha)) onChange(raw);
+          const hex = hexOf(raw, allowAlpha);
+          if (hex !== null) onChange(hex);
         }}
         onBlur={() => {
           setTyped(null);

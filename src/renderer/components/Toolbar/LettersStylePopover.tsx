@@ -155,7 +155,7 @@ export function LettersStylePopover({
         <button
           type="button"
           className="btn"
-          title="Pattern controls auto-generated labels; letters with manual overrides are unaffected. Reset to re-apply the pattern everywhere."
+          title="Removes the text, font, size, style, color and background set on single letters. All follow the pattern and the style above again."
           onClick={() => {
             dispatch(clearAllLetterOverrides());
             commit.flush();

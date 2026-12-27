@@ -363,6 +363,10 @@ it was reached with Tab. Don't use `:focus-visible` for that: Chromium sets it
 with the first key after a click. Undo during a drag ends it through a
 `pointercancel` (`interaction/useOpenDrag.ts`), so every drag has to handle that.
 
+What shows the user's own color on the app's surface asks `groundFor`
+(`model/color.ts`) which ground it can be seen on: a symbol or a label can be
+black in the dark theme and white in the light one.
+
 ### Windows (`components/Modals/Dialog.tsx`)
 
 Every window over the app is a `Dialog`. It has the focus and the keyboard:

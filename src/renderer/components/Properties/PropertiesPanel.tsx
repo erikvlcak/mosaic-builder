@@ -122,6 +122,27 @@ export function PropertiesPanel({
   let subtitle: string | null = null;
   let body: JSX.Element;
 
+  /** Null without the selection-set props, which tests can leave out. */
+  function overview(): JSX.Element | null {
+    if (selectedAnnotationIds === undefined || onSelectionChange === undefined)
+      return null;
+    return (
+      <AnnotationOverview
+        annotations={state.annotations.filter((a) => !outOfView.has(a.id))}
+        selectedAnnotationIds={selectedAnnotationIds}
+        onSelectionChange={onSelectionChange}
+      />
+    );
+  }
+
+  /** Below the form of what is selected, as long as there is more to add. */
+  function overviewOfMore(): JSX.Element | null {
+    const hasMore = state.annotations.some(
+      (a) => selectedAnnotationIds?.has(a.id) === false && !outOfView.has(a.id),
+    );
+    return hasMore ? overview() : null;
+  }
+
   // Nothing (usable) selected. Figure-wide style lives in the ribbon's STYLE
   // group, so this state only points there (design D9).
   function noSelection(): { title: string; body: JSX.Element } {
@@ -138,21 +159,11 @@ export function PropertiesPanel({
         ),
       };
     }
-    // The overview needs the selection-set props; tests that don't pass
-    // them get the pointer line alone.
-    const overview =
-      selectedAnnotationIds !== undefined && onSelectionChange !== undefined ? (
-        <AnnotationOverview
-          annotations={state.annotations.filter((a) => !outOfView.has(a.id))}
-          selectedAnnotationIds={selectedAnnotationIds}
-          onSelectionChange={onSelectionChange}
-        />
-      ) : null;
     return {
       title: "Overview",
       body: (
         <>
-          {overview}
+          {overview()}
           <OutOfViewNote count={outOfView.size} />
           <p
             data-testid="style-pointer"
@@ -258,6 +269,7 @@ export function PropertiesPanel({
             onBulkRemove={onMultiBulkRemove ?? (() => {})}
           />
         )}
+        {overviewOfMore()}
       </>
     );
   } else if (selectedLetterPanelId !== undefined) {
@@ -298,13 +310,16 @@ export function PropertiesPanel({
   } else if (selectedAnno !== undefined) {
     title = ANNO_TITLES[selectedAnno.kind];
     body = (
-      <AnnotationPropertiesForm
-        anno={selectedAnno}
-        dispatch={dispatch}
-        commit={commit}
-        image={imageOfPanel(state, selectedAnno.panelId)}
-        textRef={labelTextRef}
-      />
+      <>
+        <AnnotationPropertiesForm
+          anno={selectedAnno}
+          dispatch={dispatch}
+          commit={commit}
+          image={imageOfPanel(state, selectedAnno.panelId)}
+          textRef={labelTextRef}
+        />
+        {overviewOfMore()}
+      </>
     );
   } else if (
     focusedPanel !== undefined &&

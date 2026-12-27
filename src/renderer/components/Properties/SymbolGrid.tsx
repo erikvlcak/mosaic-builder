@@ -1,4 +1,5 @@
 import type { FillMode, StrokeStyle } from "../../model/annotations";
+import { groundFor } from "../../model/color";
 import { SYMBOL_LIBRARY } from "../../symbols/library";
 
 interface Props {
@@ -27,6 +28,7 @@ export function SymbolGrid({
   currentStrokeStyle,
   onChange,
 }: Props): JSX.Element {
+  const ground = groundFor(currentColor);
   return (
     <div
       role="group"
@@ -53,6 +55,7 @@ export function SymbolGrid({
             aria-label={s.label}
             aria-pressed={isActive}
             data-testid={`symbol-grid-cell-${s.id}`}
+            data-ground={ground === "either" ? undefined : ground}
             className={"symbol-gallery-cell" + (isActive ? " is-active" : "")}
             onClick={() => onChange(s.id)}
           >

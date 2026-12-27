@@ -40,7 +40,9 @@ import type {
   SymbolAnnotation,
   TextAnnotation,
 } from "../../model/annotations";
+import { groundFor } from "../../model/color";
 import { sameValue } from "../../model/same-value";
+import { lineHeight } from "../../model/text-size";
 import { isWindowSwitch } from "../../hooks/useFieldCommit";
 import { useOpenField } from "../../hooks/useOpenFields";
 import { changeTyping } from "../../hooks/change-typing";
@@ -452,7 +454,7 @@ export const AnnotationInteractionLayer = forwardRef<
   // stopPropagation/capture) so the press bubbles to the viewport pan owner.
   const spaceHeld = useSpaceHeld();
   const ref = useRef<HTMLDivElement | null>(null);
-  const textInputRef = useRef<HTMLInputElement | null>(null);
+  const textInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
   // The press has become a drag, however near the pointer comes back. A ref,
   // because a quick release comes before the last move is rendered.
@@ -1171,7 +1173,9 @@ export const AnnotationInteractionLayer = forwardRef<
   // PENDING TEXT — inline input
   // -------------------------------------------------------------------
 
-  const typedText = pendingTextValue.trim();
+  // Spaces at the start can be an indent. At the end nobody sees them.
+  const typedText = pendingTextValue.trimEnd();
+  const typedOn = groundFor(defaultTextStyle.color);
   const placedText = figure.annotations.find(
     (a): a is TextAnnotation => a.id === pendingText?.id && a.kind === "text",
   );
@@ -1787,10 +1791,13 @@ export const AnnotationInteractionLayer = forwardRef<
           Focus is set imperatively in a useEffect (autoFocus races the
           opening click and silently fails). */}
       {pendingText !== null && (
-        <input
+        <textarea
           ref={textInputRef}
+          className="new-label"
+          rows={1}
           data-testid="anno-text-input"
           data-interactive="true"
+          data-ground={typedOn === "either" ? undefined : typedOn}
           value={pendingTextValue}
           onChange={(e) => setPendingTextValue(e.currentTarget.value)}
           onPointerDown={(e) => e.stopPropagation()}
@@ -1803,7 +1810,7 @@ export const AnnotationInteractionLayer = forwardRef<
             if (!isWindowSwitch(target) && !isOwn) settleText("leave");
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               finishTextAndSelect();
             } else if (e.key === "Escape") {
@@ -1813,7 +1820,6 @@ export const AnnotationInteractionLayer = forwardRef<
           }}
           placeholder="Type, then Enter"
           style={{
-            position: "absolute",
             left: pendingText.fx * figToCssX,
             top: pendingText.fy * figToCssY,
             // In select mode the layer itself lets the mouse through.
@@ -1822,14 +1828,8 @@ export const AnnotationInteractionLayer = forwardRef<
             // the result roughly in place as they type.
             font: `${defaultTextStyle.italic ? "italic " : ""}${
               defaultTextStyle.bold ? "700 " : ""
-            }${defaultTextStyle.sizePt}px ${defaultTextStyle.font}`,
+            }${defaultTextStyle.sizePt}px/${lineHeight(1)} ${defaultTextStyle.font}`,
             color: defaultTextStyle.color,
-            background: "rgba(255,255,255,0.95)",
-            border: "1px dashed var(--c-select-stroke)",
-            padding: "1px 3px",
-            outline: "none",
-            minWidth: 80,
-            zIndex: 5,
           }}
         />
       )}

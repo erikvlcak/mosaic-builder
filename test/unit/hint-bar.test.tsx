@@ -13,6 +13,7 @@ afterEach(() => cleanup());
 const BASE: HintContext = {
   spaceHeld: false,
   frameMode: false,
+  typingLabel: false,
   toolArmed: false,
   selection: "none",
   framing: "possible",
@@ -44,6 +45,12 @@ describe("hintFor — one hint per interaction state (spec Part 3 table)", () =>
       ctx: { ...BASE, selection: "empty-panel" },
       mac: "Drag an image from the left panel here · Click the centre to browse · Right-click for actions · Shift-click cells to merge",
       pc: "Drag an image from the left panel here · Click the centre to browse · Right-click for actions · Shift-click cells to merge",
+    },
+    {
+      name: "a label being typed, with its tool still armed",
+      ctx: { ...BASE, typingLabel: true, toolArmed: true },
+      mac: "Enter places the text · Shift+Enter starts a new line · Esc cancels",
+      pc: "Enter places the text · Shift+Enter starts a new line · Esc cancels",
     },
     {
       name: "nothing selected, and no picture to frame",

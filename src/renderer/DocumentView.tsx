@@ -1286,6 +1286,7 @@ export const DocumentView = memo(function DocumentView({
   const hintContext: HintContext = {
     spaceHeld,
     frameMode: frameTarget !== null,
+    typingLabel: annotationEditing,
     toolArmed: activeTool !== "select",
     selection:
       focusedPanel === undefined

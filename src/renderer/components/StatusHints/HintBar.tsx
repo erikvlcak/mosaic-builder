@@ -11,6 +11,8 @@ import { GLYPHS, type ShortcutGlyphs } from "../../platform/shortcuts";
 export interface HintContext {
   spaceHeld: boolean;
   frameMode: boolean;
+  /** The text of a new label. */
+  typingLabel: boolean;
   toolArmed: boolean;
   selection: "none" | "placed-panel" | "empty-panel" | "hidden-panel";
   /** Of the selected picture. Without a selection, of any in the figure. */
@@ -41,6 +43,9 @@ export function hintFor(
   // `chord` keeps the modifier joined the native way: "⌘Scroll" vs "Ctrl+Scroll".
   const zoomChord = glyphs.chord(glyphs.mod, "Scroll");
   if (ctx.spaceHeld) return "Panning — release Space to return";
+  if (ctx.typingLabel) {
+    return "Enter places the text · Shift+Enter starts a new line · Esc cancels";
+  }
   if (ctx.toolArmed) {
     return "Click to place · Shift-click to place several · Esc cancel";
   }

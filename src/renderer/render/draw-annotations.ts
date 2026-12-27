@@ -306,10 +306,10 @@ function drawSymbol(ctx: DrawCtx, a: SymbolAnnotation): void {
     }
     ctx.fillStyle = a.color;
     ctx.fill(path);
-  } else {
+  } else if (a.strokeWidthPx > 0) {
+    // A canvas ignores a width of 0 and would go on with the last one.
     ctx.setLineDash(dashPatternFor(a.strokeStyle, a.strokeWidthPx, scale));
-    // A width of 0 draws no line, so there is nothing to set off.
-    if (hasHalo && a.strokeWidthPx > 0) {
+    if (hasHalo) {
       ctx.lineWidth = (a.strokeWidthPx + HALO_WIDTH_PX) / scale;
       ctx.stroke(path);
     }

@@ -65,3 +65,28 @@ it("finishes a label by a click, and leaves the click and Undo to what they are 
   await page.mouse.wheel(0, 100);
   expect(await rows.inputValue()).toBe("3");
 });
+
+it("takes a label of several lines, and grows with it", async () => {
+  const page = await start();
+  page.setDefaultTimeout(5000);
+  const field = page.getByTestId("anno-text-input");
+
+  await page.getByTestId("anno-tool-text").click();
+  await page
+    .getByTestId("annotation-layer")
+    .click({ position: { x: 60, y: 60 } });
+  await field.and(page.locator(":focus")).waitFor();
+  await page.keyboard.type("Control");
+  const heightOf = async () => (await field.boundingBox())!.height;
+  const oneLine = await heightOf();
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("  day 3");
+  expect(await heightOf()).toBeGreaterThan(oneLine * 1.5);
+  await page.keyboard.press("Enter");
+  await field.waitFor({ state: "detached" });
+
+  const words = page
+    .getByTestId("properties-panel")
+    .getByLabel("Text", { exact: true });
+  await expect.poll(() => words.inputValue()).toBe("Control\n  day 3");
+});

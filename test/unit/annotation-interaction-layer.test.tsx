@@ -121,13 +121,15 @@ function symAnno(
   };
 }
 
-function setup(): { dispatch: ReturnType<typeof vi.fn> } {
+function setup({ defaultTextStyle = DEFAULT_TEXT_PICKER } = {}): {
+  dispatch: ReturnType<typeof vi.fn>;
+} {
   const dispatch = vi.fn();
   render(
     <AnnotationInteractionLayer
       activeTool="text"
       defaultSymbolStyle={DEFAULT_PICKER}
-      defaultTextStyle={DEFAULT_TEXT_PICKER}
+      defaultTextStyle={defaultTextStyle}
       defaultScalebarStyle={DEFAULT_SCALEBAR_PICKER}
       onDefaultScalebarStyleChange={() => {}}
       figure={FIG}
@@ -170,6 +172,47 @@ describe("AnnotationInteractionLayer: text creation", () => {
     expect(adds).toHaveLength(1);
     expect(adds[0]?.annotation?.kind).toBe("text");
     expect(adds[0]?.annotation?.text).toBe("hello");
+  });
+
+  it("keeps the lines and the indent of a text, and takes Shift+Enter for one more", () => {
+    const { dispatch } = setup();
+    const layer = screen.getByTestId("annotation-layer");
+    fireEvent.pointerDown(layer, { button: 0, clientX: 80, clientY: 60 });
+    const input = screen.getByTestId<HTMLTextAreaElement>("anno-text-input");
+    fireEvent.change(input, { target: { value: "  one\ntwo\n" } });
+    expect(input.value).toBe("  one\ntwo\n");
+    // Not prevented, so the browser adds the line.
+    expect(fireEvent.keyDown(input, { key: "Enter", shiftKey: true })).toBe(
+      true,
+    );
+    expect(dispatch).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "ADD_ANNOTATION",
+        annotation: expect.objectContaining({
+          text: "  one\ntwo",
+        }) as TextAnnotation,
+      }),
+    );
+  });
+
+  it("adds no text of blanks alone", () => {
+    const { dispatch } = setup();
+    const layer = screen.getByTestId("annotation-layer");
+    fireEvent.pointerDown(layer, { button: 0, clientX: 80, clientY: 60 });
+    const input = screen.getByTestId("anno-text-input");
+    fireEvent.change(input, { target: { value: " \n " } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("types a pale text on a dark ground", () => {
+    setup({ defaultTextStyle: { ...DEFAULT_TEXT_PICKER, color: "#FFFFFF" } });
+    const layer = screen.getByTestId("annotation-layer");
+    fireEvent.pointerDown(layer, { button: 0, clientX: 80, clientY: 60 });
+    const input = screen.getByTestId("anno-text-input");
+    expect(input.getAttribute("data-ground")).toBe("dark");
   });
 
   it("carries the default text style's halo flag onto the created annotation", () => {
