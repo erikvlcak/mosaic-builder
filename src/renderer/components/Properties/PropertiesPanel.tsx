@@ -1,4 +1,4 @@
-import { useMemo, type Dispatch, type Ref } from "react";
+import { useMemo, type Dispatch, type ReactNode, type Ref } from "react";
 import type { FigureState } from "../../model/figure-state";
 import type { FigureAction } from "../../model/figure-actions";
 import { setPanelHidden, deletePanel } from "../../model/figure-actions";
@@ -38,6 +38,8 @@ interface Props {
    *  Empty / single-element arrays mean PropertiesPanel uses the single-select
    *  routing — `selectedAnno` covers that path. */
   selectedAnnos?: Annotation[];
+  /** How many panel letters are among several selected labels. */
+  selectedLetters?: number;
   /** Called by MultiAnnoForm after a bulk-remove so the parent can clear its
    *  selection set (state lives outside this component). */
   onMultiBulkRemove?: () => void;
@@ -91,6 +93,7 @@ export function PropertiesPanel({
   selectedLetterPanelId,
   selectedAnno,
   selectedAnnos,
+  selectedLetters = 0,
   onMultiBulkRemove,
   selectedAnnotationIds,
   onSelectionChange,
@@ -221,18 +224,37 @@ export function PropertiesPanel({
         placedCount={placedCount}
       />
     );
-  } else if (selectedAnnos !== undefined && selectedAnnos.length > 1) {
+  } else if (
+    selectedAnnos !== undefined &&
+    selectedAnnos.length + selectedLetters > 1
+  ) {
     // The parent is also responsible for keeping `selectedAnno` undefined in
     // this case.
     title = "Multiple annotations";
-    subtitle = `${selectedAnnos.length} selected`;
+    subtitle = `${selectedAnnos.length + selectedLetters} selected`;
+    const hasOthers = selectedAnnos.length > 0;
     body = (
-      <MultiAnnoForm
-        selectedAnnos={selectedAnnos}
-        dispatch={dispatch}
-        commit={commit}
-        onBulkRemove={onMultiBulkRemove ?? (() => {})}
-      />
+      <>
+        {selectedLetters > 0 && (
+          <Note testId="letters-selected">
+            {selectedLetters === 1
+              ? "A panel letter is selected"
+              : `${selectedLetters} panel letters are selected`}
+            {hasOthers
+              ? " too, and stays as it is here."
+              : ". Click one of them to change it."}{" "}
+            All letters: STYLE ▸ Letters
+          </Note>
+        )}
+        {hasOthers && (
+          <MultiAnnoForm
+            selectedAnnos={selectedAnnos}
+            dispatch={dispatch}
+            commit={commit}
+            onBulkRemove={onMultiBulkRemove ?? (() => {})}
+          />
+        )}
+      </>
     );
   } else if (selectedLetterPanelId !== undefined) {
     // Single-letter selection. Letters are derived: we look up the bound
@@ -368,9 +390,19 @@ function OutOfViewNote({ count }: { count: number }): JSX.Element | null {
     count === 1
       ? "1 label is hidden, because its spot of the picture is cropped away or out of view."
       : `${count} labels are hidden, because their spots of the picture are cropped away or out of view.`;
+  return <Note testId="labels-out-of-view">{text}</Note>;
+}
+
+function Note({
+  testId,
+  children,
+}: {
+  testId: string;
+  children: ReactNode;
+}): JSX.Element {
   return (
     <p
-      data-testid="labels-out-of-view"
+      data-testid={testId}
       style={{
         margin: 0,
         fontSize: 12,
@@ -378,7 +410,7 @@ function OutOfViewNote({ count }: { count: number }): JSX.Element | null {
         lineHeight: 1.4,
       }}
     >
-      {text}
+      {children}
     </p>
   );
 }

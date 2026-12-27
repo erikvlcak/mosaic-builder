@@ -1,4 +1,5 @@
 import type { Dispatch } from "react";
+import { SYMBOL_SIZE_LIMITS } from "../../model/annotations";
 import type { SymbolAnnotation } from "../../model/annotations";
 import type { FigureAction } from "../../model/figure-actions";
 import { updateAnnotation, removeAnnotation } from "../../model/figure-actions";
@@ -53,8 +54,7 @@ export function SymbolAnnoForm({ anno, dispatch, commit }: Props): JSX.Element {
       <NumberField
         label="Size (px)"
         value={Math.round(anno.sizePx)}
-        min={4}
-        max={2000}
+        {...SYMBOL_SIZE_LIMITS}
         onChange={(sizePx) => patch({ sizePx })}
         onBlur={commit.flush}
       />

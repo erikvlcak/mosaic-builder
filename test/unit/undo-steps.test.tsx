@@ -304,7 +304,7 @@ describe("a sidebar change that is complete at once is its own undo step", () =>
   it("Bold and Italic for several labels stay when their color is undone", () => {
     showLabels();
     const isOn = (name: string) =>
-      button(name).className.includes("btn-primary");
+      button(name).getAttribute("aria-pressed") === "true";
     fireEvent.click(button("Bold"));
     fireEvent.click(button("Italic"));
     pickRed();

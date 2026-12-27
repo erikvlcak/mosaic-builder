@@ -895,7 +895,11 @@ export const DocumentView = memo(function DocumentView({
   const onDeleteAnnotation = useCallback((): boolean => {
     if (annotationEditing) return true; // an inline editor owns the keystroke
     if (selectedAnnotationIds.size === 0) return false;
-    removeAnnotations([...selectedAnnotationIds]);
+    // Letters can't be removed, and stay selected when they are alone.
+    const ids = [...selectedAnnotationIds].filter(
+      (id) => !id.startsWith("letter:"),
+    );
+    if (ids.length > 0) removeAnnotations(ids);
     return true;
   }, [selectedAnnotationIds, annotationEditing, removeAnnotations]);
 
@@ -1867,6 +1871,11 @@ export const DocumentView = memo(function DocumentView({
                   ? { selectedLetterPanelId }
                   : {})}
                 {...(selectedAnnos !== undefined ? { selectedAnnos } : {})}
+                selectedLetters={
+                  selectedAnnos === undefined
+                    ? 0
+                    : selectedAnnotationIds.size - selectedAnnos.length
+                }
                 onMultiBulkRemove={() =>
                   setSelectedAnnotationIds(emptySelection())
                 }

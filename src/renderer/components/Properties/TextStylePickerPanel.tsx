@@ -1,4 +1,5 @@
 import type { DefaultTextStyle } from "../../model/default-text-style";
+import { TEXT_SIZE_LIMITS } from "../../model/annotations";
 import { NumberField } from "./inputs/NumberField";
 import { ColorField, TRANSPARENT_HEX } from "./inputs/ColorField";
 import { SelectField } from "./inputs/SelectField";
@@ -40,8 +41,7 @@ export function TextStylePickerPanel({ value, onChange }: Props): JSX.Element {
       <NumberField
         label="Size (pt)"
         value={value.sizePt}
-        min={4}
-        max={144}
+        {...TEXT_SIZE_LIMITS}
         onChange={(sizePt) => patch({ sizePt })}
       />
       <div className="field">

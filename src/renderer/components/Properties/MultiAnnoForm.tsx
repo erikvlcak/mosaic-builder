@@ -1,10 +1,12 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import type { Dispatch } from "react";
-import type {
-  Annotation,
-  TextAnnotation,
-  SymbolAnnotation,
+import {
+  SYMBOL_SIZE_LIMITS,
+  TEXT_SIZE_LIMITS,
+  type Annotation,
+  type TextAnnotation,
 } from "../../model/annotations";
+import { clamp } from "../../model/framing";
 import type { FigureAction } from "../../model/figure-actions";
 import {
   bulkRemoveAnnos,
@@ -13,10 +15,13 @@ import {
 } from "../../model/figure-actions";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
 import { ColorField } from "./inputs/ColorField";
+import { BoldItalicButtons } from "./inputs/BoldItalicButtons";
+import { FONT_SELECT_OPTIONS } from "./inputs/font-options";
 import { NumberField } from "./inputs/NumberField";
+import { SelectField } from "./inputs/SelectField";
 
 interface Props {
-  /** The annotations represented by the current selection (size > 1 case). */
+  /** The selected annotations, one at least. */
   selectedAnnos: Annotation[];
   dispatch: Dispatch<FigureAction>;
   commit: FieldCommit;
@@ -38,33 +43,48 @@ const KIND_LABELS: Record<
   scalebar: { singular: "Scale bar", plural: "Scale bars" },
 };
 
-/**
- * Read each anno's "size-ish" knob for the multiplicative size-scale field.
- * Mapping (per spec): text → sizePt, symbol → sizePx, scalebar → none
- * (semantic length, not a style scalar). Returns null when a kind has no
- * size-scale knob, so callers know to skip the dispatch.
- */
-function readSize(a: Annotation): number | null {
-  switch (a.kind) {
-    case "text":
-      return a.sizePt;
-    case "symbol":
-      return a.sizePx;
-    case "scalebar":
-      return null;
-  }
+type Sizes = ReadonlyMap<string, number>;
+
+/** Each label's own size. A scale bar has none: its length is a measurement. */
+function sizesOf(annos: readonly Annotation[]): Sizes {
+  return new Map(
+    annos.flatMap((a): [string, number][] => {
+      if (a.kind === "text") return [[a.id, a.sizePt]];
+      return a.kind === "symbol" ? [[a.id, a.sizePx]] : [];
+    }),
+  );
 }
 
-/** Inverse of readSize — produce a single-anno UPDATE patch for the new size. */
-function sizePatch(a: Annotation, next: number): Partial<Annotation> | null {
-  switch (a.kind) {
-    case "text":
-      return { sizePt: next } satisfies Partial<TextAnnotation>;
-    case "symbol":
-      return { sizePx: next } satisfies Partial<SymbolAnnotation>;
-    case "scalebar":
-      return null;
-  }
+/** The patch for `percent` of the size `start`, within the limits of its form. */
+function scaledPatch(
+  a: Annotation,
+  start: number,
+  percent: number,
+): Partial<Annotation> {
+  const { min, max } =
+    a.kind === "text" ? TEXT_SIZE_LIMITS : SYMBOL_SIZE_LIMITS;
+  const size =
+    percent === 100
+      ? start
+      : clamp(Math.round((start * percent) / 100), min, max);
+  return a.kind === "text" ? { sizePt: size } : { sizePx: size };
+}
+
+/** Whether the labels still have the sizes that the percentage gave them. */
+function areScaled(
+  annos: readonly Annotation[],
+  { percent, from }: { percent: number; from: Sizes },
+): boolean {
+  const now = sizesOf(annos);
+  return (
+    now.size === from.size &&
+    annos.every((a) => {
+      const start = from.get(a.id);
+      if (start === undefined) return !now.has(a.id);
+      const [size] = Object.values(scaledPatch(a, start, percent));
+      return size === now.get(a.id);
+    })
+  );
 }
 
 export function MultiAnnoForm({
@@ -90,30 +110,15 @@ export function MultiAnnoForm({
 
   const ids = useMemo(() => selectedAnnos.map((a) => a.id), [selectedAnnos]);
 
-  // Size-scale snapshot: capture each anno's starting size on mount. Also
-  // refresh when the SET of selected ids changes (via the dep on `ids`).
-  // The percentage applies multiplicatively against THIS snapshot, so the
-  // user can drag back down to 100% to undo the visual change.
-  const sizeSnapshotRef = useRef<Map<string, number>>(new Map());
-  const lastIdsKeyRef = useRef<string>("");
-  const idsKey = ids.join("|");
-  if (idsKey !== lastIdsKeyRef.current) {
-    const fresh = new Map<string, number>();
-    for (const a of selectedAnnos) {
-      const s = readSize(a);
-      if (s !== null) fresh.set(a.id, s);
-    }
-    sizeSnapshotRef.current = fresh;
-    lastIdsKeyRef.current = idsKey;
-  }
-  const [scalePercent, setScalePercent] = useState<number>(100);
-  // When the selection set changes, reset the percent indicator. Keeping
-  // useState's value through a selection change would mislead the user
-  // since the snapshot just moved.
-  const lastIdsKeyForPercentRef = useRef<string>(idsKey);
-  if (lastIdsKeyForPercentRef.current !== idsKey) {
-    lastIdsKeyForPercentRef.current = idsKey;
-    if (scalePercent !== 100) setScalePercent(100);
+  // The percentage is of the sizes that the labels had at 100, so that it can
+  // be dragged back. It starts anew with other labels, and when something else
+  // changed their sizes, such as Undo.
+  const [scaling, setScaling] = useState(() => ({
+    percent: 100,
+    from: sizesOf(selectedAnnos),
+  }));
+  if (!areScaled(selectedAnnos, scaling)) {
+    setScaling({ percent: 100, from: sizesOf(selectedAnnos) });
   }
 
   function onColorChange(hex: string): void {
@@ -128,16 +133,13 @@ export function MultiAnnoForm({
   }
 
   function onScaleChange(percent: number): void {
-    setScalePercent(percent);
-    const factor = percent / 100;
-    // Per-anno UPDATE_ANNOTATION: each anno scales against ITS OWN snapshot.
+    setScaling({ ...scaling, percent });
+    // Per-anno UPDATE_ANNOTATION: each anno scales against ITS OWN size.
     // BULK_UPDATE_ANNOS doesn't fit (it'd send the same size to every anno).
     for (const a of selectedAnnos) {
-      const start = sizeSnapshotRef.current.get(a.id);
+      const start = scaling.from.get(a.id);
       if (start === undefined) continue;
-      const next = Math.max(1, Math.round(start * factor));
-      const patch = sizePatch(a, next);
-      if (patch !== null) dispatch(updateAnnotation(a.id, patch));
+      dispatch(updateAnnotation(a.id, scaledPatch(a, start, percent)));
     }
     commit.markDirty();
   }
@@ -148,10 +150,7 @@ export function MultiAnnoForm({
     onBulkRemove();
   }
 
-  // Kind-specific control values come from the FIRST homogeneous anno —
-  // they're equally "the value" for any anno in the group, since changing
-  // one bulk-updates all of them.
-  const first = selectedAnnos[0];
+  const texts = selectedAnnos.filter((a) => a.kind === "text");
   const kindLabel = (k: Annotation["kind"]): string => KIND_LABELS[k].plural;
 
   return (
@@ -167,39 +166,44 @@ export function MultiAnnoForm({
           padding: "6px 8px",
         }}
       >
-        {selectedAnnos.length} annotations selected — kinds:{" "}
+        {countOf(ids.length)} selected — kinds:{" "}
         {kinds.map(kindLabel).join(", ")}
       </div>
 
-      <ColorField
-        label="Color"
-        value={firstColor(selectedAnnos)}
-        onChange={onColorChange}
-        onBlur={commit.flush}
-      />
-
-      <NumberField
-        label="Size scale (%)"
-        value={scalePercent}
-        min={10}
-        max={400}
-        step={5}
-        onChange={onScaleChange}
-        onBlur={commit.flush}
-      />
+      {homogeneousKind === "scalebar" ? (
+        <p style={{ margin: 0, fontSize: 12, color: "var(--c-text-muted)" }}>
+          Color and size of all scale bars: STYLE ▸ Scale bar
+        </p>
+      ) : (
+        <>
+          <ColorField
+            label="Color"
+            value={commonColor(selectedAnnos)}
+            onChange={onColorChange}
+            onBlur={commit.flush}
+          />
+          <NumberField
+            label="Size scale (%)"
+            value={scaling.percent}
+            min={10}
+            max={400}
+            step={5}
+            onChange={onScaleChange}
+            onBlur={commit.flush}
+          />
+        </>
+      )}
 
       {/* Kind-specific section: only shown when every selected anno shares one kind. */}
-      {homogeneousKind === "text" && first?.kind === "text" && (
+      {homogeneousKind === "text" && (
         <TextOnlyControls
-          anno={first}
+          annos={texts}
           ids={ids}
           dispatch={dispatch}
           commit={commit}
         />
       )}
-      {homogeneousKind === "symbol" && first?.kind === "symbol" && (
-        <SymbolOnlyControls />
-      )}
+      {homogeneousKind === "symbol" && <SymbolOnlyControls />}
 
       <button
         type="button"
@@ -208,39 +212,45 @@ export function MultiAnnoForm({
         onClick={onDeleteAll}
         style={{ marginTop: 4 }}
       >
-        Delete {ids.length} annotations
+        Delete {ids.length === 1 ? "annotation" : countOf(ids.length)}
       </button>
     </div>
   );
 }
 
-/**
- * Pull the first defined color across the selection so the swatch isn't
- * stuck on black for a heterogeneous group. Falls back to "#000000" only
- * when no anno has a color at all (e.g. a scalebar-only selection, which
- * would already have hidden Color in a future iteration).
- */
-export function firstColor(annos: readonly Annotation[]): string {
-  for (const a of annos) {
-    if (a.kind === "text" && a.color !== undefined) return a.color;
-    if (a.kind === "symbol" && a.color !== undefined) return a.color;
-  }
-  return "#000000";
+function countOf(annotations: number): string {
+  return annotations === 1 ? "1 annotation" : `${annotations} annotations`;
 }
 
-interface KindOnlyProps<A extends Annotation> {
-  anno: A;
+/** The value that all of them have, or null. */
+function common<T>(values: readonly T[]): T | null {
+  const [first] = values;
+  if (first === undefined || values.some((v) => v !== first)) return null;
+  return first;
+}
+
+/** Scale bars have theirs from the figure's style. */
+export function commonColor(annos: readonly Annotation[]): string | null {
+  return common(
+    annos.flatMap((a) =>
+      a.kind === "scalebar" ? [] : [a.color.toUpperCase()],
+    ),
+  );
+}
+
+interface TextOnlyProps {
+  annos: readonly TextAnnotation[];
   ids: string[];
   dispatch: Dispatch<FigureAction>;
   commit: FieldCommit;
 }
 
 function TextOnlyControls({
-  anno,
+  annos,
   ids,
   dispatch,
   commit,
-}: KindOnlyProps<TextAnnotation>): JSX.Element {
+}: TextOnlyProps): JSX.Element {
   function patchAll(p: Partial<TextAnnotation>, immediate = false): void {
     dispatch(bulkUpdateAnnos(ids, p as Partial<Annotation>));
     commit.markDirty();
@@ -248,32 +258,20 @@ function TextOnlyControls({
   }
   return (
     <>
-      <label className="field">
-        <span className="field-label">Font</span>
-        <input
-          type="text"
-          className="input"
-          aria-label="Font"
-          value={anno.font}
-          onChange={(e) => patchAll({ font: e.currentTarget.value })}
-          onBlur={commit.flush}
+      <SelectField
+        label="Font"
+        value={common(annos.map((a) => a.font))}
+        options={FONT_SELECT_OPTIONS}
+        onChange={(font) => patchAll({ font }, true)}
+      />
+      <div className="field">
+        <span className="field-label">Style</span>
+        <BoldItalicButtons
+          label="Text style"
+          bold={annos.every((a) => a.bold)}
+          italic={annos.every((a) => a.italic)}
+          onChange={(p) => patchAll(p, true)}
         />
-      </label>
-      <div style={{ display: "flex", gap: 6 }}>
-        <button
-          type="button"
-          className={`btn ${anno.bold ? "btn-primary" : ""}`}
-          onClick={() => patchAll({ bold: !anno.bold }, true)}
-        >
-          Bold
-        </button>
-        <button
-          type="button"
-          className={`btn ${anno.italic ? "btn-primary" : ""}`}
-          onClick={() => patchAll({ italic: !anno.italic }, true)}
-        >
-          Italic
-        </button>
       </div>
     </>
   );

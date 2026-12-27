@@ -8,7 +8,11 @@ interface Option<V extends string> {
 }
 interface Props<V extends string> {
   label: string;
-  value: V;
+  /**
+   * Null for several objects that differ. One that isn't among the options is
+   * shown as it is.
+   */
+  value: V | null;
   options: ReadonlyArray<Option<V>>;
   onChange: (v: V) => void;
 }
@@ -20,6 +24,7 @@ export function SelectField<V extends string>({
   onChange,
 }: Props<V>): JSX.Element {
   const id = useId();
+  const isListed = options.some((o) => o.value === value);
   return (
     <label htmlFor={id} className="field">
       <span className="field-label">{label}</span>
@@ -27,9 +32,14 @@ export function SelectField<V extends string>({
         id={id}
         aria-label={label}
         className="input"
-        value={value}
+        value={value ?? ""}
         onChange={(e) => onChange(e.currentTarget.value as V)}
       >
+        {!isListed && (
+          <option value={value ?? ""} disabled>
+            {value ?? "Mixed"}
+          </option>
+        )}
         {options.map((o) => (
           <option key={o.value} value={o.value} title={o.title}>
             {o.label}
