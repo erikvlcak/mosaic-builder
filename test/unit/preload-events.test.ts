@@ -82,7 +82,8 @@ describe("preload bridge", () => {
     expect(onOpenRecent.mock.calls).toEqual([["/lab/b"]]);
   });
 
-  it("gives the path of a dropped file", () => {
+  it("gives the path of a dropped file, whose server main may ask from then on", () => {
     expect(exposed!.pathOfFile(new File([], "a.png"))).toBe("/dropped/a.png");
+    expect(send).toHaveBeenCalledWith("mosaic:trust-path", "/dropped/a.png");
   });
 });

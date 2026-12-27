@@ -1,11 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
+  savedByAnother,
   validateMosaicFile,
   CURRENT_SCHEMA_VERSION,
-  type MosaicFileV5,
+  type MosaicFile,
 } from "../../src/renderer/model/schema";
 
-const MIN_VALID: MosaicFileV5 = {
+const MIN_VALID: MosaicFile = {
   schemaVersion: 5,
   app: "mosaic-builder",
   appVersion: "0.1.0",
@@ -58,6 +59,32 @@ const MIN_VALID: MosaicFileV5 = {
   },
 };
 
+describe("panels that don't fit their grid", () => {
+  const cell = (id: string, row: number, col: number, more = {}) => ({
+    id,
+    row,
+    col,
+    rowSpan: 1,
+    colSpan: 1,
+    ...more,
+  });
+  it.each([
+    ["a huge span", [cell("p1", 0, 0, { rowSpan: 1e12 })], /out of bounds/],
+    ["a panel below the grid", [cell("p1", 5, 0)], /out of bounds/],
+    ["two panels on a cell", [cell("p1", 0, 0), cell("p2", 0, 0)], /overlap/],
+    ["two panels with one id", [cell("p1", 0, 0), cell("p1", 0, 1)], /p1/],
+  ])("%s is refused", (_what, panels, error) => {
+    const state = { ...MIN_VALID.state, panels };
+    const r = validateMosaicFile({ ...MIN_VALID, state });
+    expect(r.ok ? "" : r.error).toMatch(error);
+  });
+
+  it("a grid with a hole is fine", () => {
+    const state = { ...MIN_VALID.state, panels: [cell("p1", 1, 1)] };
+    expect(validateMosaicFile({ ...MIN_VALID, state }).ok).toBe(true);
+  });
+});
+
 describe("validateMosaicFile", () => {
   it("CURRENT_SCHEMA_VERSION is 5", () => {
     expect(CURRENT_SCHEMA_VERSION).toBe(5);
@@ -96,7 +123,7 @@ describe("validateMosaicFile", () => {
           letters: {
             ...MIN_VALID.state.globalStyle.letters,
             halo: "yes",
-          } as unknown as MosaicFileV5["state"]["globalStyle"]["letters"],
+          } as unknown as MosaicFile["state"]["globalStyle"]["letters"],
         },
       },
     });
@@ -124,7 +151,7 @@ describe("validateMosaicFile", () => {
             color: "#000000",
             halo: 1,
           },
-        ] as unknown as MosaicFileV5["state"]["annotations"],
+        ] as unknown as MosaicFile["state"]["annotations"],
       },
     });
     expect(r.ok).toBe(false);
@@ -479,84 +506,16 @@ describe("validateMosaicFile folders", () => {
   });
 });
 
-describe("validateMosaicFile schema versions", () => {
-  it("accepts a valid v1 file with arrow annotations", () => {
-    const v1 = makeMinimalFile(1, [
-      {
-        id: "a1",
-        kind: "arrow",
-        z: 0,
-        x1: 0,
-        y1: 0,
-        x2: 100,
-        y2: 0,
-        color: "#000000",
-        thicknessPx: 2,
-        head: "filled",
-      },
-    ]);
-    expect(validateMosaicFile(v1).ok).toBe(true);
-  });
-
-  it("accepts a valid v2 file with symbol annotations", () => {
-    const v2 = makeMinimalFile(2, [
-      {
-        id: "a1",
-        kind: "symbol",
-        z: 0,
-        symbolId: "arrow-filled-right",
-        x: 50,
-        y: 50,
-        sizePx: 60,
-        rotationDeg: 0,
-        color: "#000000",
-        strokeWidthPx: 2,
-      },
-    ]);
-    expect(validateMosaicFile(v2).ok).toBe(true);
-  });
-
-  it("rejects a v1 file containing symbol annotations", () => {
-    const bad = makeMinimalFile(1, [
-      {
-        id: "a1",
-        kind: "symbol",
-        z: 0,
-        symbolId: "x",
-        x: 0,
-        y: 0,
-        sizePx: 60,
-        rotationDeg: 0,
-        color: "#000000",
-        strokeWidthPx: 2,
-      },
-    ]);
-    const r = validateMosaicFile(bad);
-    expect(r.ok).toBe(false);
-  });
-
-  it("rejects a v2 file containing arrow annotations", () => {
-    const bad = makeMinimalFile(2, [
-      {
-        id: "a1",
-        kind: "arrow",
-        z: 0,
-        x1: 0,
-        y1: 0,
-        x2: 100,
-        y2: 0,
-        color: "#000000",
-        thicknessPx: 2,
-        head: "filled",
-      },
-    ]);
-    const r = validateMosaicFile(bad);
-    expect(r.ok).toBe(false);
-  });
-
-  it("rejects schemaVersion 99 (unsupported)", () => {
-    const bad = makeMinimalFile(99 as unknown as 1 | 2 | 3, []);
-    expect(validateMosaicFile(bad).ok).toBe(false);
+describe("savedByAnother", () => {
+  it.each([
+    [{ ...MIN_VALID, schemaVersion: 4 }, "older"],
+    [{ ...MIN_VALID, schemaVersion: 6 }, "newer"],
+    [MIN_VALID, null],
+    [{ ...MIN_VALID, app: "another", schemaVersion: 1 }, null],
+    [{ ...MIN_VALID, schemaVersion: "4" }, null],
+    ["text", null],
+  ])("%#: tells which version of the app wrote a file", (file, by) => {
+    expect(savedByAnother(file)).toBe(by);
   });
 });
 
@@ -655,48 +614,3 @@ describe("schema v5 — layout (spec 11, carried into v5)", () => {
     expect(r.ok).toBe(false);
   });
 });
-
-function makeMinimalFile(
-  schemaVersion: 1 | 2 | 3,
-  annotations: unknown[],
-): unknown {
-  return {
-    schemaVersion,
-    app: "mosaic-builder",
-    appVersion: "0.1.0",
-    createdAt: "2026-05-09T00:00:00Z",
-    modifiedAt: "2026-05-09T00:00:00Z",
-    canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-    state: {
-      rows: 1,
-      cols: 1,
-      gutterPx: 0,
-      gutterColor: "#FFFFFF",
-      pool: [],
-      panels: [{ id: "p1", row: 0, col: 0, rowSpan: 1, colSpan: 1 }],
-      annotations,
-      globalStyle: {
-        letters: {
-          enabled: true,
-          font: "Arial",
-          sizePt: 14,
-          color: "#000000",
-          paddingPx: 4,
-          bold: true,
-          corner: "tl",
-        },
-        scalebar: {
-          font: "Arial",
-          sizePt: 12,
-          color: "#000000",
-          barColor: "#000000",
-          thicknessPx: 4,
-          paddingPx: 8,
-          showLabel: true,
-          corner: "br",
-        },
-      },
-      letterOverrides: {},
-    },
-  };
-}

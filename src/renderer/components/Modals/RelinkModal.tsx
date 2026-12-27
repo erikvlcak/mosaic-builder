@@ -10,6 +10,8 @@ export interface MissingEntry {
   imageId: string;
   filename: string;
   attemptedPaths: string[];
+  /** The server it is on, which the app has not asked. */
+  server?: string;
 }
 
 interface Props {
@@ -76,6 +78,13 @@ export function RelinkModal({
         locate stays missing, and the figure can&rsquo;t be exported until you
         locate it or remove it from its panel.
       </p>
+      {missing.some(({ server }) => server !== undefined) && (
+        <p className="dialog-body">
+          Mosaic Builder doesn&rsquo;t connect to a server just because a
+          project names it. If you know the server, locate one image on it, and
+          the app finds the others there by itself.
+        </p>
+      )}
       <div className="relink-list">
         <table>
           <thead>
@@ -92,7 +101,11 @@ export function RelinkModal({
                 <tr key={entry.imageId}>
                   <td title={entry.attemptedPaths[0]}>{entry.filename}</td>
                   {file === undefined ? (
-                    <td className="relink-missing">Missing</td>
+                    <td className="relink-missing">
+                      {entry.server === undefined
+                        ? "Missing"
+                        : `On server ${entry.server}`}
+                    </td>
                   ) : (
                     <td className="relink-located" title={file.filePath}>
                       {basename(file.filePath)}

@@ -21,6 +21,7 @@ export const API_CHANNELS = {
   watchFolders: "mosaic:watch-folders",
   readPaths: "mosaic:read-paths",
   showInFolder: "mosaic:show-in-folder",
+  trustPath: "mosaic:trust-path",
   syncRecentFolders: "mosaic:sync-recent-folders",
   loadWorkingCopy: "mosaic:load-working-copy",
   loadPreview: "mosaic:load-preview",
@@ -367,6 +368,8 @@ export interface MissingImageDto {
   imageId: string;
   filename: string;
   attemptedPaths: string[];
+  /** The server it is on, which the app has not asked (`servers.ts`). */
+  server?: string;
 }
 
 export interface ResolvedImageDto {
@@ -376,6 +379,8 @@ export interface ResolvedImageDto {
   mime: OpenImagesMime;
   /** Absent when the file is there but its header can't be read. */
   header?: ImageHeader;
+  /** Another file, which is still at the saved place. */
+  insteadOf?: string;
 }
 
 export type LoadProjectResult =
@@ -430,7 +435,10 @@ export interface MosaicApi {
   onFolderChanged(handler: (folder: string) => void): () => void;
   /** For files and folders dropped from the system. Never rejects. */
   readPaths(paths: string[]): Promise<ReadPathsResult>;
-  /** Empty for a file that isn't on the disk. */
+  /**
+   * For a file the user dropped, whose server the app may ask from then on.
+   * Empty for a file that isn't on the disk.
+   */
   pathOfFile(file: File): string;
   /** Shows a file or folder in Finder or File Explorer. */
   showInFolder(path: string): void;

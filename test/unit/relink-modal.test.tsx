@@ -70,6 +70,28 @@ describe("RelinkModal", () => {
     expect(chosen.title).toBe("/new/cells-v2.tif");
   });
 
+  it("names the server that an image is on, and says why it wasn't asked", () => {
+    const entry = (id: string, server?: string) => ({
+      imageId: id,
+      filename: `${id}.tif`,
+      attemptedPaths: [],
+      ...(server === undefined ? {} : { server }),
+    });
+    const show = (...missing: ReturnType<typeof entry>[]) =>
+      render(
+        <RelinkModal missing={missing} onLocated={vi.fn()} onClose={vi.fn()} />,
+      );
+    const { unmount } = show(entry("a"), entry("b", "lab"));
+    const rowText = (name: RegExp) =>
+      screen.getByRole("row", { name }).textContent;
+    expect(rowText(/a\.tif/)).toContain("Missing");
+    expect(rowText(/b\.tif/)).toContain("On server lab");
+    expect(screen.getByText(/doesn’t connect to a server/)).toBeTruthy();
+    unmount();
+    show(entry("a"));
+    expect(screen.queryByText(/doesn’t connect to a server/)).toBeNull();
+  });
+
   it("lets a wrong pick be changed", async () => {
     const { onLocated } = open();
     await pick(finds({ ...FOUND, filePath: "/new/wrong.tif", pages: 9 }));
