@@ -1,0 +1,3 @@
+# Git on Windows would check text out with CRLF, and Prettier and the tests that
+# read files of the repo expect LF.
+* text=auto eol=lf

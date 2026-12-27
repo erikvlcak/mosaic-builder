@@ -13,7 +13,8 @@ export function tempDir(name: string): (file?: string) => string {
     dir = await mkdtemp(path.join(tmpdir(), `mosaic-${name}-`));
   });
   afterAll(async () => {
-    await rm(dir, { recursive: true, force: true });
+    // Windows holds a file for a moment after the program using it has ended.
+    await rm(dir, { recursive: true, force: true, maxRetries: 10 });
   });
   return (file = "") => path.join(dir, file);
 }

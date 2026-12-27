@@ -22,6 +22,7 @@ pnpm dev         # Vite + Electron with HMR (vite-plugin-electron)
 pnpm typecheck   # tsc -b across the 4 project refs
 pnpm test        # vitest run (single pass)
 pnpm test:watch
+pnpm test:e2e    # builds, then drives the real app; opens a window (~40 s)
 pnpm lint        # eslint --max-warnings 0  (zero-warning policy)
 pnpm format      # prettier --write .
 pnpm build       # tsc -b && vite build (preps dist/ + dist-electron/)
@@ -328,6 +329,9 @@ into `FigureState`.
   tests use `@testing-library/react`; jsdom is pulled in per-test.
 - Tests live in `test/unit/*.test.ts(x)`. One test file per module is the
   pattern (e.g. `figure-actions.test.ts` ↔ `model/figure-actions.ts`).
+- `test/e2e/*.e2e.ts` drives the built app through Playwright. CI runs it and the
+  unit tests on Windows too, where the app is mainly used: build paths with
+  `path.join`, and skip what needs Unix permissions there.
 - `test/setup.ts` runs `cleanup()` after each test.
 - Reducer tests reset the panel-id counter via `__resetPanelIdsForTests()`
   so panel ids in assertions stay stable. Don't call this in production.
