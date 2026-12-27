@@ -56,6 +56,7 @@ import type { ImageMime } from "./mime";
 import { pickAndProbeImages, readPaths } from "./open-images";
 import { saveProject, loadProjectFromPath } from "./project-io";
 import { createServers } from "./servers";
+import { removeLeftovers } from "./working-folders";
 import type { SaveProjectInput } from "../preload/api";
 
 // `vite-plugin-electron` sets this on process.env at dev-server start.
@@ -123,6 +124,7 @@ function forkExportHelper(): ExportProcess {
 }
 
 const figureExports = createExports({
+  refused: servers.refused,
   fork: forkExportHelper,
   probe: imageHelper.probe,
   tempDir: app.getPath("temp"),
@@ -530,6 +532,7 @@ app
     if (!isOnlyCopy) return;
     registerIpc();
     createWindow();
+    void removeLeftovers(app.getPath("temp"));
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();

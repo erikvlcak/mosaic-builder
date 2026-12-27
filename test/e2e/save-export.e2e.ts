@@ -8,6 +8,7 @@ import { mkdir, readFile, readdir, rename } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { beforeAll, expect, it } from "vitest";
+import { pixelsOf } from "../helpers/image-pixels";
 import { tempDir } from "../helpers/temp-dir";
 import { message, testedApp } from "../helpers/tested-app";
 
@@ -83,6 +84,13 @@ it("saves a figure, exports it, and opens it again after a restart", async () =>
   }
   expect(await middleOf(inFigure("fig.png"))).toEqual([200, 0, 0]);
 
+  // Not over a picture that the figure shows.
+  const before = await readFile(picture);
+  await answerDialogs(picture);
+  await chooseFromFileMenu("Export as PNG…");
+  await message(page, /cells\.png is a picture of an open figure/);
+  expect((await readFile(picture)).equals(before)).toBe(true);
+
   // The app must not keep a picture open, or Windows would lock it.
   await rename(picture, inFigure("moved.png"));
   await rename(inFigure("moved.png"), picture);
@@ -104,4 +112,57 @@ it("saves a figure, exports it, and opens it again after a restart", async () =>
     "fig.png",
     "fig.tif",
   ]);
+});
+
+// Its working copy is 20 px wide instead of 20.48, which moved it by 2.4 % of
+// its length.
+it("shows the same part of a long image in the editor and in the file", async () => {
+  const lane = inFigure("lane.png");
+  const rows = Buffer.alloc(60 * 6000);
+  for (let i = 0; i < rows.length; i++) {
+    rows[i] = 5 + Math.floor(i / 60 / 25);
+  }
+  await sharp(rows, { raw: { width: 60, height: 6000, channels: 1 } })
+    .png()
+    .toFile(lane);
+  const page = await start();
+  await answerDialogs(lane);
+  await page
+    .getByRole("button", { name: /^Add image to panel/ })
+    .first()
+    .click();
+  const panel = page.locator("[data-panel-id][data-interactive=panel]");
+  await panel.waitFor();
+  await page.getByLabel("Fit", { exact: true }).selectOption("cover");
+  await panel.dblclick();
+  const box = (await panel.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let i = 0; i < 40; i++) await page.mouse.wheel(0, -2000);
+  await page.keyboard.press("Escape");
+
+  const shown = await page
+    .locator("canvas")
+    .first()
+    .evaluate((canvas: HTMLCanvasElement) => {
+      const ctx = canvas.getContext("2d")!;
+      const { width, height } = canvas;
+      // The middle of the first panel's width, near its top.
+      return [0.1, 0.25, 0.4].map(
+        (y) => ctx.getImageData(width * 0.25, height * y, 1, 1).data[0]!,
+      );
+    });
+  await answerDialogs(inFigure("lane-figure.png"));
+  await chooseFromFileMenu("Export as PNG…");
+  await message(page, /^Saved lane-figure\.png/);
+  const {
+    width,
+    height,
+    at: pixel,
+  } = await pixelsOf(inFigure("lane-figure.png"));
+  const exported = [0.1, 0.25, 0.4].map(
+    (y) => pixel(Math.floor(width * 0.25), Math.floor(height * y))[0]!,
+  );
+  exported.forEach((value, i) => {
+    expect(Math.abs(value - shown[i]!)).toBeLessThanOrEqual(1);
+  });
 });

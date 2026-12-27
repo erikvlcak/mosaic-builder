@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp } from "node:fs/promises";
 import path from "node:path";
 import type {
   ExportFormat,
+  ExportOriginal,
   ExportOverlay,
   ExportRequest,
   ExportResult,
@@ -10,6 +10,7 @@ import type {
 } from "../../preload/api";
 import type { PickPathResult } from "../dialogs";
 import type { Disk } from "../disk/disk";
+import { isOneOf } from "../disk/same-file";
 import { atMost, isSilent } from "../disk/silent";
 import type { ProbeImage } from "../images/helper-host";
 import { messageOf } from "../../renderer/model/message-of";
@@ -19,7 +20,10 @@ import {
   type ExportProcess,
   type RunningExport,
 } from "./export-host";
-import type { Destination } from "../replace-file";
+import { codeOf, type Destination } from "../replace-file";
+import type { RefusedServer } from "../servers";
+import { makeWorkingFolder } from "../working-folders";
+import { DISK_FULL, FOLDER_GONE, isDiskFull } from "./write-problems";
 
 export const EXPORT_EXTENSIONS: Record<ExportFormat, readonly string[]> = {
   png: ["png"],
@@ -34,6 +38,8 @@ export interface ExportsDeps {
   /** Where the working files go, in a folder per export. */
   tempDir: string;
   disk: Disk;
+  /** Asked before a picture's path is looked at. */
+  refused?: RefusedServer;
 }
 
 /** For Cancel and Quit, when a drive or the export's process hangs. */
@@ -60,12 +66,15 @@ interface Slot {
   id: string;
   canceled: boolean;
   target: string;
+  originals: readonly ExportOriginal[];
   /** Where the finished file goes: `target`, or the file behind that link. */
   destination?: Destination;
   /** Beside the destination, so that renaming it is one step on the same disk. */
   partial?: string;
   scratchDir?: string;
   running?: RunningExport;
+  /** The one step that can't be stopped. */
+  replacing?: Promise<void>;
   /** Settles when the export runs, or has failed and is released. */
   starting?: Promise<StartExportResult>;
   /** Set by the first call to `release`. */
@@ -78,11 +87,13 @@ export function createExports({
   probe,
   tempDir,
   disk,
+  refused,
 }: ExportsDeps): Exports {
   let slot: Slot | null = null;
 
   async function cleanUp(s: Slot): Promise<void> {
     await s.running?.stop();
+    await s.replacing?.catch(() => {});
     for (const leftover of [s.partial, s.scratchDir]) {
       if (leftover === undefined) continue;
       await disk
@@ -117,16 +128,21 @@ export function createExports({
     if (picked.canceled || picked.filePath === undefined) {
       return { ok: false, reason: "canceled" };
     }
+    const { filePath } = picked;
     const allowed = EXPORT_EXTENSIONS[format].map((ext) => `.${ext}`);
-    if (!allowed.includes(path.extname(picked.filePath).toLowerCase())) {
+    if (!allowed.includes(path.extname(filePath).toLowerCase())) {
       const message = `the file name must end in ${allowed.join(" or ")}`;
+      return { ok: false, reason: "failed", message };
+    }
+    if (await isOneOf(request.picturesInUse, filePath, disk, refused)) {
+      const message = `${path.basename(filePath)} is a picture of an open figure. Choose another name`;
       return { ok: false, reason: "failed", message };
     }
     // Now, because a file that can't be replaced would only show at the end.
     const destination = await disk
-      .findDestination(picked.filePath)
+      .findDestination(filePath)
       .catch((err: unknown) => {
-        throw isSilent(err) ? err : irreplaceable(picked.filePath!);
+        throw isSilent(err) ? err : new Error(irreplaceable(filePath));
       });
     // The dialog can stay open for as long as the user likes.
     const after = await checkOriginals(originals, probe);
@@ -134,16 +150,23 @@ export function createExports({
     // Quitting waits only once there are files, so none may be made after it.
     if (s.canceled) return { ok: false, reason: "canceled" };
 
-    s.target = picked.filePath;
+    s.target = filePath;
     s.destination = destination;
-    const partial = `${destination.path}.${randomUUID()}.partial`;
+    const folder = path.dirname(destination.path);
+    // Not the chosen name with something added, which can be too long.
+    const partial = path.join(folder, `mosaic-export-${randomUUID()}.partial`);
     s.partial = partial;
     // Now, because a folder that can't be written to would otherwise only
     // show when everything else is done.
-    await disk.writeNew(partial, "", destination.mode).catch((err: unknown) => {
-      throw isSilent(err) ? err : new Error("the folder can't be written to");
-    });
-    s.scratchDir = await mkdtemp(path.join(tempDir, "mosaic-export-"));
+    await disk
+      .writeNew(partial, "", destination.mode)
+      .catch((err: unknown) =>
+        failWith(err, folder, "the folder can't be written to"),
+      );
+    s.scratchDir = await makeWorkingFolder(tempDir, "export").catch(
+      (err: unknown) =>
+        failWith(err, tempDir, "the temporary folder can't be written to"),
+    );
     if (s.canceled) return { ok: false, reason: "canceled" };
     s.running = runExportProcess(
       fork,
@@ -158,6 +181,21 @@ export function createExports({
       (share) => onProgress(s.id, share),
     );
     return { ok: true };
+  }
+
+  /** Rejects with what the user can do something about, else `otherwise`. */
+  async function failWith(
+    err: unknown,
+    folder: string,
+    otherwise: string,
+  ): Promise<never> {
+    if (isSilent(err)) throw err;
+    if (isDiskFull(err)) throw new Error(DISK_FULL);
+    const isThere = await disk.stat(folder).then(
+      () => true,
+      (reason: unknown) => codeOf(reason) !== "ENOENT",
+    );
+    throw new Error(isThere ? otherwise : FOLDER_GONE);
   }
 
   async function launch(
@@ -190,10 +228,15 @@ export function createExports({
     // The process may still hold the file open, and Windows then refuses to
     // rename it.
     await running.stop();
-    const { bytes } = await disk.stat(partial);
-    await disk.replaceFile(partial, destination).catch((err: unknown) => {
-      throw isSilent(err) ? err : irreplaceable(target);
-    });
+    // The pictures were read one after the other, for minutes in a large figure.
+    const now = await checkOriginals(s.originals, probe);
+    if (hasProblem(now)) return { ok: false, reason: "originals", ...now };
+    const fail = (err: unknown) =>
+      failWith(err, path.dirname(destination.path), irreplaceable(target));
+    const { bytes } = await disk.stat(partial).catch(fail);
+    if (s.canceled) return CANCELED;
+    s.replacing = disk.replaceFile(partial, destination);
+    await s.replacing.catch(fail);
     return { ok: true, filePath: target, bytesWritten: bytes };
   }
 
@@ -202,7 +245,12 @@ export function createExports({
 
     async start(request, opts) {
       if (slot !== null) return { ok: false, reason: "busy" };
-      const s: Slot = { id: request.exportId, canceled: false, target: "" };
+      const s: Slot = {
+        id: request.exportId,
+        canceled: false,
+        target: "",
+        originals: request.originals,
+      };
       slot = s;
       s.starting = launch(s, request, opts);
       return s.starting;
@@ -250,6 +298,6 @@ function hasProblem({ missing, changed }: OriginalsCheck): boolean {
   return missing.length > 0 || changed.length > 0;
 }
 
-function irreplaceable(target: string): Error {
-  return new Error(`${path.basename(target)} can't be replaced`);
+function irreplaceable(target: string): string {
+  return `${path.basename(target)} can't be replaced`;
 }

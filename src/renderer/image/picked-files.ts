@@ -82,10 +82,14 @@ export function unusedNotices(files: readonly OpenedImageDto[]): string[] {
   });
 }
 
-/** One sentence per line, short enough for a toast. */
+/**
+ * One sentence per line, short enough for a toast. A file in several panels is
+ * several images, with the same to say about each.
+ */
 export function oneMessage(sentences: readonly string[]): string {
-  const lines = sentences.slice(0, MAX_SENTENCES);
-  const more = sentences.length - lines.length;
+  const different = [...new Set(sentences)];
+  const lines = different.slice(0, MAX_SENTENCES);
+  const more = different.length - lines.length;
   if (more > 0) lines.push(`+${more} more`);
   return lines.join("\n");
 }

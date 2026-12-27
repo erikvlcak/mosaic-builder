@@ -214,6 +214,8 @@ export interface DocumentViewProps {
   onMetaChange: (tabId: string, meta: DocumentMeta) => void;
   /** The project files that the other tabs have. */
   pathsOfOthers: (tabId: string) => string[];
+  /** The files of all tabs' images. */
+  picturesInUse: () => string[];
 }
 
 /**
@@ -240,6 +242,7 @@ export const DocumentView = memo(function DocumentView({
   onRegister,
   onMetaChange,
   pathsOfOthers,
+  picturesInUse,
 }: DocumentViewProps): JSX.Element {
   const [state, dispatch, history] = useHistoryReducer(
     initialFigureState(),
@@ -1021,6 +1024,8 @@ export const DocumentView = memo(function DocumentView({
     pushToast,
     onMissing: onOriginalsMissing,
     onChanged: onOriginalsChanged,
+    picturesInUse,
+    projectPath,
   });
 
   // Compute the focused panel's rect once for the interaction layer.
@@ -1458,9 +1463,17 @@ export const DocumentView = memo(function DocumentView({
       fileVersion: () => fileRef.current?.version ?? null,
       applyLoaded: (r) => latest.current.applyLoaded(r),
       openFolder: (folder) => latest.current.folders.open(folder),
+      pictures: () => currentState().pool.map((item) => item.filePath),
     });
     return () => onRegister(tabId, null);
-  }, [onRegister, tabId, saveTo, figureFinished, hasUnsavedField]);
+  }, [
+    onRegister,
+    tabId,
+    saveTo,
+    figureFinished,
+    hasUnsavedField,
+    currentState,
+  ]);
 
   // StrictMode runs effects twice; the ref keeps the load to one.
   const appliedLoadRef = useRef<LoadedProject | null>(null);

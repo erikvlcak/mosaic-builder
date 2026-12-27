@@ -4,6 +4,7 @@ import type {
   ExportFormat,
   ExportOriginal,
   FileStamp,
+  OriginalsProblem,
 } from "../../preload/api";
 import { basename } from "../basename";
 import {
@@ -48,6 +49,10 @@ interface Params {
   onMissing: (images: readonly ImagePoolItem[]) => void;
   /** Placed images whose file is not the one the editor shows. */
   onChanged: (changed: readonly ChangedOriginal[]) => void;
+  /** The files of all tabs' images. */
+  picturesInUse: () => string[];
+  /** Its name is suggested for the exported file. */
+  projectPath: string | null;
 }
 
 export interface FigureExport {
@@ -57,12 +62,14 @@ export interface FigureExport {
   cancel: () => void;
 }
 
-const FORMATS: Record<ExportFormat, { label: string; defaultName: string }> = {
-  png: { label: "PNG", defaultName: "mosaic-figure.png" },
-  jpeg: { label: "JPEG", defaultName: "mosaic-figure.jpg" },
-  tiff: { label: "TIFF", defaultName: "mosaic-figure.tif" },
-  pdf: { label: "PDF", defaultName: "mosaic-figure.pdf" },
+const FORMATS: Record<ExportFormat, { label: string; extension: string }> = {
+  png: { label: "PNG", extension: "png" },
+  jpeg: { label: "JPEG", extension: "jpg" },
+  tiff: { label: "TIFF", extension: "tif" },
+  pdf: { label: "PDF", extension: "pdf" },
 };
+
+const UNSAVED_NAME = "mosaic-figure";
 
 const BUSY = "Another export is still running.";
 
@@ -87,6 +94,8 @@ export function useFigureExport({
   pushToast,
   onMissing,
   onChanged,
+  picturesInUse,
+  projectPath,
 }: Params): FigureExport {
   const [status, setStatus] = useState<ExportStatus>({ kind: "idle" });
   const runRef = useRef<Run | null>(null);
@@ -175,6 +184,13 @@ export function useFigureExport({
     onChanged(changed);
   };
 
+  const stopForOriginals = ({ missing, changed }: OriginalsProblem): void => {
+    if (changed.length > 0) stopForChanged(changed);
+    if (missing.length > 0) {
+      stopForMissing(placed.filter((item) => missing.includes(item.id)));
+    }
+  };
+
   /** The placed images' files, or null after saying what is still loading. */
   const readyOriginals = (): ExportOriginal[] | null => {
     const originals: ExportOriginal[] = [];
@@ -201,7 +217,11 @@ export function useFigureExport({
     const names = uncheckedScales(figure, pool);
     if (names.length > 0 && !(await window.api.confirmScales(names))) return;
     if (run.canceled) return;
-    const { label, defaultName } = FORMATS[format];
+    const { label, extension } = FORMATS[format];
+    const name =
+      projectPath === null
+        ? UNSAVED_NAME
+        : basename(projectPath).replace(/\.mosaic$/i, "");
     const size = format === "tiff" ? options.tiff : options.limited;
     const { exportId } = run;
     const started = await window.api.startExport({
@@ -211,7 +231,8 @@ export function useFigureExport({
       quality: Math.round(settings.jpegQuality * 100),
       layout: exportLayout(figure, pool, size),
       originals,
-      defaultName,
+      picturesInUse: picturesInUse(),
+      defaultName: `${name}.${extension}`,
     });
     if (!started.ok) {
       if (started.reason === "busy") {
@@ -219,11 +240,7 @@ export function useFigureExport({
       } else if (started.reason === "failed") {
         fail(format, started.message);
       } else if (started.reason === "originals") {
-        const { missing, changed } = started;
-        if (changed.length > 0) stopForChanged(changed);
-        if (missing.length > 0) {
-          stopForMissing(placed.filter((item) => missing.includes(item.id)));
-        }
+        stopForOriginals(started);
       }
       return;
     }
@@ -248,6 +265,8 @@ export function useFigureExport({
       });
     } else if (result.reason === "failed") {
       fail(format, result.message);
+    } else if (result.reason === "originals") {
+      stopForOriginals(result);
     }
   };
 

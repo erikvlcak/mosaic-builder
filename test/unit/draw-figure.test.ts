@@ -4,6 +4,7 @@ import {
   type DrawCtx,
 } from "../../src/renderer/render/draw-figure";
 import { drawAnnotations } from "../../src/renderer/render/draw-annotations";
+import { computePanelRects } from "../../src/renderer/render/coords";
 import type { Figure } from "../../src/renderer/model/types";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
@@ -164,6 +165,55 @@ describe("drawFigure", () => {
     expect(drew).toBeDefined();
     expect(drew?.args[0]).toBe(fakeBitmap);
   });
+
+  // 60 × 6000 px, whose working copy is 20 px wide instead of 20.48. By the
+  // copy's own size it would end up 2.4 % further along its length than in the
+  // exported file, which is painted from the original.
+  it.each([
+    ["whole", undefined, [0, 0, 20, 2048], [0, 0, 60, 6000]],
+    [
+      "cropped",
+      { x: 0.5, y: 0.25, w: 0.5, h: 0.5 },
+      [10, 512, 10, 1024],
+      [0, 0, 30, 3000],
+    ],
+  ])(
+    "places a rounded working copy by its original's size: %s",
+    (_name, crop, from, to) => {
+      const ctx = makeRecorder();
+      const transform: PanelTransform = {
+        ...DEFAULT_TRANSFORM,
+        fit: "cover",
+        ...(crop === undefined ? {} : { crop }),
+      };
+      const [first, ...others] = FIG.panels;
+      const figure = {
+        ...FIG,
+        panels: [{ ...first, transform } as typeof first, ...others],
+      } as Figure;
+      const copy = { width: 20, height: 2048 } as unknown as ImageBitmap;
+      const original: ImagePoolItem = {
+        id: "sample",
+        filename: "lane.png",
+        filePath: "/lane.png",
+        mime: "image/png",
+        width: 60,
+        height: 6000,
+        bitDepth: 8,
+      };
+      drawFigure(
+        ctx,
+        figure,
+        new Map([["sample", copy]]),
+        new Map([["sample", original]]),
+      );
+      const drew = ctx.calls.find((c) => c.op === "drawImage");
+      expect(drew?.args.slice(1)).toEqual([...from, ...to]);
+      const [scale] = ctx.calls.filter((c) => c.op === "scale");
+      const rect = computePanelRects(figure)[0]!;
+      expect(scale?.args[0]).toBeCloseTo(rect.w / to[2]!, 9);
+    },
+  );
 
   it("falls back to a placeholder rect when an image is missing", () => {
     const ctx = makeRecorder();

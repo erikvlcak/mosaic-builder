@@ -421,6 +421,25 @@ describe("paintPicture: values", () => {
     }
   });
 
+  it("reaches the panel's edge when half a pixel is rounded differently", async () => {
+    const file = inDir("dark.png");
+    await sharp({
+      create: { width: 20, height: 20, channels: 3, background: "black" },
+    })
+      .png()
+      .toFile(file);
+    // The panel's edge was 31.5 and is 32; the picture's is the same line.
+    const { at } = await painted({
+      width: 32,
+      height: 32,
+      picture: {
+        filePath: file,
+        target: { x: 0, y: 0, width: 31.499999999999996, height: 31.5 - 1e-12 },
+      },
+    });
+    expect(at(31, 31)).toEqual([0, 0, 0]);
+  });
+
   it("enlarges an edge without values beyond either side of it", async () => {
     const pixels = Buffer.alloc(20 * 20 * 3, 60);
     for (let i = 0; i < 400; i++)

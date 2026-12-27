@@ -108,6 +108,7 @@ export type DiscardChoice = "save" | "discard" | "cancel";
 export type ExportResult =
   | { ok: true; filePath: string; bytesWritten: number }
   | { ok: false; reason: "canceled" }
+  | OriginalsProblem
   | { ok: false; reason: "failed"; message: string };
 
 export type OpenImagesMime = "image/png" | "image/jpeg" | "image/tiff";
@@ -311,6 +312,8 @@ export interface ExportRequest {
   quality: number;
   layout: ExportLayout;
   originals: ExportOriginal[];
+  /** The files of all tabs' images: an export must not replace one. */
+  picturesInUse: string[];
   /** Suggested file name for the save dialog. */
   defaultName: string;
 }
@@ -321,17 +324,20 @@ export interface ChangedOriginal {
   header: ImageHeader | null;
 }
 
+/** Placed images whose file is no longer what the editor shows. */
+export interface OriginalsProblem {
+  ok: false;
+  reason: "originals";
+  /** Ids of images whose file is gone. */
+  missing: string[];
+  changed: ChangedOriginal[];
+}
+
 export type StartExportResult =
   | { ok: true }
   /** `busy`: an export of this or another tab is still running. */
   | { ok: false; reason: "busy" | "canceled" }
-  | {
-      ok: false;
-      reason: "originals";
-      /** Ids of images whose file is gone. */
-      missing: string[];
-      changed: ChangedOriginal[];
-    }
+  | OriginalsProblem
   | { ok: false; reason: "failed"; message: string };
 
 export interface ExportProgress {

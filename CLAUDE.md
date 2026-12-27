@@ -174,7 +174,8 @@ Key modules (all under `src/renderer/`):
   where each panel goes in an exported file, in the editor's paint order,
   because old free layouts can overlap. Its numbers must mirror
   `drawPanelImage` and `drawPlaceholder`, or the file no longer matches the
-  editor.
+  editor. Both go by the original's size, never by a working copy's, whose sides
+  are rounded to whole pixels.
 
 - **`state/use-history-reducer.ts`** — wraps `figureReducer` with undo/redo.
   **Transient actions (`TRANSIENT_ACTIONS`: canvas drags, and the annotation,
@@ -271,7 +272,12 @@ the open folders, in a hidden folder or one that can't be read, or gone.
 - `exports.ts` (main's side) holds the one export of all tabs: it checks the
   originals, asks for a path, and gives the file its name only when it is
   complete. Each export has a process of its own, and **Cancel is ending that
-  process**. Its files are removed once it is gone.
+  process**. Its files are removed once it is gone. It checks the originals once
+  more before the file gets its name, and never replaces a picture that any open
+  tab uses (`picturesInUse`).
+- Temporary files go into a folder of `working-folders.ts`, whose name says which
+  process made it: at the next start the app removes those of processes that are
+  gone.
 - In that process, `run-export.ts` paints the panels one at a time, pictures
   from their originals (`paint-picture.ts`), into an uncompressed TIFF on disk
   (`figure-file.ts`).

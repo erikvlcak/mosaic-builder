@@ -6,7 +6,7 @@ import {
   type ExportSettings,
 } from "../../export/export-options";
 import type { ExportStatus } from "../../hooks/useFigureExport";
-import { PDF_DPI, TIFF_DPI } from "../../model/export-size";
+import { PDF_DPI, PIXEL_DPI } from "../../model/export-size";
 import { gigabytesRoundedUp } from "../../model/file-size";
 import { useEscape } from "../../hooks/useEscape";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
@@ -174,7 +174,7 @@ export function ExportMenu({
           <MenuItem
             format="tiff"
             label="TIFF…"
-            meta={`${pixelLabel(options.tiff)} · ${TIFF_DPI} dpi`}
+            meta={`${pixelLabel(options.tiff)} · ${PIXEL_DPI} dpi`}
             {...item}
           />
           {expanded === "tiff" && (
