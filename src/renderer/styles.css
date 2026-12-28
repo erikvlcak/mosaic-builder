@@ -248,14 +248,6 @@ body {
   opacity: 1;
 }
 
-.btn-danger {
-  color: var(--c-danger);
-}
-.btn-danger:hover:not(:disabled) {
-  background: var(--c-danger-soft);
-  border-color: var(--c-danger);
-}
-
 .btn-icon {
   padding: 5px 8px;
   font-variant-numeric: tabular-nums;
@@ -629,7 +621,7 @@ select.input {
   row-gap: 6px;
 }
 
-/* Zoom and the button of the right panel are about the VIEW — they never mutate
+/* Zoom and the button of Figure settings are about the VIEW — they never mutate
    FigureState (see zoom-no-dirty.test.ts), unlike every other ribbon group.
    Pushing them to the far edge encodes that boundary and fills width that was
    otherwise dead.
@@ -930,7 +922,7 @@ select.input {
 .figure-settings {
   flex: none;
   box-sizing: border-box;
-  /* `.file-panel` and `widestPanel` leave room for it. */
+  /* `.file-panel`, `widestPanel` and `.toast-tray` leave room for it. */
   width: 304px;
   min-height: 0;
   display: flex;
@@ -1543,6 +1535,11 @@ select.input {
   overflow-y: auto;
   pointer-events: none;
 }
+/* A message over the button that caused it would lie under the mouse, which
+   holds it there. */
+main:has(.figure-settings) > .toast-tray {
+  right: 304px;
+}
 /* The tints are see-through in the dark theme, and a message can lie over a
    white figure. */
 .toast {
@@ -1828,6 +1825,8 @@ select.input {
   border: 1px solid var(--c-border);
   border-radius: var(--r-sm);
   pointer-events: auto;
+  /* In Frame mode a drag of selected text would take the picture along. */
+  user-select: none;
 }
 
 /* Invisible, also under the pointer: the canvas-painted caption says what a
@@ -1856,28 +1855,6 @@ select.input {
 }
 
 /* Symbol gallery */
-.symbol-gallery {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.symbol-gallery-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.symbol-gallery-label {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--c-text-muted);
-}
-.symbol-gallery-row {
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
 .symbol-gallery-cell {
   flex: 0 0 auto;
   width: 36px;

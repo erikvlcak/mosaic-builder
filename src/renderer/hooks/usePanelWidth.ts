@@ -6,7 +6,7 @@ const DEFAULT_WIDTH = 232;
 
 export const MIN_PANEL_WIDTH = 200;
 export const MAX_PANEL_WIDTH = 480;
-/** A panel at the right, and what the figure keeps between the two. */
+/** Figure settings, and what the figure keeps between the two. */
 const REST_PX = 304 + 240;
 
 /** What the style sheet lets a stored width have in a window of this width. */

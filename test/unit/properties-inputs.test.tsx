@@ -140,10 +140,8 @@ describe("TextField", () => {
 
 function ControlledColor({
   onChange,
-  onBlur = noop,
 }: {
   onChange?: (hex: string) => void;
-  onBlur?: () => void;
 }): JSX.Element {
   const [v, setV] = useState("#FF0000");
   return (
@@ -154,7 +152,6 @@ function ControlledColor({
         setV(hex);
         onChange?.(hex);
       }}
-      onBlur={onBlur}
     />
   );
 }
@@ -219,14 +216,12 @@ describe("ColorField", () => {
   });
 
   it("goes back to the last whole hex when it is left", async () => {
-    const onBlur = vi.fn();
-    render(<ControlledColor onBlur={onBlur} />);
+    render(<ControlledColor />);
     const text = screen.getByLabelText<HTMLInputElement>("C hex");
     await userEvent.type(text, "{Backspace}{Backspace}");
     expect(text.value).toBe("#FF00");
     fireEvent.blur(text);
     expect(text.value).toBe("#FF0000");
-    expect(onBlur).toHaveBeenCalledTimes(1);
   });
 
   it("shows a color that changes while a hex is typed", async () => {

@@ -4,7 +4,6 @@ interface Props {
   label: string;
   value: string;
   onChange: (s: string) => void;
-  onBlur?: () => void;
   multiline?: boolean;
   placeholder?: string;
 }
@@ -13,7 +12,6 @@ export function TextField({
   label,
   value,
   onChange,
-  onBlur,
   multiline,
   placeholder,
 }: Props): JSX.Element {
@@ -24,7 +22,6 @@ export function TextField({
     value,
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       onChange(e.currentTarget.value),
-    onBlur,
     placeholder,
     className: "input",
     style: { width: "100%", resize: "vertical" as const },

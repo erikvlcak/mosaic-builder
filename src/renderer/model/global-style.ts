@@ -44,9 +44,8 @@ export interface TextStyle {
 
 export interface SymbolStyle {
   /**
-   * Fill vs outline. For `geometry: "stroke-only"` symbols the renderer
-   * falls back to outlined rendering even if this is "filled" — the picker
-   * UI prevents that combination, but the renderer is defensive.
+   * Fill vs outline. It is for all shapes, so the renderer outlines a
+   * `geometry: "stroke-only"` one even if this is "filled".
    */
   fillMode: FillMode;
   /** Honoured only when `fillMode === "outlined"` (or geometry is stroke-only). */

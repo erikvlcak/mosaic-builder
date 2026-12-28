@@ -186,11 +186,8 @@ export function FigureSettings({
           view={view}
           own={ownStyles("symbol")}
         >
-          {/* Of the symbols that this is for, some can't be filled. */}
           <SymbolStyleControls
             value={symbols.look}
-            canFill
-            hasStroke
             onChange={symbols.set}
             onCommit={onCommit}
           />

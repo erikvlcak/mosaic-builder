@@ -9,19 +9,12 @@ export type SymbolStyleValue = Omit<SymbolStyle, "newSizePx">;
 
 interface Props {
   value: SymbolStyleValue;
-  /** Whether the active shape supports filling. False → Filled toggle is disabled. */
-  canFill: boolean;
-  /**
-   * Whether the outline shows on any shape that this is for. By default they
-   * are all like the active one, whose filled look has none.
-   */
-  hasStroke?: boolean;
   onChange: (patch: Partial<SymbolStyleValue>) => void;
   /**
    * After a change that is complete at once. A color and a width are only when
    * their field is left, which is for whoever shows the controls to see.
    */
-  onCommit?: () => void;
+  onCommit: () => void;
 }
 
 /** An outline of 0 would leave nothing of the symbol to see or to click. */
@@ -35,15 +28,12 @@ const STROKE_STYLES: { value: StrokeStyle; label: string }[] = [
 
 export function SymbolStyleControls({
   value,
-  canFill,
-  hasStroke = value.fillMode === "outlined" || !canFill,
   onChange,
   onCommit,
 }: Props): JSX.Element {
-  const isOutlined = value.fillMode === "outlined" || !canFill;
   const changeAtOnce = (patch: Partial<SymbolStyleValue>): void => {
     onChange(patch);
-    onCommit?.();
+    onCommit();
   };
   return (
     <>
@@ -53,9 +43,7 @@ export function SymbolStyleControls({
           <button
             type="button"
             className="btn"
-            aria-pressed={!isOutlined}
-            disabled={!canFill}
-            data-testid="symbol-fill-mode-filled"
+            aria-pressed={value.fillMode === "filled"}
             onClick={() => changeAtOnce({ fillMode: "filled" })}
           >
             Filled
@@ -63,8 +51,7 @@ export function SymbolStyleControls({
           <button
             type="button"
             className="btn"
-            aria-pressed={isOutlined}
-            data-testid="symbol-fill-mode-outlined"
+            aria-pressed={value.fillMode === "outlined"}
             onClick={() => changeAtOnce({ fillMode: "outlined" })}
           >
             Outlined
@@ -73,10 +60,8 @@ export function SymbolStyleControls({
       </div>
       <SelectField
         label="Stroke style"
-        data-testid="symbol-stroke-style"
         value={value.strokeStyle}
         options={STROKE_STYLES}
-        disabled={!hasStroke}
         onChange={(strokeStyle) => changeAtOnce({ strokeStyle })}
       />
       <NumberField
@@ -85,8 +70,6 @@ export function SymbolStyleControls({
         value={value.strokeWidthPx}
         min={MIN_STROKE_WIDTH}
         max={32}
-        disabled={!hasStroke}
-        data-testid="symbol-stroke-width"
         onChange={(strokeWidthPx) => onChange({ strokeWidthPx })}
       />
       <ColorField

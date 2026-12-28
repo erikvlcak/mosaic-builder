@@ -296,9 +296,7 @@ function drawSymbol(ctx: DrawCtx, a: SymbolAnnotation, figure: Figure): void {
   ctx.translate(-50, -50);
   const path = new Path2D(def.pathD);
 
-  // Stroke-only geometries silently degrade if asked to fill — the picker
-  // UI prevents this combo, but we don't want a broken render if a future
-  // code path constructs an invalid annotation.
+  // The figure's fill is for all shapes, also for those without an inside.
   const wantFill = style.fillMode === "filled" && def.geometry === "closed";
   if (style.halo) {
     ctx.strokeStyle = haloColor(style.color);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 
-export interface FieldCommit {
+interface FieldCommit {
   /** Mark a pending edit; (re)starts the debounce window. */
   markDirty: (this: void) => void;
   /** Flush any pending edit immediately. Safe no-op when clean. */

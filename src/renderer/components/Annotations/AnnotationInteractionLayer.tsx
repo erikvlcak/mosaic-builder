@@ -442,6 +442,7 @@ export const AnnotationInteractionLayer = forwardRef<
   // The press has become a drag, however near the pointer comes back. A ref,
   // because a quick release comes before the last move is rendered.
   const hasMoved = useRef(false);
+  const pressedAt = useRef<{ x: number; y: number } | null>(null);
   /**
    * Active alignment guidelines (spec 14). Set during a "move" drag and
    * cleared on pointerup. Re-rendered as faint SVG lines inside the
@@ -758,7 +759,6 @@ export const AnnotationInteractionLayer = forwardRef<
       onSelectionChange(nextSelection);
     }
     e.currentTarget.setPointerCapture(e.pointerId);
-    hasMoved.current = false;
     // Bulk drag setup: snapshot every selected anno so each pointermove
     // can apply the same dx/dy delta to its own start coordinates.
     let bulkSnapshots: Map<string, UserAnno> | undefined;
@@ -949,7 +949,7 @@ export const AnnotationInteractionLayer = forwardRef<
         removeFromSelection(selectedAnnotationIds, drag.deselectOnClick),
       );
     }
-    // Who picks a label up is done placing, and sees its settings.
+    // Who picks a label up is done placing.
     if (activeTool !== "select") onToolAutoReturn?.();
   }
 
@@ -985,7 +985,6 @@ export const AnnotationInteractionLayer = forwardRef<
     const c = clientToFigure(e);
     if (c === null) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    hasMoved.current = false;
     setDrag({
       pointerId: e.pointerId,
       kind: "symbol-corner",
@@ -1060,7 +1059,6 @@ export const AnnotationInteractionLayer = forwardRef<
     const c = clientToFigure(e);
     if (c === null) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    hasMoved.current = false;
     // The handle sits above the top edge, so the initial pointer-to-center
     // angle is roughly -90°. Capture that baseline so the symbol's existing
     // rotationDeg is preserved on grab — only pointer movement after the
@@ -1417,6 +1415,10 @@ export const AnnotationInteractionLayer = forwardRef<
   function onLabelDoubleClick(e: React.MouseEvent, id: string): void {
     // The picture below must not be framed.
     e.stopPropagation();
+    // A browser sends it also when the second press was a drag. Nothing drags a
+    // letter, so for one only the way of the pointer tells.
+    const { x, y } = pressedAt.current ?? { x: e.clientX, y: e.clientY };
+    if (hasMoved.current || isDrag(e.clientX - x, e.clientY - y)) return;
     onOpenLabel?.(id);
   }
 
@@ -1437,6 +1439,10 @@ export const AnnotationInteractionLayer = forwardRef<
       ref={ref}
       data-testid="annotation-layer"
       data-active-tool={activeTool}
+      onPointerDownCapture={(e) => {
+        hasMoved.current = false;
+        pressedAt.current = { x: e.clientX, y: e.clientY };
+      }}
       onPointerDown={onLayerPointerDown}
       onPointerUp={onLayerPointerUp}
       onPointerCancel={onLayerPointerUp}

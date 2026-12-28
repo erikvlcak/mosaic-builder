@@ -17,53 +17,29 @@ const OUTLINED: SymbolStyleValue = {
 };
 const FILLED: SymbolStyleValue = { ...OUTLINED, fillMode: "filled" };
 
-function show(value: SymbolStyleValue, canFill = true, more = {}) {
-  const onChange = vi.fn();
+function show(value: SymbolStyleValue, onCommit = vi.fn(), onChange = vi.fn()) {
   render(
     <SymbolStyleControls
       value={value}
-      canFill={canFill}
       onChange={onChange}
-      {...more}
+      onCommit={onCommit}
     />,
   );
   return onChange;
 }
-const isDisabled = (testId: string) =>
-  screen.getByTestId(testId).hasAttribute("disabled");
 
 describe("<SymbolStyleControls>", () => {
-  it.each([
-    ["disabled", "stroke-only", false],
-    ["enabled", "closed", true],
-  ])("Filled toggle is %s when active shape is %s", (_, _shape, canFill) => {
-    show(OUTLINED, canFill);
-    expect(isDisabled("symbol-fill-mode-filled")).toBe(!canFill);
-  });
-
-  it("stroke-style and stroke-width inputs are disabled when fillMode='filled' on a closed shape", () => {
-    show(FILLED);
-    expect(isDisabled("symbol-stroke-style")).toBe(true);
-    expect(isDisabled("symbol-stroke-width")).toBe(true);
-  });
-
-  it("keeps the stroke for the shapes that can't be filled, where it is for all", () => {
-    show(FILLED, true, { hasStroke: true });
-    expect(isDisabled("symbol-stroke-style")).toBe(false);
-    expect(isDisabled("symbol-stroke-width")).toBe(false);
-  });
-
-  it("stroke-style and stroke-width inputs are enabled when fillMode='outlined'", () => {
-    show(OUTLINED);
-    expect(isDisabled("symbol-stroke-style")).toBe(false);
-    expect(isDisabled("symbol-stroke-width")).toBe(false);
-  });
-
   it("shows the stroke style like every other list", () => {
     show(OUTLINED);
-    const list = screen.getByLabelText("Stroke style");
-    expect(list).toBe(screen.getByTestId("symbol-stroke-style"));
-    expect(list.className).toBe("input");
+    expect(screen.getByLabelText("Stroke style").className).toBe("input");
+  });
+
+  // Of the symbols that this is for, some can't be filled.
+  it("keeps the stroke while the fill is on", () => {
+    show(FILLED);
+    for (const name of ["Stroke style", "Stroke width"]) {
+      expect(screen.getByLabelText(name).hasAttribute("disabled")).toBe(false);
+    }
   });
 
   it("takes no outline so thin that nothing is left of the symbol", () => {
@@ -75,19 +51,38 @@ describe("<SymbolStyleControls>", () => {
 
   it("toggling Filled → Outlined patches the style", async () => {
     const onChange = show(FILLED);
-    await userEvent.click(screen.getByTestId("symbol-fill-mode-outlined"));
+    await userEvent.click(screen.getByRole("button", { name: "Outlined" }));
     expect(onChange).toHaveBeenCalledWith({ fillMode: "outlined" });
   });
 
-  it("says when a change is complete: a choice at once, a color never", () => {
+  it("leaves it to others to say when a color is complete", () => {
     const onCommit = vi.fn();
-    show(OUTLINED, true, { onCommit });
+    show(OUTLINED, onCommit);
     fireEvent.input(screen.getByLabelText("Color"), {
       target: { value: "#ff0000" },
     });
     fireEvent.blur(screen.getByLabelText("Color"));
     expect(onCommit).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByLabelText("Halo"));
-    expect(onCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["Fill", () => fireEvent.click(screen.getByText("Filled"))],
+    [
+      "Stroke style",
+      () =>
+        fireEvent.change(screen.getByLabelText("Stroke style"), {
+          target: { value: "dashed" },
+        }),
+    ],
+    ["Halo", () => fireEvent.click(screen.getByLabelText("Halo"))],
+  ])("makes %s a step of its own, apart from an open edit", (_name, choose) => {
+    const calls: string[] = [];
+    show(
+      OUTLINED,
+      vi.fn(() => calls.push("commit")),
+      vi.fn(() => calls.push("change")),
+    );
+    choose();
+    expect(calls).toEqual(["commit", "change", "commit"]);
   });
 });
