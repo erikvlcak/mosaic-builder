@@ -19,6 +19,8 @@ import {
   sourceToFigure,
   type PanelRect,
 } from "./panel-geometry";
+import type { GlobalAnnoStyle, TextStyle } from "./global-style";
+import { textLook } from "./own-style";
 import { panelCovers, type Panel, type PanelTransform } from "./panels";
 import { textSize } from "./text-size";
 import { SYMBOL_LIBRARY_BY_ID } from "../symbols/library";
@@ -54,14 +56,14 @@ export function followLabels(
  * text's middle keeps it inside its picture when that is flipped. But one that
  * starts on a picture can have its middle beside it.
  */
-export function tiePoints(a: Label): Point[] {
-  const middle = middleOf(a);
+export function tiePoints(a: Label, shared: GlobalAnnoStyle): Point[] {
+  const middle = middleOf(a, shared);
   return a.kind === "symbol" ? [middle] : [middle, { x: a.x, y: a.y }];
 }
 
-function middleOf(a: Label): Point {
+function middleOf(a: Label, shared: GlobalAnnoStyle): Point {
   if (a.kind === "symbol") return { x: a.x, y: a.y };
-  const { w, h } = textSize(a);
+  const { w, h } = textSize(a.text, textLook(shared, a));
   return { x: a.x + w / 2, y: a.y + h / 2 };
 }
 
@@ -79,6 +81,7 @@ function followPanels(prev: FigureState, next: FigureState): FigureState {
 
   const before = rectsOf(prev);
   const after = rectsOf(next);
+  const shared = next.globalStyle;
   let changed = false;
   const annotations = next.annotations.flatMap((a): Annotation[] => {
     const was = prev.panels.find((p) => p.id === a.panelId);
@@ -90,9 +93,9 @@ function followPanels(prev: FigureState, next: FigureState): FigureState {
       const heir = panelWithImage(next.panels, was.imageId);
       if (!isThere) moved = withPanel(a, heir);
     } else if (isThere) {
-      moved = movedWithin(a, before[was.id], after[was.id]);
+      moved = movedWithin(a, shared, before[was.id], after[was.id]);
     } else {
-      const heir = successorOf(was, middleOf(a), next.panels, after);
+      const heir = successorOf(was, middleOf(a, shared), next.panels, after);
       moved = withPanel(a, heir);
     }
     if (moved !== a) changed = true;
@@ -135,12 +138,13 @@ function withPanel<A extends Annotation>(
 
 function movedWithin(
   a: Label,
+  shared: GlobalAnnoStyle,
   was: PanelRect | undefined,
   is: PanelRect | undefined,
 ): Label {
   if (was === undefined || is === undefined || sameRect(was, is)) return a;
   if (was.w === 0 || was.h === 0) return a;
-  const { x, y } = middleOf(a);
+  const { x, y } = middleOf(a, shared);
   return movedBy(
     a,
     is.x + ((x - was.x) / was.w) * is.w - x,
@@ -176,8 +180,13 @@ export function followImages(
   const annotations = next.annotations.flatMap((a): Annotation[] => {
     const moved =
       a.imageId === undefined
-        ? withArrived(a, arrived)
-        : withImage(a, before.get(a.imageId), after.get(a.imageId));
+        ? withArrived(a, next.globalStyle, arrived)
+        : withImage(
+            a,
+            next.globalStyle,
+            before.get(a.imageId),
+            after.get(a.imageId),
+          );
     if (moved !== a) changed = true;
     return moved === null ? [] : [moved];
   });
@@ -186,12 +195,13 @@ export function followImages(
 
 function withArrived(
   a: Annotation,
+  shared: GlobalAnnoStyle,
   arrived: readonly [string, PlacedImage][],
 ): Annotation {
   if (a.kind === "scalebar") return a;
   for (const [imageId, image] of arrived) {
     if (a.panelId !== undefined && a.panelId !== image.panelId) continue;
-    const anchor = anchorOn(a, image);
+    const anchor = anchorOn(a, shared, image);
     if (anchor !== null) {
       return { ...a, imageId, panelId: image.panelId, anchor };
     }
@@ -201,9 +211,10 @@ function withArrived(
 
 function anchorOn(
   a: Label,
+  shared: GlobalAnnoStyle,
   { rect, transform, width, height }: PlacedImage,
 ): ImageAnchor | null {
-  for (const { x, y } of tiePoints(a)) {
+  for (const { x, y } of tiePoints(a, shared)) {
     if (!rectContains(rect, x, y)) continue;
     const anchor = imageAnchorAt(rect, transform, width, height, x, y);
     if (anchor !== null) return anchor;
@@ -213,19 +224,33 @@ function anchorOn(
 
 /**
  * A text that says something else, or is written larger, has its middle
- * somewhere else. One whose spot is out of view keeps it.
+ * somewhere else, also when the font of all text changed (one place for
+ * settings, design D14). One whose spot is out of view keeps it, so that it
+ * stays out of view and comes back at its place: see `swingOf`.
  */
 function followWords(prev: FigureState, next: FigureState): FigureState {
-  if (next.annotations === prev.annotations) return next;
+  const shared = next.globalStyle;
+  if (
+    next.annotations === prev.annotations &&
+    sameFont(shared.text, prev.globalStyle.text)
+  ) {
+    return next;
+  }
   const old = new Map(prev.annotations.map((a) => [a.id, a]));
+  let images: Map<string, PlacedImage> | undefined;
+  let hidden: ReadonlySet<string> | undefined;
   let changed = false;
   const annotations = next.annotations.map((a): Annotation => {
     const was = old.get(a.id);
     if (a.kind !== "text" || was?.kind !== "text") return a;
     if (a.imageId === undefined || a.anchor !== was.anchor) return a;
-    if (sameWords(a, was)) return a;
-    const image = placedImages(next).get(a.imageId);
-    const anchor = image === undefined ? null : anchorOn(a, image);
+    const wasLook = textLook(prev.globalStyle, was);
+    if (a.text === was.text && sameFont(textLook(shared, a), wasLook)) return a;
+    hidden ??= labelsOutOfView(prev);
+    if (hidden.has(a.id)) return a;
+    images ??= placedImages(next);
+    const image = images.get(a.imageId);
+    const anchor = image === undefined ? null : anchorOn(a, shared, image);
     if (anchor === null) return a;
     changed = true;
     return { ...a, anchor };
@@ -233,9 +258,8 @@ function followWords(prev: FigureState, next: FigureState): FigureState {
   return changed ? { ...next, annotations } : next;
 }
 
-function sameWords(a: TextAnnotation, b: TextAnnotation): boolean {
+function sameFont(a: TextStyle, b: TextStyle): boolean {
   return (
-    a.text === b.text &&
     a.font === b.font &&
     a.sizePt === b.sizePt &&
     a.bold === b.bold &&
@@ -257,6 +281,23 @@ export function labelsOutOfView(s: FigureState): ReadonlySet<string> {
     if (image !== undefined && !isInView(a.anchor, image)) out.add(a.id);
   }
   return out;
+}
+
+/** How many of them each panel would show on its image, by panel id. */
+export function hiddenLabelsByPanel(
+  s: FigureState,
+): ReadonlyMap<string, number> {
+  const out = labelsOutOfView(s);
+  const byImage = new Map<string | undefined, number>();
+  for (const { id, imageId } of s.annotations) {
+    if (out.has(id)) byImage.set(imageId, (byImage.get(imageId) ?? 0) + 1);
+  }
+  const counts = new Map<string, number>();
+  for (const { id, imageId } of s.panels) {
+    const count = byImage.get(imageId);
+    if (count !== undefined) counts.set(id, count);
+  }
+  return counts;
 }
 
 function isInView(anchor: ImageAnchor, image: PlacedImage): boolean {
@@ -335,10 +376,12 @@ function pointAt(image: PlacedImage, u: number, v: number): Point {
 
 /**
  * The annotation of an image, which goes along by as much as its spot moves.
- * So nothing here depends on how large a text is. Null when the image is gone.
+ * So how large a text is matters only in `swingOf`. Null when the image is
+ * gone.
  */
 function withImage(
   a: Annotation,
+  shared: GlobalAnnoStyle,
   was: PlacedImage | undefined,
   is: PlacedImage | undefined,
 ): Annotation | null {
@@ -352,9 +395,53 @@ function withImage(
   const { imgU, imgV } = a.anchor;
   const from = pointAt(was, imgU, imgV);
   const to = pointAt(is, imgU, imgV);
-  const moved = movedBy(a, to.x - from.x, to.y - from.y);
+  const swing = swingOf(a, shared, from, was, is);
+  const moved = movedBy(a, to.x - from.x + swing.x, to.y - from.y + swing.y);
   const turned = moved.kind === "symbol" ? withPicture(moved, was, is) : moved;
   return turned.panelId === panelId ? turned : { ...turned, panelId };
+}
+
+const NO_SWING: Point = { x: 0, y: 0 };
+
+/**
+ * What a flip or a turn of its picture adds to the way of a text's spot. The
+ * spot is under the text's middle or its corner, except when `followWords`
+ * left it alone: the text was written in another way while its spot was out of
+ * view, or grew until neither point was on the picture. Its middle then goes
+ * around the spot with the picture, or the text would end as far beside it on
+ * the wrong side. A change that only moves or resizes the picture adds
+ * nothing, so that a zoom back out ends at the place that the text had.
+ */
+function swingOf(
+  a: Label,
+  shared: GlobalAnnoStyle,
+  spot: Point,
+  was: PlacedImage,
+  is: PlacedImage,
+): Point {
+  if (a.kind !== "text" || !isTurned(was, is)) return NO_SWING;
+  const isTied = tiePoints(a, shared).some(
+    ({ x, y }) => Math.hypot(x - spot.x, y - spot.y) < 0.01,
+  );
+  if (isTied) return NO_SWING;
+  const middle = middleOf(a, shared);
+  const toMiddle = { x: middle.x - spot.x, y: middle.y - spot.y };
+  const { rotation, flipH, flipV } = was.transform;
+  const transform = { ...is.transform, rotation, flipH, flipV };
+  const turned = changeOf({ ...is, transform }, is)?.offset(toMiddle);
+  if (turned === undefined) return NO_SWING;
+  return { x: turned.x - toMiddle.x, y: turned.y - toMiddle.y };
+}
+
+function isTurned(
+  { transform: was }: PlacedImage,
+  { transform: is }: PlacedImage,
+): boolean {
+  return (
+    was.rotation !== is.rotation ||
+    was.flipH !== is.flipH ||
+    was.flipV !== is.flipV
+  );
 }
 
 /** Takes an offset on the picture as it was drawn to the same one now. */

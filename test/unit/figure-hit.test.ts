@@ -26,6 +26,7 @@ import {
   type LetterStyle,
   type ScaleBarStyle,
 } from "../../src/renderer/model/global-style";
+import type { OwnLetterStyle } from "../../src/renderer/model/own-style";
 import {
   uniformLayoutFor,
   type FreeRect,
@@ -99,7 +100,7 @@ describe("annotationRect of a scale bar", () => {
   ] as [Corner, FreeRect][])(
     "covers the bar and its label in the %s corner",
     (corner, rect) => {
-      expect(barRect({ bar: { cornerOverride: corner } })).toEqual(rect);
+      expect(barRect({ bar: { style: { corner } } })).toEqual(rect);
       expect(barRect({ style: { corner } })).toEqual(rect);
     },
   );
@@ -144,11 +145,7 @@ describe("annotationRect of a text", () => {
     x: 50,
     y: 60,
     text: "",
-    font: "Arial",
-    sizePt: 20,
-    bold: false,
-    italic: false,
-    color: "#000000",
+    style: { sizePt: 20 },
   };
 
   // A character is 0.6 × 20 wide and a line 1.2 × 20 high.
@@ -168,7 +165,7 @@ describe("annotationRect of a text", () => {
 });
 
 describe("letterRects", () => {
-  function firstLetter(letters: Partial<LetterStyle>, sizePt?: number) {
+  function firstLetter(letters: Partial<LetterStyle>, own?: OwnLetterStyle) {
     const state = initialFigureState();
     const id = state.panels[0]!.id;
     return letterRects(
@@ -179,8 +176,7 @@ describe("letterRects", () => {
           ...DEFAULT_GLOBAL_STYLE,
           letters: { ...DEFAULT_GLOBAL_STYLE.letters, ...letters },
         },
-        letterOverrides:
-          sizePt === undefined ? {} : { [id]: { style: { sizePt } } },
+        letterOverrides: own === undefined ? {} : { [id]: { style: own } },
       }),
     )[0];
   }
@@ -198,7 +194,9 @@ describe("letterRects", () => {
       const style = { corner, paddingPx: 10 };
       const rect = { x, y, w: 12, h: 24 };
       expect(firstLetter({ ...style, sizePt: 20 })).toMatchObject(rect);
-      expect(firstLetter({ ...style, sizePt: 40 }, 20)).toMatchObject(rect);
+      const large = { paddingPx: 10, sizePt: 40 };
+      const own = { corner, sizePt: 20 };
+      expect(firstLetter(large, own)).toMatchObject(rect);
     },
   );
 
@@ -409,11 +407,7 @@ describe("clickAreas", () => {
         x: 50,
         y: 60,
         text: "abc",
-        font: "Arial",
-        sizePt: 20,
-        bold: false,
-        italic: false,
-        color: "#000000",
+        style: { sizePt: 20 },
       },
       {
         id: "symbol",
@@ -424,10 +418,7 @@ describe("clickAreas", () => {
         y: 100,
         sizePx: 20,
         rotationDeg: 0,
-        color: "#000000",
-        strokeWidthPx: 2,
-        fillMode: "outlined",
-        strokeStyle: "solid",
+        style: { fillMode: "outlined" },
       },
     ],
   };
@@ -469,10 +460,7 @@ describe("menuHitsAt", () => {
     y: 200,
     sizePx: 40,
     rotationDeg: 0,
-    color: "#000000",
-    strokeWidthPx: 2,
-    fillMode: "outlined",
-    strokeStyle: "solid",
+    style: { fillMode: "outlined" },
   });
 
   /**
@@ -583,7 +571,10 @@ describe("the size of words", () => {
     const { letters } = blank.globalStyle;
     const hit = hitFigure({
       ...blank,
-      annotations: [label("t", 100, 100), { ...label("b", 0, 0), bold: true }],
+      annotations: [
+        label("t", 100, 100),
+        { ...label("b", 0, 0), style: { bold: true } },
+      ],
       globalStyle: {
         ...blank.globalStyle,
         letters: { ...letters, enabled: true, bold: true },

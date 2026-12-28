@@ -10,7 +10,7 @@ import sharp from "sharp";
 import { beforeAll, expect, it } from "vitest";
 import { pixelsOf } from "../helpers/image-pixels";
 import { tempDir } from "../helpers/temp-dir";
-import { message, testedApp } from "../helpers/tested-app";
+import { message, setFit, testedApp } from "../helpers/tested-app";
 
 const at = tempDir("e2e");
 // A space and an accent, as real folders have them.
@@ -133,7 +133,7 @@ it("shows the same part of a long image in the editor and in the file", async ()
     .click();
   const panel = page.locator("[data-panel-id][data-interactive=panel]");
   await panel.waitFor();
-  await page.getByLabel("Fit", { exact: true }).selectOption("cover");
+  await setFit(page, panel, "Fill");
   await panel.dblclick();
   const box = (await panel.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

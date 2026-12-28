@@ -81,7 +81,7 @@ describe("saveProjectToPath", () => {
     await saveProjectToPath(target, file);
     const text = await readFile(target, "utf8");
     const parsed = JSON.parse(text) as { schemaVersion: number };
-    expect(parsed.schemaVersion).toBe(5);
+    expect(parsed.schemaVersion).toBe(6);
 
     await expect(
       saveProjectToPath(path.join(dir, "fig.json"), file),
@@ -93,7 +93,7 @@ describe("saveProjectToPath", () => {
     async () => {
       const target = path.join(dir, "fig.mosaic");
       // A previous good save the user must not lose.
-      const original = '{"schemaVersion":5,"good":true}';
+      const original = '{"schemaVersion":6,"good":true}';
       await writeFile(target, original, "utf8");
 
       // A folder that nothing can be written to fails before any rename.
@@ -203,7 +203,7 @@ describe("loadProjectFromPath", () => {
     const r = await loadProjectFromPath(target, () => Promise.resolve(HEADER));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.file.schemaVersion).toBe(5);
+    expect(r.file.schemaVersion).toBe(6);
     expect(r.images).toEqual([
       { imageId: "img1", filePath: imgAbs, mime: "image/png", header: HEADER },
     ]);
@@ -263,11 +263,13 @@ describe("loadProjectFromPath", () => {
         },
         DAMAGED,
       ],
-      ...[1, 2, 3, 4].map((schemaVersion): [string, () => string, string] => [
-        `format ${schemaVersion}`,
-        () => JSON.stringify({ ...valid(), schemaVersion }),
-        "fig.mosaic was saved by an older version of Mosaic Builder, and this version can't open it.",
-      ]),
+      ...[1, 2, 3, 4, 5].map(
+        (schemaVersion): [string, () => string, string] => [
+          `format ${schemaVersion}`,
+          () => JSON.stringify({ ...valid(), schemaVersion }),
+          "fig.mosaic was saved by an older version of Mosaic Builder, and this version can't open it.",
+        ],
+      ),
       [
         "a later format",
         () => JSON.stringify({ ...valid(), schemaVersion: 99 }),

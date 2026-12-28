@@ -41,12 +41,6 @@
   --c-focus-stroke: #1f7a4d;
   --c-hover-stroke: #6e8bff;
 
-  /* Browse-zone hover sits ON TOP of the canvas-painted empty-panel caption,
-     so it must stay translucent — `--c-accent-soft` is opaque in this theme
-     and would blot the caption out. */
-  --c-browse-fill: rgba(46, 91, 255, 0.05);
-  --c-browse-stroke: rgba(46, 91, 255, 0.32);
-
   --c-on-accent: #ffffff;
   --c-toast-info-text: #1a327f;
   --c-toast-success-text: #134b30;
@@ -110,9 +104,6 @@
     --c-focus-stroke: #4ec98a;
     --c-hover-stroke: #7089ff;
 
-    --c-browse-fill: rgba(145, 170, 255, 0.07);
-    --c-browse-stroke: rgba(145, 170, 255, 0.28);
-
     --c-on-accent: #ffffff;
     --c-toast-info-text: #c7d3ff;
     --c-toast-success-text: #b7ecce;
@@ -165,9 +156,6 @@
   --c-select-stroke: #5b7dff;
   --c-focus-stroke: #4ec98a;
   --c-hover-stroke: #7089ff;
-
-  --c-browse-fill: rgba(145, 170, 255, 0.07);
-  --c-browse-stroke: rgba(145, 170, 255, 0.28);
 
   --c-on-accent: #ffffff;
   --c-toast-info-text: #c7d3ff;
@@ -260,14 +248,6 @@ body {
   opacity: 1;
 }
 
-.btn-danger {
-  color: var(--c-danger);
-}
-.btn-danger:hover:not(:disabled) {
-  background: var(--c-danger-soft);
-  border-color: var(--c-danger);
-}
-
 .btn-icon {
   padding: 5px 8px;
   font-variant-numeric: tabular-nums;
@@ -296,6 +276,11 @@ body {
   background: var(--c-accent-soft);
   border-color: var(--c-accent);
   color: var(--c-accent-text);
+}
+/* On for some of several objects. */
+.btn[aria-pressed="mixed"] {
+  border-style: dashed;
+  border-color: var(--c-accent);
 }
 /* Above its neighbor, which covers one of its edges. */
 .seg .btn[aria-pressed="true"],
@@ -411,60 +396,6 @@ select.input {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--c-text-muted);
-}
-
-/* Properties-panel grouping. The panel was a flat stack of equal-weight
-   controls; these split it into named concepts so the eye can skip to one.
-   A rule separates groups instead of extra whitespace — at 300px wide,
-   whitespace alone reads as "unrelated", not "grouped". */
-
-.prop-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--c-divider);
-}
-/* The first section sits directly under the panel title, which already
-   provides separation — a second rule there would double up. */
-.prop-section:first-of-type {
-  padding-top: 0;
-  border-top: none;
-}
-.prop-section-label {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--c-text-faint);
-  user-select: none;
-}
-/* Read-only transform readout. Tabular numerals keep the values from
-   shifting horizontally as the user drags — a proportional font makes the
-   pan figures jitter on every pointermove. */
-.prop-readout {
-  margin: 0;
-  font-size: 11px;
-  color: var(--c-text-muted);
-  display: grid;
-  grid-template-columns: auto 1fr;
-  row-gap: 3px;
-  column-gap: 10px;
-  font-variant-numeric: tabular-nums;
-}
-.prop-readout dd {
-  margin: 0;
-}
-
-/* Trailing actions. Destructive work is pushed away from the controls above
-   so it can't be hit on the way past. */
-.prop-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 4px;
-  padding-top: 12px;
-  border-top: 1px solid var(--c-divider);
 }
 
 .surface-panel {
@@ -690,9 +621,10 @@ select.input {
   row-gap: 6px;
 }
 
-/* Zoom is a VIEW control — it never mutates FigureState (see
-   zoom-no-dirty.test.ts), unlike every other ribbon group. Pushing it to the
-   far edge encodes that boundary and fills width that was otherwise dead.
+/* Zoom and the button of Figure settings are about the VIEW — they never mutate
+   FigureState (see zoom-no-dirty.test.ts), unlike every other ribbon group.
+   Pushing them to the far edge encodes that boundary and fills width that was
+   otherwise dead.
    `margin-left: auto` collapses harmlessly if the row wraps. */
 .tool-group-end {
   margin-left: auto;
@@ -898,14 +830,16 @@ select.input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.folder-row-arrow {
+.folder-row-arrow,
+.settings-section-arrow {
   flex: none;
   width: 14px;
   height: 14px;
   color: var(--c-text-muted);
   transition: transform var(--t-fast);
 }
-.folder-row[aria-expanded="true"] .folder-row-arrow {
+.folder-row[aria-expanded="true"] .folder-row-arrow,
+.settings-section-title[aria-expanded="true"] .settings-section-arrow {
   transform: rotate(90deg);
 }
 .tree-used {
@@ -983,35 +917,114 @@ select.input {
   padding-bottom: 8px;
 }
 
-/* Properties panel refinements */
+/* Figure settings (one place for settings, design D7) */
 
-.props-title-block {
-  padding-bottom: 10px;
+.figure-settings {
+  flex: none;
+  box-sizing: border-box;
+  /* `.file-panel`, `widestPanel` and `.toast-tray` leave room for it. */
+  width: 304px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.figure-settings-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--c-divider);
 }
-.props-title {
+.figure-settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* As wide as the button of the section above it. */
+.figure-settings-footer {
+  display: grid;
+  padding: 12px;
+}
+.settings-section {
+  border-bottom: 1px solid var(--c-divider);
+}
+.settings-section h3 {
   margin: 0;
-  font-size: 13px;
+}
+.settings-section-title {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px 8px 8px;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 12px;
   font-weight: 600;
   color: var(--c-text);
-}
-.props-subtitle {
-  margin-top: 2px;
-  font-size: 11px;
-  color: var(--c-text-faint);
-}
-
-.checkbox-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--c-text);
+  text-align: left;
   cursor: pointer;
-  user-select: none;
 }
-.checkbox-row input[type="checkbox"] {
+.settings-section-title:hover {
+  background: var(--c-surface-sunken);
+}
+.settings-section-title:focus-visible {
+  outline-offset: -2px;
+}
+.settings-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 12px 14px;
+  font-size: 12px;
+}
+.settings-fields .field {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  font-size: 12px;
+}
+.settings-fields .field-label {
+  flex: none;
+  width: 80px;
+}
+.settings-fields .field > :is(select, .field-label + span) {
+  flex: 1;
+  min-width: 0;
+}
+/* Bold and Italic have no label: they start where the fields do. */
+.settings-fields > .seg {
+  margin-left: 88px;
+}
+/* Leaves the text beside it room for all of "#FFFFFF00". */
+.settings-fields .input-color ~ .btn {
+  padding: 5px 7px;
+}
+.settings-fields input[type="number"] {
+  width: 72px;
+}
+.settings-fields input[type="checkbox"] {
+  margin: 0;
   accent-color: var(--c-accent);
+}
+.settings-fields .btn[aria-disabled="true"] {
+  border-color: var(--c-border);
+  background: transparent;
+  color: var(--c-text-disabled);
+  cursor: not-allowed;
+}
+.field-with-unit {
+  color: var(--c-text-muted);
+}
+.settings-own {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .dialog-backdrop {
@@ -1382,10 +1395,47 @@ select.input {
   min-width: 74px;
   color: var(--c-text-muted);
   font-weight: 500;
+  line-height: 1.1;
 }
-/* Bold and Italic have no label: they start where the fields do. */
-.menu-fields > .seg {
-  margin-left: 80px;
+/* A setting of an element, and the place of its Reset, which the rows without
+   one leave free too. It is wide enough for a background with its "None". */
+.context-menu:has(.own-row) {
+  max-width: min(320px, 100vw - 16px);
+}
+.context-menu:has(.own-row) > .menu-row,
+.context-menu:has(.own-row) > .menu-fields {
+  padding-right: 50px;
+}
+/* "Size scale (%)" takes two lines, so that all fields begin at one line. */
+.context-menu:has(.own-row) .menu-label {
+  max-width: 74px;
+}
+.own-row {
+  display: flex;
+  align-items: center;
+}
+.own-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.own-reset {
+  flex: 0 0 30px;
+  margin-right: 10px;
+}
+.own-reset .link-button {
+  font-size: 11px;
+}
+.context-menu .input[aria-disabled="true"] {
+  color: var(--c-text-disabled);
+  border-color: var(--c-border);
+  cursor: not-allowed;
+}
+/* Below a label, whose two lines are no higher than the buttons beside them. */
+.mixed-note {
+  display: block;
+  color: var(--c-text-muted);
+  font-size: 10px;
+  font-weight: 400;
 }
 .menu-unit {
   color: var(--c-text-muted);
@@ -1404,6 +1454,10 @@ select.input {
 .menu-fields .field > :last-child {
   flex: 1;
   min-width: 0;
+}
+.menu-mixed {
+  margin-left: auto;
+  color: var(--c-text-muted);
 }
 .menu-check {
   width: 14px;
@@ -1426,7 +1480,7 @@ select.input {
   background: var(--c-divider);
 }
 
-/* Popover (STYLE ▸ Letters / Scale bar): a `.menu` panel that holds a form.
+/* Popover (the Export menu, the symbol gallery): a `.menu` panel of controls.
    Its wrapper is the `position: relative` anchor. */
 .popover {
   top: calc(100% + 4px);
@@ -1436,16 +1490,20 @@ select.input {
   overflow-y: auto;
 }
 
-.popover-title {
-  font-weight: 600;
-}
-
+/* Symbol, in a row with the other tools. */
 .popover-anchor {
   position: relative;
   display: inline-flex;
 }
+.seg > .popover-anchor > .btn {
+  border-radius: 0;
+  border-right-width: 0;
+}
+.popover-anchor > .popover {
+  width: max-content;
+}
 
-/* A text-only button that reads as a link (e.g. "Edit global letter style…"). */
+/* A text-only button that reads as a link. */
 .link-button {
   appearance: none;
   font: inherit;
@@ -1476,6 +1534,11 @@ select.input {
   padding: 16px;
   overflow-y: auto;
   pointer-events: none;
+}
+/* A message over the button that caused it would lie under the mouse, which
+   holds it there. */
+main:has(.figure-settings) > .toast-tray {
+  right: 304px;
 }
 /* The tints are see-through in the dark theme, and a message can lie over a
    white figure. */
@@ -1749,26 +1812,32 @@ select.input {
   outline: 2px solid var(--c-accent);
   outline-offset: 1px;
 }
+/* As plain as the crop badge: a label is out of view because the user cropped
+   or framed the picture so. */
+.grid-panel-hidden-labels {
+  padding: 3px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  color: var(--c-text);
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm);
+  pointer-events: auto;
+  /* In Frame mode a drag of selected text would take the picture along. */
+  user-select: none;
+}
 
-/* Invisible until hovered: the canvas-painted caption is the visible
-   affordance, this is its hit target. */
+/* Invisible, also under the pointer: the canvas-painted caption says what a
+   click does, this is its hit target (one place for settings, design D20). */
 .panel-browse-zone {
   padding: 0;
   background: transparent;
-  /* Dashed at rest too, so hover only animates color — a solid→dashed swap
-     would flicker. Dashed reads as "drop/insert target", matching the
-     grid-hole and empty-panel placeholder strokes. */
-  border: 1px dashed transparent;
+  border: 0;
   border-radius: var(--r-md);
   cursor: pointer;
   pointer-events: auto;
-  transition:
-    background 80ms ease,
-    border-color 80ms ease;
-}
-.panel-browse-zone:hover {
-  background: var(--c-browse-fill);
-  border-color: var(--c-browse-stroke);
 }
 .panel-browse-zone:focus-visible {
   outline: 2px solid var(--c-accent);
@@ -1785,29 +1854,7 @@ select.input {
   }
 }
 
-/* Symbol gallery (properties panel) */
-.symbol-gallery {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.symbol-gallery-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.symbol-gallery-label {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--c-text-muted);
-}
-.symbol-gallery-row {
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
+/* Symbol gallery */
 .symbol-gallery-cell {
   flex: 0 0 auto;
   width: 36px;

@@ -20,6 +20,14 @@ import type {
   LetterOverride,
   LetterPattern,
 } from "./figure-state";
+import {
+  LETTER_PREFIX,
+  letterOverride,
+  patchedStyle,
+  sizesOf,
+  withStyle,
+  type OwnStylePatch,
+} from "./own-style";
 import { resizePanels } from "./grid-resize";
 import {
   canMergeSelection,
@@ -27,11 +35,17 @@ import {
   unmergePanel,
   type CellCoord,
 } from "./merge";
-import type { BarLength, Annotation, AnnotationKind } from "./annotations";
+import {
+  SYMBOL_SIZE_LIMITS,
+  TEXT_SIZE_LIMITS,
+  type Annotation,
+  type AnnotationKind,
+  type BarLength,
+} from "./annotations";
 import { withFile, type OriginalFile } from "./original-file";
 import { fileKey, isTreeFile, pathKey } from "./paths";
-import type { Corner as AnnoCorner, GlobalAnnoStyle } from "./global-style";
-import { keepFramed } from "./framing";
+import type { GlobalAnnoStyle, GlobalStylePatch } from "./global-style";
+import { clamp, keepFramed } from "./framing";
 import { followLabels } from "./relocate-anno";
 import { sameValue } from "./same-value";
 import { usedFiles, waitingImages } from "./used-files";
@@ -92,16 +106,16 @@ export type FigureAction =
       patch: Partial<Annotation>;
     }
   | { type: "BULK_REMOVE_ANNOS"; ids: string[] }
+  | { type: "SET_OWN_STYLE"; ids: readonly string[]; patch: OwnStylePatch }
+  | { type: "RESET_OWN_STYLES"; ids: readonly string[] }
   | {
-      type: "SET_LETTER_OVERRIDE";
-      panelId: string;
-      override: LetterOverride | null;
+      type: "SCALE_SIZES";
+      sizes: ReadonlyMap<string, number>;
+      percent: number;
     }
+  | { type: "SET_LETTER_TEXT"; panelId: string; text: string }
   | { type: "SET_LETTER_PATTERN"; pattern: LetterPattern }
-  | { type: "CLEAR_ALL_LETTER_OVERRIDES" }
-  | { type: "SET_GLOBAL_STYLE"; style: GlobalAnnoStyle }
-  | { type: "SET_LETTERS_ENABLED"; enabled: boolean }
-  | { type: "SET_SCALEBAR_CORNER_ALL"; corner: AnnoCorner }
+  | { type: "SET_GLOBAL_STYLE"; style: GlobalStylePatch }
   | {
       type: "SET_IMAGE_CALIBRATION";
       imageId: string;
@@ -256,28 +270,42 @@ export const bulkRemoveAnnos = (ids: string[]): FigureAction => ({
   type: "BULK_REMOVE_ANNOS",
   ids,
 });
-export const setLetterOverride = (
-  panelId: string,
-  override: LetterOverride | null,
-): FigureAction => ({ type: "SET_LETTER_OVERRIDE", panelId, override });
+/**
+ * What these annotations and letters (`letter:<panel id>`) set themselves. Each
+ * takes the settings its kind has, and follows the figure again in one that is
+ * undefined.
+ */
+export const setOwnStyle = (
+  ids: readonly string[],
+  patch: OwnStylePatch,
+): FigureAction => ({ type: "SET_OWN_STYLE", ids, patch });
+/** Lets them follow the figure in everything. Words and sizes in px stay. */
+export const resetOwnStyles = (ids: readonly string[]): FigureAction => ({
+  type: "RESET_OWN_STYLES",
+  ids,
+});
+/**
+ * Gives letters, texts and symbols this percentage of `sizes`, which are those
+ * at 100 % (`sizesOf`): from the last result, the rounding would add up, and a
+ * size that has met its limit would not find its way back.
+ */
+export const scaleSizes = (
+  sizes: ReadonlyMap<string, number>,
+  percent: number,
+): FigureAction => ({ type: "SCALE_SIZES", sizes, percent });
+/** Without words the letter is automatic again; its own style stays. */
+export const setLetterText = (panelId: string, text: string): FigureAction => ({
+  type: "SET_LETTER_TEXT",
+  panelId,
+  text,
+});
 export const setLetterPattern = (pattern: LetterPattern): FigureAction => ({
   type: "SET_LETTER_PATTERN",
   pattern,
 });
-export const clearAllLetterOverrides = (): FigureAction => ({
-  type: "CLEAR_ALL_LETTER_OVERRIDES",
-});
-export const setGlobalStyle = (style: GlobalAnnoStyle): FigureAction => ({
+export const setGlobalStyle = (style: GlobalStylePatch): FigureAction => ({
   type: "SET_GLOBAL_STYLE",
   style,
-});
-export const setLettersEnabled = (enabled: boolean): FigureAction => ({
-  type: "SET_LETTERS_ENABLED",
-  enabled,
-});
-export const setScalebarCornerAll = (corner: AnnoCorner): FigureAction => ({
-  type: "SET_SCALEBAR_CORNER_ALL",
-  corner,
 });
 export const setImageCalibration = (
   imageId: string,
@@ -870,7 +898,7 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       if (a.ids.length === 0) return s;
       const idSet = new Set(a.ids);
       // Strip immutable fields. The patch is then narrowed per-kind below
-      // by ALLOWED_BULK_KEYS so e.g. setting `stroke` on a text anno is dropped.
+      // by ALLOWED_BULK_KEYS so e.g. setting `sizePx` on a text anno is dropped.
       const {
         id: _id,
         kind: _kind,
@@ -903,31 +931,19 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       return { ...s, annotations: next };
     }
 
-    case "SET_LETTER_OVERRIDE": {
-      if (a.override === null) {
-        if (!(a.panelId in s.letterOverrides)) return s;
-        return {
-          ...s,
-          letterOverrides: deleteOverride(s.letterOverrides, a.panelId),
-        };
-      }
-      const normalized = normalizeOverride(a.override);
-      // Empty override (no text, no style fields) collapses to a delete so
-      // we never persist a useless `{}` entry — keeps the on-disk file lean
-      // and the "is this letter overridden" check a simple `panelId in map`.
-      if (normalized === null) {
-        if (!(a.panelId in s.letterOverrides)) return s;
-        return {
-          ...s,
-          letterOverrides: deleteOverride(s.letterOverrides, a.panelId),
-        };
-      }
-      const existing = s.letterOverrides[a.panelId];
-      if (sameValue(existing, normalized)) return s;
-      return {
-        ...s,
-        letterOverrides: { ...s.letterOverrides, [a.panelId]: normalized },
-      };
+    case "SET_OWN_STYLE":
+      return withOwnStyles(s, a.ids, a.patch);
+
+    case "RESET_OWN_STYLES":
+      return withOwnStyles(s, a.ids, null);
+
+    case "SCALE_SIZES":
+      return withScaledSizes(s, a.sizes, a.percent);
+
+    case "SET_LETTER_TEXT": {
+      if (findPanelById(s.panels, a.panelId) === undefined) return s;
+      const own = s.letterOverrides[a.panelId]?.style;
+      return withLetter(s, a.panelId, letterOverride(a.text, own));
     }
 
     case "SET_LETTER_PATTERN": {
@@ -935,62 +951,25 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       return { ...s, letterPattern: a.pattern };
     }
 
-    case "CLEAR_ALL_LETTER_OVERRIDES": {
-      if (Object.keys(s.letterOverrides).length === 0) return s;
-      return { ...s, letterOverrides: {} };
-    }
-
     case "SET_GLOBAL_STYLE": {
-      const st = a.style;
-      if (!isHexColor(st.letters.color)) return s;
-      if (st.letters.bgColor !== undefined && !isHexColor(st.letters.bgColor))
-        return s;
-      if (!isHexColor(st.scalebar.color)) return s;
-      if (!isHexColor(st.scalebar.barColor)) return s;
-      // Clone sub-objects so we never store frozen references.
-      return {
-        ...s,
-        globalStyle: {
-          letters: { ...st.letters },
-          scalebar: { ...st.scalebar },
-        },
+      const now = s.globalStyle;
+      const style: GlobalAnnoStyle = {
+        letters: { ...now.letters, ...a.style.letters },
+        text: { ...now.text, ...a.style.text },
+        symbols: { ...now.symbols, ...a.style.symbols },
+        scalebar: { ...now.scalebar, ...a.style.scalebar },
       };
-    }
-
-    case "SET_LETTERS_ENABLED": {
-      if (s.globalStyle.letters.enabled === a.enabled) return s;
-      return {
-        ...s,
-        globalStyle: {
-          letters: { ...s.globalStyle.letters, enabled: a.enabled },
-          scalebar: { ...s.globalStyle.scalebar },
-        },
-      };
-    }
-
-    case "SET_SCALEBAR_CORNER_ALL": {
-      // Every placed bar stores its own cornerOverride (the draw code reads
-      // the global corner only for a bar without one), so the global corner
-      // alone would move nothing. Bars and default move in one action: one
-      // undo step.
-      let touched = false;
-      const annotations = s.annotations.map((x) => {
-        if (x.kind !== "scalebar" || x.cornerOverride === a.corner) return x;
-        touched = true;
-        return { ...x, cornerOverride: a.corner };
-      });
-      const globalSame = s.globalStyle.scalebar.corner === a.corner;
-      if (!touched && globalSame) return s;
-      return {
-        ...s,
-        annotations: touched ? annotations : s.annotations,
-        globalStyle: globalSame
-          ? s.globalStyle
-          : {
-              letters: { ...s.globalStyle.letters },
-              scalebar: { ...s.globalStyle.scalebar, corner: a.corner },
-            },
-      };
+      const { letters, text, symbols, scalebar } = style;
+      const colors = [
+        letters.color,
+        letters.bgColor,
+        text.color,
+        text.bgColor,
+        symbols.color,
+        scalebar.color,
+      ];
+      if (!colors.every(isHexColor)) return s;
+      return sameValue(style, now) ? s : { ...s, globalStyle: style };
     }
 
     case "SET_IMAGE_CALIBRATION": {
@@ -1216,45 +1195,79 @@ function deleteOverride(
   return out;
 }
 
-/**
- * Strip empty string/object substructure from an override so we don't persist
- * meaningless entries. Returns null when the override carries no actual data
- * (no text, no style fields). Always allocates fresh objects.
- */
-function normalizeOverride(o: LetterOverride): LetterOverride | null {
-  const out: LetterOverride = {};
-  if (typeof o.text === "string" && o.text.length > 0) out.text = o.text;
-  if (o.style !== undefined) {
-    const s: NonNullable<LetterOverride["style"]> = {};
-    let any = false;
-    if (o.style.color !== undefined) {
-      s.color = o.style.color;
-      any = true;
-    }
-    if (o.style.bgColor !== undefined) {
-      s.bgColor = o.style.bgColor;
-      any = true;
-    }
-    if (o.style.font !== undefined) {
-      s.font = o.style.font;
-      any = true;
-    }
-    if (o.style.sizePt !== undefined) {
-      s.sizePt = o.style.sizePt;
-      any = true;
-    }
-    if (o.style.bold !== undefined) {
-      s.bold = o.style.bold;
-      any = true;
-    }
-    if (o.style.italic !== undefined) {
-      s.italic = o.style.italic;
-      any = true;
-    }
-    if (any) out.style = s;
-  }
-  if (out.text === undefined && out.style === undefined) return null;
-  return out;
+function withLetter(
+  s: FigureState,
+  panelId: string,
+  override: LetterOverride | null,
+): FigureState {
+  const { letterOverrides } = s;
+  if (sameValue(letterOverrides[panelId], override ?? undefined)) return s;
+  return {
+    ...s,
+    letterOverrides:
+      override === null
+        ? deleteOverride(letterOverrides, panelId)
+        : { ...letterOverrides, [panelId]: override },
+  };
+}
+
+/** Without a patch, they follow the figure in everything. */
+function withOwnStyles(
+  s: FigureState,
+  ids: readonly string[],
+  patch: OwnStylePatch | null,
+): FigureState {
+  const wanted = new Set(ids);
+  let touched = false;
+  const annotations = s.annotations.map((a) => {
+    if (!wanted.has(a.id)) return a;
+    const style =
+      patch === null ? undefined : patchedStyle(a.kind, a.style, patch);
+    if (sameValue(style, a.style)) return a;
+    touched = true;
+    return withStyle(a, style);
+  });
+  return s.panels
+    .filter(({ id }) => wanted.has(LETTER_PREFIX + id))
+    .reduce(
+      (next, { id }) => {
+        const own = s.letterOverrides[id];
+        const style =
+          patch === null
+            ? undefined
+            : patchedStyle("letter", own?.style, patch);
+        return withLetter(next, id, letterOverride(own?.text, style));
+      },
+      touched ? { ...s, annotations } : s,
+    );
+}
+
+function withScaledSizes(
+  s: FigureState,
+  sizes: ReadonlyMap<string, number>,
+  percent: number,
+): FigureState {
+  const now = sizesOf(s, [...sizes.keys()]);
+  const symbols = new Set(
+    s.annotations.filter((a) => a.kind === "symbol").map((a) => a.id),
+  );
+  return [...now].reduce((next, [id, before]) => {
+    const start = sizes.get(id)!;
+    const isSymbol = symbols.has(id);
+    const { min, max } = isSymbol ? SYMBOL_SIZE_LIMITS : TEXT_SIZE_LIMITS;
+    // A symbol that grew with its picture has no whole size.
+    const size =
+      percent === 100
+        ? start
+        : clamp(Math.round((start * percent) / 100), min, max);
+    if (size === before) return next;
+    return reduce(
+      next,
+      isSymbol
+        ? updateAnnotation(id, { sizePx: size })
+        : setOwnStyle([id], { sizePt: size }),
+    );
+  }, s);
 }
 
 /**
@@ -1278,32 +1291,21 @@ function patched(a: Annotation, patch: Record<string, unknown>): Annotation {
 }
 
 /**
- * Per-kind allowlist of mutable patch keys for BULK_UPDATE_ANNOS. We keep
- * this narrow on purpose: bulk forms only ever expose style fields that are
- * unambiguous across multiple selected annos (color, stroke, font, size).
- * Geometry fields (x/y/w/h, panelId, anchors) and identity (id, kind) are
- * excluded — bulk *drag* goes through individual UPDATE_ANNOTATION dispatches
- * which handle re-anchoring per anno.
+ * Per-kind allowlist of mutable patch keys for BULK_UPDATE_ANNOS: what an
+ * element is, apart from its style, which goes through SET_OWN_STYLE. Geometry
+ * fields (x/y, panelId, anchors) and identity (id, kind) are excluded — bulk
+ * *drag* goes through individual UPDATE_ANNOTATION dispatches which handle
+ * re-anchoring per anno.
  */
-const ALLOWED_BULK_KEYS: Record<AnnotationKind, ReadonlySet<string>> = {
-  text: new Set(["color", "bgColor", "font", "sizePt", "bold", "italic"]),
-  symbol: new Set([
-    "color",
-    "strokeWidthPx",
-    "sizePx",
-    "symbolId",
-    "rotationDeg",
-    "fillMode",
-    "strokeStyle",
-  ]),
-  scalebar: new Set(["lengthValue", "lengthUnit", "cornerOverride"]),
-  // letters are derived; bulk-update is a no-op for now (spec 08 may revisit).
-  letter: new Set(),
+const ALLOWED_BULK_KEYS: Record<Annotation["kind"], ReadonlySet<string>> = {
+  text: new Set(),
+  symbol: new Set(["symbolId", "sizePx", "rotationDeg"]),
+  scalebar: new Set(["lengthValue", "lengthUnit"]),
 };
 
 function filterPatchByKind(
   patch: Record<string, unknown>,
-  kind: AnnotationKind,
+  kind: Annotation["kind"],
 ): Record<string, unknown> {
   const allowed = ALLOWED_BULK_KEYS[kind];
   const out: Record<string, unknown> = {};

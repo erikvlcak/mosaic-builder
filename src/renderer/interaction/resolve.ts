@@ -18,6 +18,7 @@
  * the node environment.
  */
 
+import { LETTER_PREFIX } from "../model/own-style";
 import type {
   MenuHits,
   MenuTarget,
@@ -96,20 +97,25 @@ export function resolveEscape(input: {
  */
 export function resolveContextMenu(input: {
   framedPanelId: string | null;
-  /** Without letters: a letter always has its own menu (D29). */
+  /** Letters too, as `letter:<panel id>`. */
   selectedAnnotationIds: ReadonlySet<string>;
   hits: MenuHits;
 }): MenuTarget {
   const { framedPanelId, selectedAnnotationIds: selected, hits } = input;
   if (framedPanelId !== null) return { kind: "image", panelId: framedPanelId };
+  const isOneOfSeveral = (id: string): boolean =>
+    selected.size > 1 && selected.has(id);
   if (hits.annotation !== null) {
     const { id, kind } = hits.annotation;
-    return selected.size > 1 && selected.has(id)
+    return isOneOfSeveral(id)
       ? { kind: "annotations", annotationIds: [...selected] }
       : { kind, annotationId: id };
   }
   if (hits.letterPanelId !== null) {
-    return { kind: "letter", panelId: hits.letterPanelId };
+    const panelId = hits.letterPanelId;
+    return isOneOfSeveral(LETTER_PREFIX + panelId)
+      ? { kind: "annotations", annotationIds: [...selected] }
+      : { kind: "letter", panelId };
   }
   if (hits.gutterStrip) return { kind: "gutter" };
   if (hits.panel !== null) {

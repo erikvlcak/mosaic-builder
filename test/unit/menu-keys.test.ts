@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   controlForKey,
+  firstControl,
   isMenuKey,
   isNumberStep,
   isTextEntry,
@@ -97,6 +98,63 @@ describe("controlForKey", () => {
       expect(moveFrom("rotate", key)).toBeNull();
     },
   );
+});
+
+describe("choices in lines, and a Reset in its row", () => {
+  // Eight shapes in lines of three, the last line one short.
+  const MENU = `
+    <div id="menu" tabindex="-1">
+      <div class="menu-fields">
+        <div id="shapes" role="group" data-columns="3">
+          ${[1, 2, 3, 4, 5, 6, 7, 8]
+            .map(
+              (n) => `<button id="s${n}" aria-pressed="${n === 5}"></button>`,
+            )
+            .join("")}
+        </div>
+      </div>
+      <div class="own-row">
+        <div class="menu-row">
+          <button id="less"></button><input id="size" type="number" />
+        </div>
+        <span><button id="reset"></button></span>
+      </div>
+      <button id="delete"></button>
+    </div>`;
+
+  it.each([
+    // Along the lines, and from line to line.
+    ["s3", "ArrowRight", "s4"],
+    ["s4", "ArrowLeft", "s3"],
+    ["s8", "ArrowRight", "s1"],
+    ["s2", "ArrowDown", "s5"],
+    ["s5", "ArrowUp", "s2"],
+    // Out of it at its edges, and where the last line is short.
+    ["s2", "ArrowUp", "delete"],
+    ["s7", "ArrowDown", "less"],
+    ["s6", "ArrowDown", "less"],
+    // Into it on the one that is pressed.
+    ["less", "ArrowUp", "s5"],
+    ["delete", "ArrowDown", "s5"],
+    ["menu", "ArrowDown", "s5"],
+    // The Reset is one of the row.
+    ["less", "ArrowLeft", "reset"],
+    ["reset", "ArrowRight", "less"],
+    ["less", "ArrowDown", "delete"],
+    ["reset", "ArrowDown", "delete"],
+    ["delete", "ArrowUp", "less"],
+  ])("from %s, %s goes to %s", (from, key, to) => {
+    document.body.innerHTML = MENU;
+    byId(from).focus();
+    expect(controlForKey(byId("menu"), pressed(key))?.id).toBe(to);
+  });
+
+  it("the first control of a group of choices is the pressed one", () => {
+    document.body.innerHTML = MENU;
+    expect(firstControl(byId("menu"))?.id).toBe("s5");
+    byId("s5").setAttribute("aria-pressed", "false");
+    expect(firstControl(byId("menu"))?.id).toBe("s1");
+  });
 });
 
 describe("the fields", () => {

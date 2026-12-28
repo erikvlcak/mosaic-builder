@@ -20,16 +20,19 @@ import type {
   SymbolAnnotation,
   TextAnnotation,
 } from "../../model/annotations";
-import type { DefaultScalebarStyle } from "../../model/default-scalebar-style";
-import type { DefaultSymbolStyle } from "../../model/default-symbol-style";
-import type { DefaultTextStyle } from "../../model/default-text-style";
 import type { Corner } from "../../model/global-style";
+import { letterLook, scaleBarLook } from "../../model/own-style";
 import { tiePoints } from "../../model/relocate-anno";
 import { fittingLength, isBarTooLong } from "../../render/scalebar";
 
 type PointAnnotation = TextAnnotation | SymbolAnnotation;
 
-const DEFAULT_SYMBOL_SIZE = 60;
+/** What the next scale bar is offered. A session's, and no part of the figure. */
+export interface NewBarLength {
+  /** Null until the user types one: each bar gets one that fits its image. */
+  lengthValue: number | null;
+  lengthUnit: BarLength["lengthUnit"];
+}
 
 // Default z-values for new annotations: scalebar always on top so it can't be hidden;
 // text mid-stack so it overlays symbols; symbols at bottom as backdrop.
@@ -64,7 +67,7 @@ interface Binding {
  * panel, or else the figure. It then goes along with that.
  */
 function bindingOf(a: PointAnnotation, hit: HitFigure): Binding {
-  const points = tiePoints(a);
+  const points = tiePoints(a, hit.figure.globalStyle);
   for (const { x, y } of points) {
     const ctx = imageContextAt(x, y, hit);
     const anchor = ctx === null ? null : anchorFromFigure(x, y, ctx);
@@ -82,11 +85,11 @@ function bound<A extends PointAnnotation>(a: A, hit: HitFigure): A {
   return { ...a, ...bindingOf(a, hit) };
 }
 
+/** What is new sets nothing itself: it looks like the figure's others. */
 export function newText(
   fx: number,
   fy: number,
   text: string,
-  style: DefaultTextStyle,
   hit: HitFigure,
 ): TextAnnotation {
   const label: TextAnnotation = {
@@ -96,13 +99,6 @@ export function newText(
     x: fx,
     y: fy,
     text,
-    font: style.font,
-    sizePt: style.sizePt,
-    bold: style.bold,
-    italic: style.italic,
-    color: style.color,
-    ...(style.bgColor !== undefined ? { bgColor: style.bgColor } : {}),
-    ...(style.halo === true ? { halo: true } : {}),
   };
   return bound(label, hit);
 }
@@ -110,23 +106,18 @@ export function newText(
 export function newSymbol(
   fx: number,
   fy: number,
-  style: DefaultSymbolStyle,
+  symbolId: string,
   hit: HitFigure,
 ): SymbolAnnotation {
   const symbol: SymbolAnnotation = {
     id: newAnnoId(),
     kind: "symbol",
     z: Z_SYMBOL,
-    symbolId: style.symbolId,
+    symbolId,
     x: fx,
     y: fy,
-    sizePx: DEFAULT_SYMBOL_SIZE,
+    sizePx: hit.figure.globalStyle.symbols.newSizePx,
     rotationDeg: 0,
-    color: style.color,
-    strokeWidthPx: style.strokeWidthPx,
-    fillMode: style.fillMode,
-    strokeStyle: style.strokeStyle,
-    ...(style.halo === true ? { halo: true } : {}),
   };
   return bound(symbol, hit);
 }
@@ -137,7 +128,7 @@ export function newSymbol(
  */
 export function newBarLength(
   panelId: string,
-  { lengthValue, lengthUnit }: DefaultScalebarStyle,
+  { lengthValue, lengthUnit }: NewBarLength,
   hit: HitFigure,
 ): BarLength | null {
   const ctx = imageContextOf(panelId, hit);
@@ -162,40 +153,41 @@ const OTHER_CORNERS: Record<Corner, readonly Corner[]> = {
 function freeCorner(
   panelId: string,
   wanted: Corner,
-  { annotations, globalStyle }: HitFigure["figure"],
+  { annotations, globalStyle, letterOverrides }: HitFigure["figure"],
 ): Corner {
-  const { letters, scalebar } = globalStyle;
+  const letter = letterLook(globalStyle, letterOverrides?.[panelId]);
   const taken = new Set(
     annotations.flatMap((a) =>
       a.kind === "scalebar" && a.panelId === panelId
-        ? [a.cornerOverride ?? scalebar.corner]
+        ? [scaleBarLook(globalStyle, a).corner]
         : [],
     ),
   );
   const free = [wanted, ...OTHER_CORNERS[wanted]].filter((c) => !taken.has(c));
   // The wanted corner may have the letter in it: that was the user's choice.
   if (free[0] === wanted) return wanted;
-  const besideLetter = free.find(
-    (c) => !letters.enabled || c !== letters.corner,
-  );
+  const besideLetter = free.find((c) => !letter.enabled || c !== letter.corner);
   return besideLetter ?? free[0] ?? wanted;
 }
 
 /**
- * Bound to the image as well as the panel: the calibration is the image's.
+ * Bound to the image as well as the panel: the calibration is the image's. It
+ * follows the figure's corner unless another bar is there (one place for
+ * settings, design D11).
  * `length` is what the user typed for this bar. Null when the panel has no
  * image, or one without a scale and no length was given.
  */
 export function newScaleBar(
   panelId: string,
-  style: DefaultScalebarStyle,
+  wanted: NewBarLength,
   hit: HitFigure,
-  length: BarLength | null = newBarLength(panelId, style, hit),
+  length: BarLength | null = newBarLength(panelId, wanted, hit),
 ): ScaleBarAnnotation | null {
   const imageId = imageContextOf(panelId, hit)?.imageId;
   if (imageId === undefined || length === null) return null;
   const { figure } = hit;
-  const wanted = style.cornerOverride ?? figure.globalStyle.scalebar.corner;
+  const shared = figure.globalStyle.scalebar.corner;
+  const corner = freeCorner(panelId, shared, figure);
   return {
     id: newAnnoId(),
     kind: "scalebar",
@@ -203,7 +195,7 @@ export function newScaleBar(
     panelId,
     imageId,
     ...length,
-    cornerOverride: freeCorner(panelId, wanted, figure),
+    ...(corner !== shared ? { style: { corner } } : {}),
   };
 }
 
@@ -245,11 +237,11 @@ export function nudgePatch(
 ): Partial<Annotation> | null {
   if (a.kind !== "scalebar") return movePatch(a, dx, dy, hit);
   if (!isAlone) return null;
-  const now = a.cornerOverride ?? hit.figure.globalStyle.scalebar.corner;
+  const now = scaleBarLook(hit.figure.globalStyle, a).corner;
   const isTop = dy === 0 ? now.startsWith("t") : dy < 0;
   const isLeft = dx === 0 ? now.endsWith("l") : dx < 0;
   const corner = `${isTop ? "t" : "b"}${isLeft ? "l" : "r"}` as const;
-  return corner === now ? null : { cornerOverride: corner };
+  return corner === now ? null : { style: { ...a.style, corner } };
 }
 
 function movedCopy(

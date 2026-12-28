@@ -24,9 +24,10 @@ import {
   projectOf,
   stubApi,
   stubBrowser,
+  settingsOf,
 } from "../helpers/app";
 import { hitFigure, image, label } from "../helpers/figures";
-import { item } from "../helpers/menus";
+import { chooseForPanel, item, menu as anyMenu } from "../helpers/menus";
 
 // Read once on import: only a Mac takes Ctrl+click for a right-click.
 vi.hoisted(() =>
@@ -186,12 +187,28 @@ describe("a right-click on the canvas", () => {
     expect(selected()).toEqual(["0-0"]);
   });
 
-  it("takes a label out of a selection with only a letter", () => {
-    const letter = `anno-hit-letter:${A.id}`;
+  it("counts a letter like any other label of a selection", () => {
+    const letter = (id: string) => screen.getByTestId(`anno-hit-letter:${id}`);
+    const click = (id: string) => {
+      const { left, top } = letter(id).style;
+      menuClick(letter(id), [parseFloat(left) + 2, parseFloat(top) + 2]);
+    };
+    const both = [`letter:${A.id}`, "t1"];
     fireEvent.pointerDown(screen.getByTestId("anno-hit-t1"));
-    fireEvent.pointerDown(screen.getByTestId(letter), { shiftKey: true });
-    menuClick(screen.getByTestId("anno-hit-t1"), LABEL_1);
-    expect(selected()).toEqual(["t1"]);
+    fireEvent.pointerDown(letter(A.id), { shiftKey: true });
+    for (const again of [
+      () => menuClick(screen.getByTestId("anno-hit-t1"), LABEL_1),
+      () => click(A.id),
+      () => shiftF10(),
+    ]) {
+      again();
+      expect(anyMenu()!.getAttribute("aria-label")).toBe("Annotations");
+      expect(selected()).toEqual(both);
+      fireEvent.keyDown(anyMenu()!, { key: "Escape" });
+    }
+    click(B.id);
+    expect(anyMenu()!.getAttribute("aria-label")).toBe("Letter");
+    expect(selected()).toEqual([`letter:${B.id}`]);
   });
 
   it("keeps the Shift-clicked cells, and only if it hits one of them", () => {
@@ -224,7 +241,7 @@ describe("a right-click on the canvas", () => {
     const annotations = () => screen.getAllByTestId(/^anno-hit-(?!letter)/);
     fireEvent.click(tool("symbol"));
     menuClick(screen.getByTestId("annotation-layer"), IMAGE, press);
-    expect(tool("select").getAttribute("aria-pressed")).toBe("true");
+    expect(tool("symbol").getAttribute("aria-pressed")).toBe("false");
     expect(annotations()).toHaveLength(2);
     expect(selected()).toEqual(["0-0"]);
   });
@@ -277,7 +294,7 @@ describe("a right-click on the canvas", () => {
 
   it("saves what is pending as an undo step of its own", () => {
     const width = () =>
-      screen.getByLabelText<HTMLInputElement>("Gutter (pixels)");
+      settingsOf("Gutter").getByLabelText<HTMLInputElement>("Width");
     fireEvent.doubleClick(panel("0-0"));
     fireEvent.keyDown(window, { key: "ArrowRight" });
     fireEvent.change(width(), { target: { value: "20" } });
@@ -287,14 +304,192 @@ describe("a right-click on the canvas", () => {
     expect(width().value).toBe("20");
   });
 
-  it("closes an open STYLE or export popover", () => {
-    fireEvent.click(screen.getByTestId("style-letters-btn"));
-    menuClick(panel("0-0"), IMAGE);
-    expect(screen.queryByRole("dialog")).toBeNull();
+  it("closes an open export menu", () => {
     fireEvent.click(screen.getByTestId("export-menu-toggle"));
     expect(screen.getByTestId("export-pdf-btn")).toBeTruthy();
     menuClick(panel("0-0"), IMAGE);
     expect(screen.queryByTestId("export-pdf-btn")).toBeNull();
+  });
+});
+
+describe("a double-click on a label", () => {
+  const LETTER = `letter:${A.id}`;
+  const FIGURE: FigureState = {
+    ...STATE,
+    pool: [
+      {
+        ...image("img1"),
+        calibration: { unit: "um", pixelsPerUnit: 1, source: "manual" },
+      },
+    ],
+    annotations: [
+      ...STATE.annotations,
+      {
+        id: "ring",
+        kind: "symbol",
+        z: 6,
+        x: 250,
+        y: 200,
+        symbolId: "shape-circle",
+        sizePx: 40,
+        rotationDeg: 0,
+        style: { strokeWidthPx: 1, fillMode: "outlined" },
+      },
+      {
+        id: "bar",
+        kind: "scalebar",
+        z: 7,
+        panelId: A.id,
+        lengthValue: 20,
+        lengthUnit: "um",
+      },
+    ],
+  };
+  beforeEach(() => openInApp(FIGURE, { openImages }));
+
+  /** All that a browser sends for one. */
+  function doubleClick(id: string): void {
+    const el = screen.getByTestId(`anno-hit-${id}`);
+    const { left, top } = el.style;
+    const at = {
+      button: 0,
+      clientX: parseFloat(left) + 2,
+      clientY: parseFloat(top) + 2,
+    };
+    for (let i = 0; i < 2; i++) {
+      fireEvent.pointerDown(el, at);
+      fireEvent.pointerUp(el, at);
+      fireEvent.click(el, at);
+    }
+    fireEvent.doubleClick(el, at);
+  }
+  const opened = () => anyMenu()?.getAttribute("aria-label");
+  const focused = () => document.activeElement?.getAttribute("aria-label");
+
+  it.each([
+    ["t1", "Text", "Text"],
+    [LETTER, "Letter", "Text"],
+    // The shape that it has.
+    ["ring", "Symbol", "Circle"],
+    ["bar", "Scale bar", "Length"],
+  ])("opens the window of %s in its first field", (id, name, field) => {
+    doubleClick(id);
+    expect(opened()).toBe(name);
+    expect(selected()).toEqual([id]);
+    expect(anyMenu()!.contains(document.activeElement)).toBe(true);
+    expect(focused()).toBe(field);
+    expect(isFraming()).toBe(false);
+  });
+
+  it.each([
+    ["the label", "anno-hit-t1", 20],
+    ["the label and back again", "anno-hit-t1", 1],
+    ["a corner of a symbol", "anno-symbol-handle-br", 20],
+    ["its rotation handle", "anno-symbol-handle-rotate", 20],
+    ["a letter, which stays where it is", `anno-hit-${LETTER}`, 20],
+  ])("opens nothing when its second press drags %s", (_, testId, end) => {
+    fireEvent.pointerDown(screen.getByTestId("anno-hit-ring"));
+    fireEvent.pointerUp(screen.getByTestId("anno-hit-ring"));
+    const el = screen.getByTestId(testId);
+    const x = parseFloat(el.style.left) + 2;
+    const at = { button: 0, clientY: parseFloat(el.style.top) + 2 };
+    for (const path of [[], [20, end]]) {
+      fireEvent.pointerDown(el, { ...at, clientX: x });
+      for (const dx of path) {
+        fireEvent.pointerMove(el, { ...at, clientX: x + dx });
+      }
+      const release = { ...at, clientX: x + (path.at(-1) ?? 0) };
+      fireEvent.pointerUp(el, release);
+      fireEvent.click(el, release);
+    }
+    fireEvent.doubleClick(el, { ...at, clientX: x + end });
+    expect(opened()).toBeUndefined();
+    expect(isFraming()).toBe(false);
+
+    doubleClick(LETTER);
+    expect(opened()).toBe("Letter");
+  });
+
+  it("stands beside it, like that of a right-click", () => {
+    const place = () => {
+      const { left, top } = anyMenu()!.style;
+      return [left, top];
+    };
+    doubleClick("t1");
+    const { left, width } = screen.getByTestId("anno-hit-t1").style;
+    expect(parseFloat(place()[0]!)).toBeGreaterThanOrEqual(
+      parseFloat(left) + parseFloat(width),
+    );
+  });
+
+  it("is for that one alone, also when several are selected", () => {
+    selectLabels();
+    expect(selected()).toEqual(["t1", "t2"]);
+    doubleClick("t2");
+    expect(opened()).toBe("Text");
+    expect(selected()).toEqual(["t2"]);
+  });
+
+  it("does nothing in Frame mode, where a right-click is for the image", () => {
+    fireEvent.doubleClick(panel("0-0"));
+    for (const id of ["t1", LETTER]) {
+      doubleClick(id);
+      expect(opened()).toBeUndefined();
+      expect(isFraming()).toBe(true);
+      expect(selected()).toEqual(["0-0"]);
+    }
+    menuClick(screen.getByTestId("anno-hit-t1"), LABEL_1);
+    expect(opened()).toBe("Image");
+  });
+
+  it("opens nothing in a background tab", () => {
+    const hit = screen.getByTestId("anno-hit-t1");
+    fireEvent.click(screen.getByLabelText("New tab"));
+    fireEvent.doubleClick(hit);
+    expect(anyMenu()).toBeNull();
+  });
+
+  it("is named by the hint bar once the label is selected", () => {
+    const hint = () => screen.getByTestId("hint-bar").textContent;
+    const click = (id: string, shiftKey = false) => {
+      fireEvent.pointerDown(screen.getByTestId(`anno-hit-${id}`), { shiftKey });
+      fireEvent.pointerUp(screen.getByTestId(`anno-hit-${id}`));
+    };
+    // The panel stays selected behind a label.
+    fireEvent.click(panel("0-0"));
+    click(LETTER);
+    expect(hint()).toMatch(/^Double-click or right-click for its settings/);
+    click("t1", true);
+    expect(hint()).toMatch(/^Drag to move · Double-click or right-click/);
+  });
+});
+
+describe("the window of several labels", () => {
+  /** Right-clicks the first of two labels at these places. */
+  async function openAt(first: Point, second: Point) {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(320);
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(400);
+    const annotations = [label("t1", ...first), label("t2", ...second)];
+    await openInApp({ ...STATE, annotations });
+    selectLabels();
+    const [x, y] = first;
+    menuClick(screen.getByTestId("anno-hit-t1"), [x + 2, y + 2]);
+    const { left, top } = anyMenu()!.style;
+    return [parseFloat(left), parseFloat(top)];
+  }
+
+  it("stands beside all of them", async () => {
+    const [left, top] = await openAt([100, 100], [300, 200]);
+    const other = screen.getByTestId("anno-hit-t2").style;
+    const right = parseFloat(other.left) + parseFloat(other.width);
+    expect(left).toBeGreaterThanOrEqual(right);
+    expect(left).toBeLessThan(right + 20);
+    expect(top).toBe(102);
+  });
+
+  // The window is 1024 × 768 px large.
+  it("stands at the click when they leave no room for it", async () => {
+    expect(await openAt([150, 200], [740, 560])).toEqual([152, 202]);
   });
 });
 
@@ -361,19 +556,14 @@ describe("Shift+F10", () => {
   });
 
   it("does nothing in a text field or below a dialog", () => {
-    expect(shiftF10(screen.getByLabelText("Gutter (pixels)"))).toBe(true);
-    fireEvent.click(panel("0-0"));
-    fireEvent.click(screen.getByText("Crop…"));
+    expect(shiftF10(settingsOf("Gutter").getByLabelText("Width"))).toBe(true);
+    chooseForPanel(panel("0-0"), "Crop…");
     expect(screen.getByText("Crop image")).toBeTruthy();
     expect(shiftF10()).toBe(true);
     expect(menu()).toBeNull();
   });
 
-  it("closes an open STYLE or export popover", () => {
-    fireEvent.click(screen.getByTestId("style-letters-btn"));
-    shiftF10();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.keyDown(menu()!, { key: "Escape" });
+  it("closes an open export menu", () => {
     fireEvent.click(screen.getByTestId("export-menu-toggle"));
     shiftF10();
     expect(screen.queryByTestId("export-pdf-btn")).toBeNull();
@@ -518,7 +708,10 @@ describe("useDocumentMenu", () => {
     expect(beside!.right).toBeGreaterThan(50);
     expect(besideWith({ annotationIds: letter })).toBeDefined();
     expect(besideWith({ panelId: A.id })).toBeUndefined();
-    expect(besideWith({ annotationIds: both })).toBeUndefined();
+    // The second label is 50 px below the first on screen.
+    const several = besideWith({ annotationIds: both })!;
+    expect(several).toMatchObject({ left: 50, top: 50 });
+    expect(several.bottom - beside!.bottom).toBe(50);
   });
 
   // At 20% the label is 7 × 3 px large, from (20, 20) on.

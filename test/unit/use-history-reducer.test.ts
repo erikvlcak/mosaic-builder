@@ -13,6 +13,7 @@ import {
   type FigureState,
 } from "../../src/renderer/model/figure-state";
 import {
+  figureReducer,
   setGutterPx,
   setOuterGutter,
   setPanelTransform,
@@ -33,7 +34,6 @@ import {
 import type { OriginalFile } from "../../src/renderer/model/original-file";
 import { TRANSIENT_ACTIONS } from "../../src/renderer/state/use-history-reducer";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
-import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 import type { TextAnnotation } from "../../src/renderer/model/annotations";
 import { image, placeIntoPanel } from "../helpers/figures";
@@ -68,7 +68,6 @@ describe("useHistoryReducer — commit", () => {
 
 describe("combinedReducer — a label without words", () => {
   const label = (id: string, text: string): TextAnnotation => ({
-    ...initialDefaultTextStyle(),
     id,
     kind: "text",
     z: 1,
@@ -149,6 +148,60 @@ describe("combinedReducer — a command right after an open edit", () => {
     expect(once.state).toEqual(edited.state);
     const twice = combinedReducer(once, { kind: "undo" });
     expect(twice.state).toEqual(start.state);
+  });
+});
+
+describe("combinedReducer — a visit to Figure settings back at its first value", () => {
+  const run = (c: Combined, action: FigureAction): Combined =>
+    combinedReducer(c, { kind: "dispatch", action });
+  const text: TextAnnotation = {
+    id: "t1",
+    kind: "text",
+    z: 1,
+    x: 600,
+    y: 450,
+    text: "hello",
+  };
+
+  /** The width is what it was, but the picture at its limit has moved. */
+  function visited(): Combined {
+    const blank = initialFigureState();
+    const { id } = blank.panels[0]!;
+    const pool = [{ ...image("wide"), width: 2000, height: 900 }];
+    const start = [
+      placeIntoPanel("wide", id),
+      setPanelTransform(id, { ...DEFAULT_TRANSFORM, panY: 9999 }),
+      addAnnotation(text),
+    ].reduce((s, a) => figureReducer(s, a), { ...blank, pool });
+    const c = { ...startCombined(), state: start, lastCommitted: start };
+    const { gutterPx } = start;
+    const back = run(run(c, setGutterPx(gutterPx + 1)), setGutterPx(gutterPx));
+    expect(back.state.gutterPx).toBe(gutterPx);
+    expect(back.state.panels).not.toEqual(start.panels);
+    expect(back.history.past).toEqual([]);
+    return back;
+  }
+
+  it("goes on when a run of arrow keys ends", () => {
+    const c = visited();
+    expect(combinedReducer(c, { kind: "endRun" })).toBe(c);
+  });
+
+  it("goes on when a folder is opened", () => {
+    const opened = combinedReducer(visited(), {
+      kind: "openFolders",
+      open: ["/figs"],
+    });
+    expect(combinedReducer(opened, { kind: "endRun" })).toBe(opened);
+  });
+
+  it("isn't one step with an arrow key that moves a label", () => {
+    const before = visited();
+    const nudged = run(before, updateAnnotation("t1", { x: text.x + 1 }));
+    const ended = combinedReducer(nudged, { kind: "endRun" });
+    expect(ended.history.past).toHaveLength(2);
+    const undone = combinedReducer(ended, { kind: "undo" });
+    expect(undone.state).toEqual(before.state);
   });
 });
 
@@ -293,12 +346,8 @@ describe("transient actions coalesce until commit", () => {
       x: 10,
       y: 10,
       text: "hi",
-      font: "Arial",
-      sizePt: 12,
-      bold: false,
-      italic: false,
-      color: "#000",
       z: 1,
+      style: { color: "#000" },
     };
     act(() => result.current[1](addAnnotation(seedAnno)));
     act(() => void result.current[2].commit());
@@ -348,8 +397,7 @@ describe("transient actions coalesce until commit", () => {
     const { result } = renderHook(() =>
       useHistoryReducer(initialFigureState()),
     );
-    const style = initialDefaultTextStyle();
-    const label = { ...style, kind: "text" as const, z: 5, x: 0, y: 0 };
+    const label = { kind: "text" as const, z: 5, x: 0, y: 0 };
     act(() =>
       result.current[1](
         addAnnotations([
@@ -748,15 +796,14 @@ describe("TRANSIENT_ACTIONS categorization is exhaustive", () => {
       BULK_UPDATE_ANNOS: "transient",
       BULK_REMOVE_ANNOS: "history",
       // Field-driven, like the gutter fields.
-      SET_LETTER_OVERRIDE: "transient",
+      SET_OWN_STYLE: "transient",
+      SCALE_SIZES: "transient",
+      SET_LETTER_TEXT: "transient",
+      RESET_OWN_STYLES: "history",
       SET_LETTER_PATTERN: "history",
-      CLEAR_ALL_LETTER_OVERRIDES: "history",
       // Drag-driven: dispatched continuously while scrubbing a style control
       // (e.g. a color/size slider with live preview); coalesced on commit().
       SET_GLOBAL_STYLE: "transient",
-      SET_LETTERS_ENABLED: "history",
-      // Discrete: "Corner (all bars)" moves every bar in one undo step.
-      SET_SCALEBAR_CORNER_ALL: "history",
       SET_IMAGE_CALIBRATION: "history",
       SET_PANEL_HIDDEN: "history",
       DELETE_PANEL: "history",

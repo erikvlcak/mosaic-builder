@@ -3,8 +3,9 @@ import { groundFor } from "../../model/color";
 import { SYMBOL_LIBRARY } from "../../symbols/library";
 
 interface Props {
-  /** Currently-selected symbol id (drives `aria-pressed`). */
-  value: string;
+  /** The shape that is pressed. Null for several symbols that differ. */
+  value: string | null;
+  "aria-describedby"?: string;
   /** Current style — drives the per-cell preview rendering. */
   currentColor: string;
   currentStrokeWidthPx: number;
@@ -20,6 +21,8 @@ const STROKE_DASH_BY_STYLE: Record<StrokeStyle, string | undefined> = {
   dotted: "1.5 3",
 };
 
+const COLUMNS = 6;
+
 export function SymbolGrid({
   value,
   currentColor,
@@ -27,16 +30,19 @@ export function SymbolGrid({
   currentFillMode,
   currentStrokeStyle,
   onChange,
+  ...rest
 }: Props): JSX.Element {
   const ground = groundFor(currentColor);
   return (
     <div
       role="group"
       aria-label="Symbol"
+      {...rest}
       data-testid="symbol-grid"
+      data-columns={COLUMNS}
       style={{
         display: "grid",
-        gridTemplateColumns: "repeat(6, 1fr)",
+        gridTemplateColumns: `repeat(${COLUMNS}, 1fr)`,
         gap: 6,
       }}
     >

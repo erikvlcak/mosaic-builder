@@ -1,12 +1,11 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { isUserAnno, type HitFigure } from "../../interaction/figure-hit";
+import { shownIds } from "../../interaction/menu-target";
 import type { BarLength } from "../../model/annotations";
-import type { DefaultSymbolStyle } from "../../model/default-symbol-style";
 import {
   addAnnotation,
   addAnnotations,
   canMeasure,
-  setLettersEnabled,
   type FigureAction,
 } from "../../model/figure-actions";
 import type { FigureState } from "../../model/figure-state";
@@ -20,7 +19,8 @@ interface Args {
   state: FigureState;
   dispatch: Dispatch<FigureAction>;
   hit: HitFigure;
-  symbolStyle: DefaultSymbolStyle;
+  /** The shape that "Symbol" adds. */
+  symbolId: string;
   /** The canvas box of this document. */
   wrapperRef: RefObject<HTMLElement>;
   /** The panel that is selected or framed. */
@@ -44,7 +44,7 @@ export function menuCommands({
   state,
   dispatch,
   hit,
-  symbolStyle,
+  symbolId,
   wrapperRef,
   focusedPanelId,
   setPanelInteraction,
@@ -58,12 +58,13 @@ export function menuCommands({
   | "onAddSymbol"
   | "onAddScaleBar"
   | "onDuplicate"
-  | "onHideLetters"
+  | "shownIds"
+  | "onSelectAll"
   | "onShowInFigure"
 > {
   return {
     onAddSymbol: (fx, fy) =>
-      dispatch(addAnnotation(newSymbol(fx, fy, symbolStyle, hit))),
+      dispatch(addAnnotation(newSymbol(fx, fy, symbolId, hit))),
 
     onAddScaleBar: (panelId) => {
       const imageId = state.panels.find((p) => p.id === panelId)?.imageId;
@@ -86,10 +87,9 @@ export function menuCommands({
       selectAnnotations(setSelection(copies.map((a) => a.id)));
     },
 
-    onHideLetters: () => {
-      dispatch(setLettersEnabled(false));
-      selectAnnotations(emptySelection());
-    },
+    shownIds: (kind) => shownIds(kind, hit),
+
+    onSelectAll: (kind) => selectAnnotations(setSelection(shownIds(kind, hit))),
 
     // Selecting alone never scrolls (right-click menu, design D18).
     onShowInFigure: (files) => {

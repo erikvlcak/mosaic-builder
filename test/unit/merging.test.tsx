@@ -20,6 +20,7 @@ import {
   stubBrowser,
 } from "../helpers/app";
 import { image } from "../helpers/figures";
+import { chooseForPanel } from "../helpers/menus";
 
 stubBrowser();
 
@@ -87,7 +88,7 @@ describe("marking panels for a merge", () => {
     await openInApp(figure());
     fireEvent.click(cell("0-0"));
     press("0-1", true);
-    fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+    chooseForPanel(cell("0-0"), "Hide panel");
     expect(mergeButton().textContent).toBe("Merge");
     fireEvent.keyDown(window, { key: "m" });
     expect(cell("0-0").dataset.hidden).toBe("true");

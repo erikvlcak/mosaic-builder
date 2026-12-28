@@ -55,19 +55,75 @@ it("offers Undo in the menu only when there is something to undo", async () => {
   await expect.poll(offered).toEqual([false, true]);
 });
 
-it("keeps the style settings and some of the figure in the smallest window", async () => {
+it("keeps Figure settings and some of the figure in the smallest window", async () => {
   const page = await start();
+  page.setDefaultTimeout(5000);
   await setSize(640, 480);
   await expect.poll(size).toEqual([640, 480]);
   const boxOf = async (selector: string) =>
     (await page.locator(selector).boundingBox())!;
   expect((await boxOf(".file-panel")).width).toBe(200);
-  expect((await boxOf(".canvas-pane")).width).toBeGreaterThan(100);
+  const whole = await boxOf('[data-testid="annotation-layer"]');
 
-  await page.getByTestId("style-scalebar-btn").click();
-  const popover = await boxOf(".popover");
+  // The lower right corner of the figure is its margin.
+  await page.getByTestId("annotation-layer").click({
+    button: "right",
+    position: { x: whole.width - 2, y: whole.height - 2 },
+  });
+  await page.getByRole("menuitem", { name: "Gutter settings…" }).click();
   const [width, height] = await page.evaluate(() => [innerWidth, innerHeight]);
-  expect(popover.x).toBeGreaterThanOrEqual(0);
-  expect(popover.x + popover.width).toBeLessThanOrEqual(width);
-  expect(popover.y + popover.height).toBeLessThanOrEqual(height);
+  const panel = await boxOf(".figure-settings");
+  expect([panel.x + panel.width, panel.y + panel.height]).toEqual([
+    width,
+    height,
+  ]);
+  const title = page
+    .locator(".figure-settings")
+    .getByRole("button", { name: "Gutter", exact: true });
+  const isInView = async (): Promise<boolean> => {
+    const { y, height: tall } = (await title.boundingBox())!;
+    return y >= panel.y && y + tall <= height;
+  };
+  await expect.poll(isInView).toBe(true);
+  // Only the panel's own content scrolled.
+  expect(await boxOf(".figure-settings")).toEqual(panel);
+
+  // "Fit" shows the whole figure in what is left, and in all of it afterwards.
+  const pane = await boxOf(".canvas-pane");
+  expect(pane.width).toBeGreaterThan(100);
+  await expect
+    .poll(async () => {
+      const { x, width: wide } = await boxOf(
+        '[data-testid="annotation-layer"]',
+      );
+      return x >= pane.x && x + wide <= pane.x + pane.width;
+    })
+    .toBe(true);
+  await page.getByRole("button", { name: "Close figure settings" }).click();
+  await expect
+    .poll(() => boxOf('[data-testid="annotation-layer"]'))
+    .toEqual(whole);
+});
+
+it("a visit to a field of Figure settings is one undo step, and the panel is there again after a restart", async () => {
+  let page = await start();
+  page.setDefaultTimeout(5000);
+  const settings = page.getByRole("button", { name: "Figure settings" });
+  await settings.click();
+  const size = page.getByRole("spinbutton", { name: "Size" });
+  await size.click();
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("ArrowUp");
+    // Longer than the pause that ends a run of arrow keys on the figure.
+    await page.waitForTimeout(500);
+  }
+  expect(await size.inputValue()).toBe("15");
+  await page.keyboard.press("Tab");
+  await chooseFromMenu("Edit", "Undo");
+  await expect.poll(() => size.inputValue()).toBe("12");
+  expect(await page.getByTestId("undo-btn").isDisabled()).toBe(true);
+
+  await quit();
+  page = await start();
+  await page.getByRole("spinbutton", { name: "Size" }).waitFor();
 });

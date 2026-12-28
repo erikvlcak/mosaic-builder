@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
 import { fireEvent, screen } from "@testing-library/react";
+import type { MosaicApi } from "../../src/preload/api";
 import type { MenuEnv } from "../../src/renderer/components/ContextMenu/DocumentMenu";
 import type { MenuTarget } from "../../src/renderer/interaction/intents";
 import {
@@ -13,7 +14,7 @@ import {
   type PanelTransform,
 } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
-import { openInApp, stubBrowser } from "../helpers/app";
+import { openInApp, settled, stubBrowser } from "../helpers/app";
 import { image } from "../helpers/figures";
 import {
   control as button,
@@ -150,6 +151,9 @@ describe("the items", () => {
       "Hide panel",
       "Delete panel",
     ]);
+    expect(item("Hide panel").title).toBe(
+      "In exports an empty panel is a gray box, and a hidden one leaves its place blank.",
+    );
     unmount();
     const hidden = { ...figureWith(), panels: [A, { ...B, hidden: true }] };
     const second = open({ kind: "hidden-panel", panelId: B.id }, hidden);
@@ -289,7 +293,9 @@ describe("in the app", () => {
   });
 
   it("in Frame mode, the field in the image's middle takes the mouse", async () => {
-    await openInApp(figureWith({ zoom: 4 }));
+    const saveProject = vi.fn<MosaicApi["saveProject"]>();
+    saveProject.mockResolvedValue({ ok: false, reason: "canceled" });
+    await openInApp(figureWith({ zoom: 4 }), { saveProject });
     openMenu(ON_IMAGE);
     fireEvent.click(item("Adjust framing"));
     expect(isFraming()).toBe(true);
@@ -301,12 +307,17 @@ describe("in the app", () => {
     fireEvent.click(button("Text"));
     // Of columns 12–394 and rows 12–294.
     expect(fieldAt()).toEqual(["203px", "153px"]);
-    const pan = () => document.querySelector(".prop-readout dd")!.textContent;
-    const before = pan();
+    async function pan(): Promise<number> {
+      fireEvent.click(screen.getByTestId("save-project"));
+      await settled();
+      const { panels } = saveProject.mock.lastCall![0].file.state;
+      return panels[0]!.transform!.panX;
+    }
+    const before = await pan();
     fireEvent.pointerDown(field(), { button: 0, clientX: 210, clientY: 160 });
     fireEvent.pointerMove(window, { clientX: 260, clientY: 160 });
     fireEvent.pointerUp(window, { clientX: 260, clientY: 160 });
-    expect(pan()).toBe(before);
+    expect(await pan()).toBe(before);
     fireEvent.change(field(), { target: { value: "hello" } });
     fireEvent.keyDown(field(), { key: "Enter" });
     expect(annotations()).toHaveLength(1);
@@ -378,13 +389,5 @@ describe("in the app", () => {
     expect(panel("1-0")).toBeNull();
     choose("Restore panel");
     expect(panel("1-0")).not.toBeNull();
-  });
-
-  it("the sidebar's Reset says all it resets", async () => {
-    await openInApp(figureWith());
-    fireEvent.click(panel("0-0")!);
-    expect(screen.getByRole("button", { name: "Reset" }).title).toBe(
-      `${RESET_TOOLTIP} (0)`,
-    );
   });
 });

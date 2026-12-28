@@ -209,20 +209,7 @@ describe("deriveFigure", () => {
       { id: "b", row: 0, col: 1, rowSpan: 1, colSpan: 1, hidden: true },
     ];
     s.annotations = [
-      {
-        id: "t1",
-        kind: "text",
-        panelId: "b",
-        z: 1,
-        x: 0,
-        y: 0,
-        text: "x",
-        font: "system-ui",
-        sizePt: 12,
-        bold: false,
-        italic: false,
-        color: "#000000",
-      },
+      { id: "t1", kind: "text", panelId: "b", z: 1, x: 0, y: 0, text: "x" },
     ];
     const f = deriveFigure(s, { canvas: CANVAS });
     expect(f.annotations.filter((a) => a.kind !== "letter")).toEqual([]);

@@ -256,6 +256,25 @@ describe("resolveContextMenu", () => {
       }),
     ).toEqual(expected);
   });
+
+  const LETTER: MenuTarget = { kind: "letter", panelId: "p1" };
+  it.each<[string, string[], MenuTarget]>([
+    [
+      "one of several",
+      ["t2", "letter:p1"],
+      { kind: "annotations", annotationIds: ["t2", "letter:p1"] },
+    ],
+    ["the only one", ["letter:p1"], LETTER],
+    ["not among them", ["t2", "letter:p2"], LETTER],
+  ])("a selected letter: %s", (_, selected, expected) => {
+    expect(
+      resolveContextMenu({
+        framedPanelId: null,
+        selectedAnnotationIds: new Set(selected),
+        hits: noAnnotation,
+      }),
+    ).toEqual(expected);
+  });
 });
 
 describe("resolveEscape — one level per press", () => {

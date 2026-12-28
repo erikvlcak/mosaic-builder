@@ -31,7 +31,9 @@ export const TRANSIENT_ACTIONS: ReadonlySet<FigureAction["type"]> = new Set([
   "RESIZE_PANEL_FREEFORM",
   "SET_GUTTER_PX",
   "SET_GUTTER_COLOR",
-  "SET_LETTER_OVERRIDE",
+  "SET_OWN_STYLE",
+  "SCALE_SIZES",
+  "SET_LETTER_TEXT",
   "BULK_UPDATE_ANNOS",
 ]);
 
@@ -48,10 +50,11 @@ interface HistoryControls {
    */
   commit: (this: void) => FigureState;
   /**
-   * `commit` for a pause in the typing. It waits while a label has no words:
-   * they may be about to be written anew.
+   * `commit` for what a pause ends, such as a run of arrow keys. A visit to
+   * Figure settings can have begun since: the run is a step already, and the
+   * visit goes on.
    */
-  commitPause: (this: void) => void;
+  endRun: (this: void) => void;
   /**
    * The state to write into a file while the user may still be typing: without
    * a label that has no words at the moment, which stays in the figure for the
@@ -96,6 +99,11 @@ interface Combined {
    * Used by `commit()` to decide whether the current state has diverged.
    */
   lastCommitted: FigureState;
+  /**
+   * Whether the open edit is a visit to Figure settings. The values can't tell:
+   * a width can pass the one it began with. Says nothing while no edit is open.
+   */
+  isVisit?: boolean;
   /** Here, so that a dispatch right after `setOpenFolders` goes by them. */
   openFolders: readonly string[];
 }
@@ -106,7 +114,8 @@ type CombinedAction =
   | { kind: "undo" }
   | { kind: "revert" }
   | { kind: "redo" }
-  | { kind: "commit"; isPause?: boolean }
+  | { kind: "commit" }
+  | { kind: "endRun" }
   | { kind: "openFolders"; open: readonly string[] }
   | { kind: "everyState"; change: (s: FigureState) => FigureState };
 
@@ -155,6 +164,15 @@ function sealed(c: Combined): Combined {
   return { ...c, state, history, lastCommitted: state };
 }
 
+/** Whether it is a change of Figure settings, which can also move labels. */
+function isFigureWide(before: FigureState, after: FigureState): boolean {
+  return (
+    before.globalStyle !== after.globalStyle ||
+    before.gutterPx !== after.gutterPx ||
+    before.gutterColor !== after.gutterColor
+  );
+}
+
 function combinedReducer(c: Combined, ca: CombinedAction): Combined {
   switch (ca.kind) {
     case "dispatch": {
@@ -170,8 +188,21 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
         };
       }
       if (TRANSIENT_ACTIONS.has(ca.action.type)) {
+        // An arrow key, the wheel or a drag can come while a field of Figure
+        // settings has the caret, and must not go into the step of its visit.
+        const isVisit = isFigureWide(c.state, next);
+        const isOther =
+          c.state !== c.lastCommitted && (c.isVisit ?? false) !== isVisit;
+        if (isOther) {
+          const base = sealed(c);
+          return {
+            ...base,
+            state: figureReducer(base.state, ca.action, c.openFolders),
+            isVisit,
+          };
+        }
         // Apply but don't push.
-        return { ...c, state: next };
+        return { ...c, state: next, isVisit };
       }
       // It takes back what was being edited: nothing has happened.
       if (sameValue(next, c.lastCommitted))
@@ -194,10 +225,9 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
       return { ...c, state, history, lastCommitted: below };
     }
     case "commit":
-      if (ca.isPause && withoutEmptied(c.lastCommitted, c.state) !== c.state) {
-        return c;
-      }
       return sealed(c);
+    case "endRun":
+      return c.isVisit ? c : sealed(c);
     case "revert":
       return c.state === c.lastCommitted ? c : { ...c, state: c.lastCommitted };
     case "undo": {
@@ -246,6 +276,7 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
       const lastCommitted = keep(c.lastCommitted);
       const future = c.history.future.map(keep);
       return {
+        ...c,
         // One object while nothing is uncommitted: `sealed` compares the two.
         state: c.state === c.lastCommitted ? lastCommitted : keep(c.state),
         // A step that only added such images now does nothing, and goes too.
@@ -306,8 +337,8 @@ export function useHistoryReducer(
     () => dispatchCombined({ kind: "commit" }),
     [dispatchCombined],
   );
-  const commitPause = useCallback((): void => {
-    dispatchCombined({ kind: "commit", isPause: true });
+  const endRun = useCallback((): void => {
+    dispatchCombined({ kind: "endRun" });
   }, [dispatchCombined]);
   const current = useCallback(() => latestRef.current.state, []);
   const finished = useCallback((): FigureState => {
@@ -315,9 +346,10 @@ export function useHistoryReducer(
     return withoutEmptied(lastCommitted, state);
   }, []);
   const forFile = useCallback((): FigureState => {
-    dispatchCombined({ kind: "commit", isPause: true });
-    return finished();
-  }, [dispatchCombined, finished]);
+    const file = finished();
+    // A label without words waits for new ones, and its edit stays open.
+    return file === latestRef.current.state ? commit() : file;
+  }, [commit, finished]);
   const insert = useCallback(
     (action: FigureAction): void => {
       dispatchCombined({ kind: "insert", action });
@@ -355,7 +387,7 @@ export function useHistoryReducer(
     revert,
     redo,
     commit,
-    commitPause,
+    endRun,
     forFile,
     finished,
     insert,

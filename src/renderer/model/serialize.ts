@@ -10,7 +10,8 @@
  *     it omits relPath and leaves `filePath` as the only hint. The open folders
  *     get theirs the same way, next to `path`.
  *   - On load: the runtime `pool[]` strips relPath/sha256 — they're not
- *     part of FigureState. Main has resolved the files by then.
+ *     part of FigureState. Main has resolved the files by then. What an element
+ *     can't have in its own style is left out: it would win over the figure's.
  */
 
 import type { FigureState } from "./figure-state";
@@ -21,6 +22,7 @@ import {
   type MosaicFolder,
 } from "./schema";
 import { NO_FOLDERS, openFolder, type FolderSet } from "./folders";
+import { letterOverride, patchedStyle, withStyle } from "./own-style";
 import { isSameOrInTree, pathKey } from "./paths";
 
 export interface ToMosaicInput {
@@ -153,20 +155,19 @@ export function fromMosaicFile(file: MosaicFile): FromMosaicResult {
     heightPx: file.canvas.heightPx,
     background: file.canvas.background,
   };
-  const baseLetters = file.state.globalStyle
-    .letters as FigureState["globalStyle"]["letters"] & {
-    italic?: boolean;
-  };
-  const globalStyle: FigureState["globalStyle"] = {
-    letters: { ...baseLetters, italic: baseLetters.italic ?? false },
-    scalebar: { ...file.state.globalStyle.scalebar },
-  };
   const state: FigureState = {
     ...file.state,
     pool: runtimePool,
-    globalStyle,
-    // Pre-spec-10 files lack `outerGutter`; default to true (the prior behavior).
-    outerGutter: file.state.outerGutter ?? true,
+    annotations: file.state.annotations.map((a) =>
+      withStyle(a, patchedStyle(a.kind, a.style, {})),
+    ),
+    letterOverrides: Object.fromEntries(
+      Object.entries(file.state.letterOverrides).flatMap(([panelId, own]) => {
+        const style = patchedStyle("letter", own.style, {});
+        const override = letterOverride(own.text, style);
+        return override === null ? [] : [[panelId, override]];
+      }),
+    ),
   };
   return { state, canvas };
 }

@@ -47,6 +47,7 @@ export type MenuTarget =
   | { kind: "gap"; row: number; col: number }
   | { kind: "gutter" }
   | { kind: AnnotationMenuKind; annotationId: string }
+  /** Letters among them as `letter:<panel id>`. */
   | { kind: "annotations"; annotationIds: readonly string[] }
   | { kind: "letter"; panelId: string }
   /** Of the file tree, and of "Other images". */

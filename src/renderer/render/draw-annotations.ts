@@ -29,12 +29,18 @@ import type {
   ScaleBarAnnotation,
   StrokeStyle,
 } from "../model/annotations";
-import type { LetterStyle } from "../model/global-style";
+import { isTransparentHex } from "../model/color";
+import {
+  letterLook,
+  scaleBarLook,
+  symbolLook,
+  textLook,
+} from "../model/own-style";
 import type { ImagePoolItem } from "../model/pool";
 import type { PanelRect } from "./coords";
 import type { DrawCtx } from "./draw-figure";
 import { placeScaleBar } from "./scalebar";
-import { fontString, lineHeight, textLines } from "../model/text-size";
+import { fontOf, fontString, lineHeight, textLines } from "../model/text-size";
 import { SYMBOL_LIBRARY_BY_ID } from "../symbols/library";
 
 export interface AnnotationDrawDeps {
@@ -61,10 +67,10 @@ export function drawAnnotations(
         drawLetter(ctx, a, figure, deps);
         break;
       case "text":
-        drawText(ctx, a, deps);
+        drawText(ctx, a, figure, deps);
         break;
       case "symbol":
-        drawSymbol(ctx, a);
+        drawSymbol(ctx, a, figure);
         break;
       case "scalebar":
         drawScaleBar(ctx, a, figure, deps);
@@ -139,16 +145,13 @@ function drawLetter(
   figure: Figure,
   deps: AnnotationDrawDeps,
 ): void {
-  // Per-letter style merge (spec 08): the global style is the base; the
-  // override's `style` patch wins per-field. Layout-bearing fields (corner,
-  // paddingPx, enabled) are NOT overridable per-letter — they belong to the
-  // figure's letter system, not to one label.
-  const baseStyle: LetterStyle = figure.globalStyle.letters;
-  // Render-time check so toggling `enabled` doesn't require a re-derive.
-  if (!baseStyle.enabled) return;
-
-  const overridePatch = figure.letterOverrides?.[letter.panelId]?.style;
-  const style: LetterStyle = mergeLetterStyle(baseStyle, overridePatch);
+  // `enabled` and `paddingPx` are always the figure's: a letter has none of its
+  // own. Checked here so toggling `enabled` doesn't require a re-derive.
+  const style = letterLook(
+    figure.globalStyle,
+    figure.letterOverrides?.[letter.panelId],
+  );
+  if (!style.enabled) return;
 
   const rect = deps.panelRectsById.get(letter.panelId);
   // Orphaned letter (panel was removed but annotation lingers): skip.
@@ -156,12 +159,7 @@ function drawLetter(
 
   // M6: 1pt = 1px in the editor. Task 9 introduces the export-DPI multiplier.
   const sizePx = style.sizePt;
-  ctx.font = fontString({
-    bold: style.bold,
-    italic: style.italic,
-    sizePx,
-    family: style.font,
-  });
+  ctx.font = fontString(fontOf(style));
   // Use canvas-default alphabetic baseline; the corner-anchor math below
   // adds `sizePx` for top corners so the visible top sits at
   // `rect.y + paddingPx`. This matches the plan's spec test.
@@ -200,7 +198,7 @@ function drawLetter(
     }
   }
 
-  if (style.bgColor !== undefined) {
+  if (!isTransparentHex(style.bgColor)) {
     // Pad the background a touch so glyphs don't touch the edge. Top of the
     // text sits at `y - sizePx` (alphabetic baseline → visible top).
     const padX = 2;
@@ -214,7 +212,7 @@ function drawLetter(
     );
   }
 
-  if (style.halo === true) {
+  if (style.halo) {
     drawHalo(ctx, letter.text, x, y, style.color);
   }
   ctx.fillStyle = style.color;
@@ -224,20 +222,17 @@ function drawLetter(
 function drawText(
   ctx: DrawCtx,
   t: TextAnnotation,
+  figure: Figure,
   deps: AnnotationDrawDeps,
 ): void {
   // If the text is anchored to a panel, that panel must still resolve.
   // Figure-global text (panelId undefined) draws unconditionally.
   if (t.panelId !== undefined && !deps.panelRectsById.has(t.panelId)) return;
 
+  const style = textLook(figure.globalStyle, t);
   // 1pt = 1px in M6.
-  const sizePx = t.sizePt;
-  ctx.font = fontString({
-    bold: t.bold,
-    italic: t.italic,
-    sizePx,
-    family: t.font,
-  });
+  const sizePx = style.sizePt;
+  ctx.font = fontString(fontOf(style));
   // Spec: "Anchored at the text's top-left." So (x, y) is the visible top-left.
   ctx.textBaseline = "top";
   ctx.textAlign = "left";
@@ -247,14 +242,14 @@ function drawText(
     y: t.y + i * lineHeight(sizePx),
   }));
 
-  if (t.bgColor !== undefined) {
+  if (!isTransparentHex(style.bgColor)) {
     const padX = 2;
     const padY = 1;
     const textWidth = Math.max(
       ...lines.map(({ text }) => ctx.measureText(text).width),
     );
     const textHeight = (lines.length - 1) * lineHeight(sizePx) + sizePx;
-    ctx.fillStyle = t.bgColor;
+    ctx.fillStyle = style.bgColor;
     ctx.fillRect(
       t.x - padX,
       t.y - padY,
@@ -263,20 +258,21 @@ function drawText(
     );
   }
 
-  if (t.halo === true) {
+  if (style.halo) {
     // All before the first fill, or a line's halo would cover the descenders
     // of the line above it.
-    for (const { text, y } of lines) drawHalo(ctx, text, t.x, y, t.color);
+    for (const { text, y } of lines) drawHalo(ctx, text, t.x, y, style.color);
   }
-  ctx.fillStyle = t.color;
+  ctx.fillStyle = style.color;
   for (const { text, y } of lines) ctx.fillText(text, t.x, y);
 }
 
-function drawSymbol(ctx: DrawCtx, a: SymbolAnnotation): void {
+function drawSymbol(ctx: DrawCtx, a: SymbolAnnotation, figure: Figure): void {
   const def = SYMBOL_LIBRARY_BY_ID.get(a.symbolId);
   if (def === undefined) return;
   // Degenerate; would produce Infinity lineWidth for stroked symbols.
   if (a.sizePx <= 0) return;
+  const style = symbolLook(figure.globalStyle, a);
   ctx.save();
   ctx.translate(a.x, a.y);
   ctx.rotate((a.rotationDeg * Math.PI) / 180);
@@ -290,32 +286,31 @@ function drawSymbol(ctx: DrawCtx, a: SymbolAnnotation): void {
   ctx.translate(-50, -50);
   const path = new Path2D(def.pathD);
 
-  // Stroke-only geometries silently degrade if asked to fill — the picker
-  // UI prevents this combo, but we don't want a broken render if a future
-  // code path constructs an invalid annotation.
-  const wantFill = a.fillMode === "filled" && def.geometry === "closed";
-  const hasHalo = a.halo === true;
-  if (hasHalo) {
-    ctx.strokeStyle = haloColor(a.color);
+  // The figure's fill is for all shapes, also for those without an inside.
+  const wantFill = style.fillMode === "filled" && def.geometry === "closed";
+  if (style.halo) {
+    ctx.strokeStyle = haloColor(style.color);
     ctx.lineJoin = "round";
   }
   if (wantFill) {
-    if (hasHalo) {
+    if (style.halo) {
       ctx.lineWidth = HALO_WIDTH_PX / scale;
       ctx.stroke(path);
     }
-    ctx.fillStyle = a.color;
+    ctx.fillStyle = style.color;
     ctx.fill(path);
-  } else if (a.strokeWidthPx > 0) {
+  } else if (style.strokeWidthPx > 0) {
     // A canvas ignores a width of 0 and would go on with the last one.
-    ctx.setLineDash(dashPatternFor(a.strokeStyle, a.strokeWidthPx, scale));
-    if (hasHalo) {
-      ctx.lineWidth = (a.strokeWidthPx + HALO_WIDTH_PX) / scale;
+    ctx.setLineDash(
+      dashPatternFor(style.strokeStyle, style.strokeWidthPx, scale),
+    );
+    if (style.halo) {
+      ctx.lineWidth = (style.strokeWidthPx + HALO_WIDTH_PX) / scale;
       ctx.stroke(path);
     }
-    ctx.strokeStyle = a.color;
+    ctx.strokeStyle = style.color;
     // Keep on-screen stroke width constant in figure-px regardless of sizePx.
-    ctx.lineWidth = a.strokeWidthPx / scale;
+    ctx.lineWidth = style.strokeWidthPx / scale;
     ctx.stroke(path);
     // Reset so we don't leak dash state to subsequent draws.
     ctx.setLineDash([]);
@@ -361,8 +356,8 @@ function drawScaleBar(
   const image = deps.imagesById.get(panel.imageId);
   if (image === undefined) return;
 
-  const style = figure.globalStyle.scalebar;
-  ctx.font = `${style.sizePt}px ${style.font}`;
+  const style = scaleBarLook(figure.globalStyle, s);
+  ctx.font = fontString(fontOf(style));
   const placed = placeScaleBar(
     s,
     style,
@@ -376,51 +371,19 @@ function drawScaleBar(
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
 
-  if (style.halo === true) {
+  if (style.halo) {
     // Both before the first fill, or the label's halo would lie on the bar.
-    ctx.strokeStyle = haloColor(style.barColor);
+    ctx.strokeStyle = haloColor(style.color);
     ctx.lineWidth = HALO_WIDTH_PX;
     ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
     if (label !== null) {
       drawHalo(ctx, label.text, label.x, label.y, style.color);
     }
   }
-  ctx.fillStyle = style.barColor;
+  ctx.fillStyle = style.color;
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
   if (label === null) return;
-  ctx.fillStyle = style.color;
   ctx.fillText(label.text, label.x, label.y);
-}
-
-/**
- * Merge a per-letter style override patch over the figure's global letter
- * style. Layout fields (`enabled`, `corner`, `paddingPx`) are intentionally
- * NOT overridable per-letter and always come from the global style — keeps
- * letter placement consistent across the figure even when a single letter
- * customizes its appearance.
- */
-export function mergeLetterStyle(
-  base: LetterStyle,
-  patch:
-    | Partial<{
-        color: string;
-        bgColor: string;
-        font: string;
-        sizePt: number;
-        bold: boolean;
-        italic: boolean;
-      }>
-    | undefined,
-): LetterStyle {
-  if (patch === undefined) return base;
-  const out: LetterStyle = { ...base };
-  if (patch.color !== undefined) out.color = patch.color;
-  if (patch.bgColor !== undefined) out.bgColor = patch.bgColor;
-  if (patch.font !== undefined) out.font = patch.font;
-  if (patch.sizePt !== undefined) out.sizePt = patch.sizePt;
-  if (patch.bold !== undefined) out.bold = patch.bold;
-  if (patch.italic !== undefined) out.italic = patch.italic;
-  return out;
 }
 
 // Re-export ResolvedAnnotation in case future callers want the union here.

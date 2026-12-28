@@ -61,6 +61,8 @@ interface Props {
   /** Panel id → its scale bar that is longer than the picture. */
   barsTooLong?: ReadonlyMap<string, string>;
   onPanelBarBadgeClick?: (annotationId: string) => void;
+  /** Panel id → how many labels of its image are out of view. */
+  hiddenLabels: ReadonlyMap<string, number>;
   /** Click on an empty panel's centred browse target — opens the picker. */
   onPanelBrowseClick?: (panelId: string) => void;
   /**
@@ -101,6 +103,7 @@ function GridCellsImpl({
   onPanelScaleBadgeClick,
   barsTooLong,
   onPanelBarBadgeClick,
+  hiddenLabels,
   onPanelBrowseClick,
   onTrackWeightChange,
   onTrackWeightDone,
@@ -237,6 +240,7 @@ function GridCellsImpl({
         const occupied = panel.imageId !== undefined;
         const isHidden = panel.hidden === true;
         const barTooLong = barsTooLong?.get(panel.id);
+        const hiddenCount = hiddenLabels.get(panel.id);
         const browseZone = browseZoneRect(r);
         const refusesDrag = (): boolean =>
           dragSource !== null && !canDropOn(panel.id);
@@ -292,7 +296,7 @@ function GridCellsImpl({
             return;
           }
           // Fires for empty panels too — they can't be dragged but still
-          // need "selected" focus for Unmerge / properties panel.
+          // need "selected" focus for Unmerge and the keys.
           onPanelClick(panel.id);
         }
 
@@ -427,6 +431,20 @@ function GridCellsImpl({
                 >
                   Scale bar too long
                 </button>
+              )}
+              {/* No control, but it takes the mouse for its tooltip. What the
+                  mouse does there bubbles to the panel, as on the image. */}
+              {hiddenCount !== undefined && (
+                <span
+                  className="grid-panel-hidden-labels"
+                  title={
+                    hiddenCount === 1
+                      ? "1 label is hidden, because its spot of the picture is cropped away or out of view."
+                      : `${hiddenCount} labels are hidden, because their spots of the picture are cropped away or out of view.`
+                  }
+                >
+                  {hiddenCount} {hiddenCount === 1 ? "label" : "labels"} hidden
+                </span>
               )}
             </div>
             {!occupied && !isHidden && onPanelBrowseClick !== undefined && (

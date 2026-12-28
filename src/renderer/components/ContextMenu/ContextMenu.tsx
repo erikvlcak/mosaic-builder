@@ -14,9 +14,14 @@ import {
   type SyntheticEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { isWindowSwitch } from "../../hooks/useFieldCommit";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
-import { controlForKey, isNumberStep, isTextEntry } from "./menu-keys";
+import {
+  controlForKey,
+  firstControl,
+  goTo,
+  isNumberStep,
+  isTextEntry,
+} from "./menu-keys";
 import { placeMenu, type Box } from "./place-menu";
 
 interface Menu {
@@ -50,6 +55,8 @@ interface Props {
    * reader, and its items are buttons.
    */
   hasFields?: boolean;
+  /** Starts in its first control instead of on the menu itself. */
+  focusFirst?: boolean;
   onClose: () => void;
   /** Turns what is pending into an undo step; does nothing when all is saved. */
   onSettle?: () => void;
@@ -71,6 +78,7 @@ export function ContextMenu({
   beside,
   label,
   hasFields = false,
+  focusFirst = false,
   onClose,
   onSettle,
   children,
@@ -96,11 +104,13 @@ export function ContextMenu({
     return {
       hasFields,
       settle,
-      /** The end of a visit to a control, unless its caret is still there. */
+      /**
+       * The end of a visit to a list or a color picker, whose field can keep
+       * the focus. One with a caret ends when it is left: the arrows of a number
+       * field send a `change` with every step (one place for settings, design D21).
+       */
       settleChange: (e: Event): void => {
-        // Only for a text field: the color panel of a Mac has the focus itself.
-        if (isTextEntry(e.target) && isWindowSwitch(e.target)) return;
-        settle();
+        if (!isTextEntry(e.target)) settle();
       },
       run: (action: () => void): void => {
         settle();
@@ -153,7 +163,11 @@ export function ContextMenu({
     const el = menuRef.current;
     if (el === null) return;
     const before = document.activeElement;
-    el.focus({ preventScroll: true });
+    // Here and not in the field, whose `autoFocus` would come before this: the
+    // field itself would then be what gets the focus back.
+    const first = focusFirst ? firstControl(el) : null;
+    if (first === null) el.focus({ preventScroll: true });
+    else startIn(first);
     // React swallows the `change` a color input fires when its picker closes,
     // and that is the end of a visit to the picker (D23).
     el.addEventListener("change", menu.settleChange);
@@ -168,7 +182,7 @@ export function ContextMenu({
         before.focus({ preventScroll: true });
       }
     };
-  }, [menu]);
+  }, [menu, focusFirst]);
 
   useLayoutEffect(() => {
     // A change can take the focused control away, and the menu's keys with it.
@@ -216,8 +230,7 @@ export function ContextMenu({
     const next = controlForKey(e.currentTarget, e);
     if (next === null) return;
     e.preventDefault();
-    next.focus();
-    if (next instanceof HTMLInputElement) next.select();
+    goTo(next);
   }
 
   function onBlur(e: FocusEvent<HTMLDivElement>): void {
@@ -266,6 +279,19 @@ export function ContextMenu({
 
 function windowSize(): { windowWidth: number; windowHeight: number } {
   return { windowWidth: window.innerWidth, windowHeight: window.innerHeight };
+}
+
+/** Typing goes on with the words that are there, and replaces a number. */
+function startIn(control: HTMLElement): void {
+  control.focus({ preventScroll: true });
+  if (control instanceof HTMLInputElement && control.type === "number") {
+    control.select();
+  } else if (
+    control instanceof HTMLTextAreaElement ||
+    (control instanceof HTMLInputElement && control.type === "text")
+  ) {
+    control.setSelectionRange(control.value.length, control.value.length);
+  }
 }
 
 function stop(e: SyntheticEvent): void {

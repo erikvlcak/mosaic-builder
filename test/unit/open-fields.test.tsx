@@ -1,16 +1,24 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import type { MosaicApi } from "../../src/preload/api";
+import type { MosaicApi, ReadPathsResult } from "../../src/preload/api";
 import {
   initialFigureState,
   type FigureState,
 } from "../../src/renderer/model/figure-state";
-import { dropFiles, projectOf, stubApi, stubBrowser } from "../helpers/app";
+import {
+  dropFiles,
+  openedImage,
+  projectOf,
+  settled,
+  stubApi,
+  stubBrowser,
+} from "../helpers/app";
 import { App } from "../../src/renderer/App";
 import { sendOverlay } from "../../src/renderer/export/overlay-tiles";
 import { figureReducer } from "../../src/renderer/model/figure-actions";
 import { image, label, placeIntoPanel } from "../helpers/figures";
+import { menu, openMenuOf } from "../helpers/menus";
 
 vi.mock("../../src/renderer/export/overlay-tiles", () => ({
   sendOverlay: vi.fn(() => Promise.resolve()),
@@ -65,7 +73,6 @@ const field = () => screen.queryByTestId<HTMLInputElement>("anno-text-input");
 const rows = () => screen.getByTestId<HTMLInputElement>("grid-rows-input");
 const cols = () => screen.getByTestId<HTMLInputElement>("grid-cols-input");
 const zoom = () => screen.getByTestId<HTMLInputElement>("zoom-pct-input");
-const properties = () => within(screen.getByTestId("properties-panel"));
 const labels = (state = figure()) =>
   state.annotations.flatMap((a) =>
     a.kind === "text" ? [`${a.text} ${a.x},${a.y}`] : [],
@@ -175,7 +182,7 @@ describe("a label that is still being typed", () => {
     startLabel("Control", [100, 100]);
     press(layer(), [600, 420]);
     expect(field()).toBeNull();
-    expect(tool("select").getAttribute("aria-pressed")).toBe("true");
+    expect(tool("text").getAttribute("aria-pressed")).toBe("false");
     expect(labels(await save())).toContain("Control 100,100");
   });
 
@@ -206,27 +213,20 @@ describe("a label that is still being typed", () => {
 
   it("lets a click into the toolbar reach its field", async () => {
     startLabel("Control");
-    const gutter = screen.getByTestId("gutter-px-input");
-    press(gutter);
+    const rows = screen.getByTestId("grid-rows-input");
+    press(rows);
     expect(field()).toBeNull();
-    expect(document.activeElement).toBe(gutter);
+    expect(document.activeElement).toBe(rows);
     expect(labels(await save())).toContain("Control 100,100");
   });
 
-  it("takes the size that is set in the tool's form meanwhile", async () => {
-    startLabel("Control");
-    const size = properties().getByLabelText<HTMLInputElement>("Size (pt)");
-    press(size);
-    expect(field()?.value).toBe("Control");
-    type(size, "24");
-    fireEvent.keyDown(document.body, { key: "h" });
+  it("gets the letters that come before its field has the focus", async () => {
+    press(screen.getByTestId("panel-0-0"), [200, 150]);
+    press(tool("text"));
     press(layer(), [600, 420]);
-    expect(field()).toBeNull();
+    expect(field()).not.toBeNull();
+    fireEvent.keyDown(document.body, { key: "h" });
     const state = await save();
-    expect(state.annotations.at(-1)).toMatchObject({
-      text: "Control",
-      sizePt: 24,
-    });
     expect(state.panels.some((p) => p.transform?.flipH)).toBe(false);
   });
 
@@ -328,12 +328,19 @@ describe("a file that arrives while something is being edited", () => {
   const undo = () => send("menu:undo");
 
   it("leaves a label alone whose words were just cleared", async () => {
-    press(screen.getByTestId("anno-hit-low"), [62, 452]);
-    const words = () => properties().getByLabelText<HTMLInputElement>("Text");
-    type(words(), "");
+    let read = (_: ReadPathsResult): void => {};
+    Object.assign(window.api, {
+      readPaths: () => new Promise((done) => (read = done)),
+    });
     await drop();
+    openMenuOf("anno-hit-low");
+    const words = () =>
+      within(menu() as HTMLElement).getByLabelText<HTMLInputElement>("Text");
+    type(words(), "");
+    read({ folders: [], files: [openedImage("/figs/c.png")], refused: [] });
+    await settled();
     type(words(), "Harvey 1R");
-    act(() => words().blur());
+    fireEvent.keyDown(words(), { key: "Escape" });
     const state = await save();
     expect(labels(state)).toEqual(["Harvey 1R 60,450"]);
     expect(state.pool).toHaveLength(3);

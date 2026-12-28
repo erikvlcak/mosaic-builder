@@ -9,7 +9,7 @@ import {
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import { openInApp, stubBrowser } from "../helpers/app";
 import { figureWithScaleBar, image, label } from "../helpers/figures";
-import { menu } from "../helpers/menus";
+import { chooseForPanel, menu } from "../helpers/menus";
 
 /** 2 × 2: a picture that can't be read, one that is loading, an empty and a hidden panel. */
 const FIGURE = ((): FigureState => {
@@ -41,8 +41,6 @@ const stops = () =>
     "option",
   );
 const focused = () => document.activeElement?.getAttribute("aria-label");
-const title = () =>
-  screen.getByTestId("properties-panel").querySelector("h2, h3")?.textContent;
 const selected = () =>
   stops()
     .filter((stop) => stop.getAttribute("aria-selected") === "true")
@@ -81,6 +79,53 @@ describe("the figure for a screen reader (F-5.32)", () => {
       "Panel C, row 2, column 1: empty",
       "Panel, row 2, column 2: hidden",
     ]);
+  });
+
+  it("says how many labels of an image are out of view, as the image itself does", async () => {
+    const on = (imageId: string, imgU: number, x: number, y: number) => ({
+      ...label(`${imageId}-${imgU}`, x, y),
+      imageId,
+      anchor: { imgU, imgV: 0.5 },
+    });
+    await open({
+      ...FIGURE,
+      panels: FIGURE.panels.map((panel, i) =>
+        i === 0
+          ? {
+              ...panel,
+              transform: {
+                ...DEFAULT_TRANSFORM,
+                crop: { x: 0, y: 0, w: 0.5, h: 1 },
+              },
+            }
+          : panel,
+      ),
+      annotations: [
+        on("broken", 0.9, 350, 150),
+        on("cells", 0.01, 420, 150),
+        on("cells", 0.5, 600, 150),
+        on("cells", 0.99, 780, 150),
+      ],
+    });
+    const said = () =>
+      stops()
+        .slice(0, 2)
+        .map((stop) => stop.getAttribute("aria-label")!.split(": ")[1]);
+    const badges = () =>
+      screen.queryAllByText(/labels? hidden$/).map((el) => el.textContent);
+    expect(said()).toEqual([
+      "broken.png, can't be read, 1 label hidden",
+      "cells.png, loading",
+    ]);
+    expect(badges()).toEqual(["1 label hidden"]);
+
+    // Its left and right edge are out of the panel then.
+    chooseForPanel(screen.getByTestId("panel-0-1"), "Fill");
+    expect(said()[1]).toBe("cells.png, loading, 2 labels hidden");
+    expect(badges()).toEqual(["1 label hidden", "2 labels hidden"]);
+    fireEvent.click(screen.getByTestId("undo-btn"));
+    expect(said()[1]).toBe("cells.png, loading");
+    expect(badges()).toEqual(["1 label hidden"]);
   });
 });
 
@@ -150,10 +195,14 @@ describe("labels by keyboard (F-5.29)", () => {
     return [parseFloat(left), parseFloat(top)];
   };
 
+  const pressedLabels = () =>
+    screen
+      .getAllByRole("button", { name: /^(Text|Letter) “/, pressed: true })
+      .map((stop) => stop.getAttribute("aria-label"));
+
   it("are stops of the Tab key, each of which selects its label", async () => {
     await open();
     tabTo(stopOf("Text “hello”", 1));
-    expect(title()).toBe("Text annotation");
     expect(screen.getByTestId("anno-selection-chrome-high")).toBeTruthy();
     expect(stopOf("Text “hello”", 1).getAttribute("aria-pressed")).toBe("true");
     expect(stopOf("Text “hello”", 0).getAttribute("aria-pressed")).toBe(
@@ -173,25 +222,90 @@ describe("labels by keyboard (F-5.29)", () => {
     expect(spot("low")).toEqual([x, y]);
   });
 
+  it("move in a step of their own when another one was moved just before", async () => {
+    await open();
+    const start = [spot("low"), spot("high")];
+    tabTo(stopOf("Text “hello”", 0));
+    press("ArrowRight");
+    const moved = spot("low");
+    tabTo(stopOf("Text “hello”", 1));
+    press("ArrowRight");
+    undo();
+    expect([spot("low"), spot("high")]).toEqual([moved, start[1]]);
+    undo();
+    expect([spot("low"), spot("high")]).toEqual(start);
+  });
+
   it("a scale bar goes to the corner in that direction", async () => {
     await open(figureWithScaleBar("/figs/cells.png", 200, 100));
     tabTo(stopOf("Scale bar, 50 µm"));
-    const pressedCorner = () =>
-      screen
-        .getAllByRole("button", { pressed: true })
-        .map((el) => el.getAttribute("aria-label") ?? el.textContent)
-        .find((name) => /left|right/i.test(name ?? ""));
-    const before = pressedCorner();
+    /** As its window has it. */
+    function corner(): string | null {
+      press("Enter");
+      const pressed = within(menu() as HTMLElement).getByRole("button", {
+        pressed: true,
+      });
+      press("Escape");
+      return pressed.getAttribute("aria-label");
+    }
+    expect(corner()).toBe("Bottom-right");
     press("ArrowUp");
     press("ArrowLeft");
-    expect(before).not.toBe(pressedCorner());
-    expect(pressedCorner()).toMatch(/top.left/i);
+    expect(corner()).toBe("Top-left");
   });
 
-  it("lets a text be changed after Enter", async () => {
+  it("open their window with Enter, which types nothing, and get the focus back", async () => {
     await open();
     tabTo(stopOf("Text “hello”"));
-    press("Enter");
+    expect(press("Enter")).toBe(false);
+    expect(menu()?.getAttribute("aria-label")).toBe("Text");
+    expect(menu()!.contains(document.activeElement)).toBe(true);
     expect(document.activeElement).toBeInstanceOf(HTMLTextAreaElement);
+    press("Escape");
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(stopOf("Text “hello”"));
+  });
+
+  it("are left alone by Enter after a click", async () => {
+    await open();
+    tabTo(stopOf("Text “hello”"));
+    fireEvent.pointerDown(screen.getByTestId("anno-hit-low"));
+    fireEvent.pointerUp(screen.getByTestId("anno-hit-low"));
+    press("Enter");
+    expect(menu()).toBeNull();
+  });
+
+  it("include the letters, which are selected and opened alike", async () => {
+    await open();
+    const letters = screen.getAllByRole("button", { name: /^Letter “/ });
+    // The fourth panel is hidden.
+    expect(letters.map((stop) => stop.getAttribute("aria-label"))).toEqual([
+      "Letter “A”",
+      "Letter “B”",
+      "Letter “C”",
+    ]);
+    expect(letters.map((stop) => stop.tabIndex)).toEqual([0, 0, 0]);
+    const id = `letter:${FIGURE.panels[1]!.id}`;
+    const place = ({ style: { left, top } }: HTMLElement) => [left, top];
+    expect(place(letters[1]!)).toEqual(
+      place(screen.getByTestId(`anno-hit-${id}`)),
+    );
+    tabTo(letters[1]!);
+    expect(pressedLabels()).toEqual(["Letter “B”"]);
+    expect(press("Enter")).toBe(false);
+    expect(menu()?.getAttribute("aria-label")).toBe("Letter");
+    expect(focused()).toBe("Text");
+  });
+
+  it("have no letters while letters are off", async () => {
+    const { letters } = FIGURE.globalStyle;
+    await open({
+      ...FIGURE,
+      globalStyle: {
+        ...FIGURE.globalStyle,
+        letters: { ...letters, enabled: false },
+      },
+    });
+    expect(screen.queryAllByRole("button", { name: /^Letter “/ })).toEqual([]);
   });
 });

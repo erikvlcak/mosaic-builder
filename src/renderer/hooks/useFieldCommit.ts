@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useRef } from "react";
 
-export interface FieldCommit {
+interface FieldCommit {
   /** Mark a pending edit; (re)starts the debounce window. */
   markDirty: (this: void) => void;
-  /**
-   * Flush any pending edit immediately. Safe no-op when clean. As an `onBlur`
-   * it gets the event, and a switch to another app is then only a pause.
-   */
-  flush: (this: void, blur?: { target: EventTarget }) => void;
+  /** Flush any pending edit immediately. Safe no-op when clean. */
+  flush: (this: void) => void;
 }
 
 /**
@@ -19,47 +16,29 @@ export function isWindowSwitch(field: EventTarget | null): boolean {
 }
 
 /**
- * Wraps `history.commit` so that a burst of field edits collapses into one
- * undo entry. Call `markDirty()` on every change; call `flush()` from
- * `onBlur`/Escape so a quick blur commits without waiting for the timer.
- * `commitPause` is for a pause in the typing, with the caret still in the field.
+ * Wraps `history.endRun` for a burst that nothing ends but a pause, such as a
+ * run of arrow keys on the figure: it becomes one undo entry. A field ends its
+ * entry when it is left (`useFieldVisits`).
  */
 export function useFieldCommit(
   commit: () => void,
   debounceMs = 400,
-  commitPause = commit,
 ): FieldCommit {
-  const dirtyRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const commitRef = useRef(commit);
   commitRef.current = commit;
-  const commitPauseRef = useRef(commitPause);
-  commitPauseRef.current = commitPause;
 
-  const flush = useCallback((blur?: { target: EventTarget }) => {
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    if (!dirtyRef.current) return;
-    if (blur !== undefined && isWindowSwitch(blur.target)) {
-      // Still dirty, for when the field is left.
-      commitPauseRef.current();
-      return;
-    }
-    dirtyRef.current = false;
+  const flush = useCallback(() => {
+    if (timerRef.current === null) return;
+    clearTimeout(timerRef.current);
+    timerRef.current = null;
     commitRef.current();
   }, []);
 
   const markDirty = useCallback(() => {
-    dirtyRef.current = true;
     if (timerRef.current !== null) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      timerRef.current = null;
-      // Still dirty: `flush()` seals what a pause may leave open.
-      commitPauseRef.current();
-    }, debounceMs);
-  }, [debounceMs]);
+    timerRef.current = setTimeout(flush, debounceMs);
+  }, [debounceMs, flush]);
 
   useEffect(() => {
     return () => {

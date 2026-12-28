@@ -3,24 +3,17 @@ import type { Panel } from "./panels";
 import type { Annotation } from "./annotations";
 import { type GlobalAnnoStyle, DEFAULT_GLOBAL_STYLE } from "./global-style";
 import { type GridLayout, uniformLayoutFor } from "./grid-layout";
+import type { NewFigureSettings } from "./new-figure-settings";
+import type { OwnLetterStyle } from "./own-style";
 
 /**
- * Per-letter override shape (spec 08). `text` overrides the derived label
- * from the active pattern; `style` is a sparse patch over `globalStyle.letters`
- * — only the fields the user changed are stored. Both are optional so callers
- * can carry only what they need (text-only overrides are common; style-only
- * overrides exist when the user changes color but keeps the auto label).
+ * What one letter sets itself (spec 08). `text` replaces the derived label of
+ * the active pattern; `style` has only what differs from the figure's letters
+ * (`letterLook`), and is never empty. A letter with neither has no entry.
  */
 export interface LetterOverride {
   text?: string;
-  style?: Partial<{
-    color: string;
-    bgColor: string;
-    font: string;
-    sizePt: number;
-    bold: boolean;
-    italic: boolean;
-  }>;
+  style?: OwnLetterStyle;
 }
 
 /**
@@ -87,13 +80,11 @@ export interface FigureState {
   // ---- M6 ----
   /** Append-only insertion order; rendered in z-then-array order. */
   annotations: Annotation[];
-  /** Figure-wide letter + scale-bar style. */
+  /** What every letter, text, symbol and scale bar follows. */
   globalStyle: GlobalAnnoStyle;
   /**
-   * panelId → per-letter override. `text` overrides the derived label;
-   * `style` is a sparse patch atop `globalStyle.letters`. Empty when no
-   * override has been set; missing keys mean "use derived label + global
-   * style".
+   * panelId → what its letter sets itself. A missing key means "use the
+   * derived label and the figure's style".
    */
   letterOverrides: Record<string, LetterOverride>;
   /** Active label pattern. Default `"uppercase"` (A, B, C…). */
@@ -133,7 +124,10 @@ function defaultPanels(rows: number, cols: number): Panel[] {
   return out;
 }
 
-export function initialFigureState(): FigureState {
+/** With `settings` in place of the app's own ones, when the user saved some. */
+export function initialFigureState(
+  settings: NewFigureSettings | null = null,
+): FigureState {
   return {
     pool: [],
     panels: defaultPanels(2, 2),
@@ -147,6 +141,7 @@ export function initialFigureState(): FigureState {
     letterOverrides: {},
     letterPattern: "uppercase",
     layout: uniformLayoutFor(2, 2),
+    ...settings,
   };
 }
 

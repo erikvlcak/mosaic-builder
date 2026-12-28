@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { MosaicApi } from "../../src/preload/api";
 import {
   initialFigureState,
@@ -8,7 +8,7 @@ import {
 } from "../../src/renderer/model/figure-state";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import { App } from "../../src/renderer/App";
-import { projectOf, stubApi, stubBrowser } from "../helpers/app";
+import { projectOf, settingsOf, stubApi, stubBrowser } from "../helpers/app";
 import { image, label } from "../helpers/figures";
 
 /** 2 × 2, columns 12–394 and 406–788, with two pictures at the top. */
@@ -52,14 +52,14 @@ async function figure(): Promise<FigureState> {
 const first = async () => (await figure()).panels[0]!;
 
 const panel = (at = "0-0") => screen.getByTestId(`panel-${at}`);
-const properties = () => within(screen.getByTestId("properties-panel"));
 const isFraming = () => screen.queryByTestId("frame-chrome") !== null;
 const isPanning = () => screen.queryByText(/^Panning/) !== null;
 const canRedo = () =>
   !screen.getByTestId<HTMLButtonElement>("redo-btn").disabled;
 const undoButton = () => screen.getByTestId("undo-btn");
 const saveButton = () => screen.getByTestId("save-project");
-const outerGutter = () => screen.getByTestId("outer-gutter-toggle");
+const inGutter = (name: string) => settingsOf("Gutter").getByLabelText(name);
+const outerGutter = () => inGutter("Outer gutter");
 
 /** As a browser does it: the press moves the focus. */
 function click(el: HTMLElement): void {
@@ -119,7 +119,7 @@ describe("Space", () => {
   );
 
   it("is a space in a text field", () => {
-    const gutter = screen.getByTestId("gutter-px-input");
+    const gutter = inGutter("Width");
     click(gutter);
     expect(keyDown(" ")).toBe(true);
     expect(isPanning()).toBe(false);
@@ -127,14 +127,9 @@ describe("Space", () => {
 });
 
 describe("after a click on a control that takes no text", () => {
-  const fit = () => properties().getByLabelText<HTMLElement>("Fit");
-
-  it.each([
-    ["Outer gutter", outerGutter],
-    ["Fit", fit],
-  ])("%s, the keys act on the selected picture", async (_, control) => {
+  it("the keys act on the selected picture", async () => {
     click(panel());
-    click(control());
+    click(outerGutter());
     keyDown("r");
     expect((await first()).transform!.rotation).toBe(90);
     keyDown("Enter");
@@ -147,13 +142,17 @@ describe("after a click on a control that takes no text", () => {
     expect((await first()).imageId).toBeUndefined();
   });
 
-  it("a list that was reached with Tab keeps its keys", async () => {
+  it("a list keeps its keys only when it was reached with Tab", async () => {
     click(panel());
-    tabTo(fit());
+    const list = settingsOf("Letters").getByLabelText("Pattern");
+    click(list);
+    keyDown("r");
+    expect((await first()).transform!.rotation).toBe(90);
+    tabTo(list);
     keyDown("r");
     keyDown("Enter");
     expect(isFraming()).toBe(false);
-    expect((await first()).transform!.rotation).toBe(0);
+    expect((await first()).transform!.rotation).toBe(90);
   });
 });
 
@@ -175,7 +174,12 @@ describe("with a label selected", () => {
   it("a click on a picture selects the picture alone", async () => {
     clickLabel();
     click(panel("0-1"));
-    expect(properties().getByText("Selected panel")).toBeDefined();
+    expect(
+      screen.getByRole("option", { selected: true }).getAttribute("aria-label"),
+    ).toMatch(/^Panel B/);
+    expect(
+      screen.queryByRole("button", { name: /^Text “/, pressed: true }),
+    ).toBeNull();
     keyDown("r");
     keyDown("Delete");
     const { panels, annotations } = await figure();

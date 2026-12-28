@@ -9,12 +9,7 @@ interface Props {
   min?: number;
   max?: number;
   step?: number;
-  disabled?: boolean;
-  "data-testid"?: string;
   onChange: (n: number) => void;
-  /** The field was emptied. Without it, the old value comes back on blur. */
-  onClear?: () => void;
-  onBlur?: () => void;
 }
 
 /**
@@ -31,21 +26,30 @@ export function isSpinnerStep(e: ChangeEvent<HTMLInputElement>): boolean {
   return !(e.nativeEvent instanceof InputEvent);
 }
 
-export function NumberField(props: Props): JSX.Element {
+export function NumberField({
+  unit,
+  ...props
+}: Props & { unit?: string }): JSX.Element {
   const id = useId();
+  const input = <NumberInput id={id} {...props} />;
   return (
     <label htmlFor={id} className="field">
       <span className="field-label">{props.label}</span>
-      <NumberInput id={id} {...props} />
+      {unit === undefined ? (
+        input
+      ) : (
+        <span className="field-with-unit">
+          {input} {unit}
+        </span>
+      )}
     </label>
   );
 }
 
-interface InputProps extends Omit<Props, "onBlur"> {
+interface InputProps extends Props {
   id?: string;
-  onBlur?: (() => void) | undefined;
-  className?: string;
-  title?: string;
+  /** Gray without `disabled`, so that it keeps the focus that it has. */
+  isGray?: boolean;
 }
 
 /** The input without a label, for hosts that render their own label row. */
@@ -56,16 +60,10 @@ export function NumberInput({
   min,
   max,
   step = 1,
-  disabled,
   onChange,
-  onClear,
-  onBlur,
   placeholder,
-  className = "input",
-  title,
-  ...rest
+  isGray = false,
 }: InputProps): JSX.Element {
-  const testId = rest["data-testid"];
   // With a minimum of 0.001, the 0 of "0.5" would otherwise turn into 0.001
   // under the caret.
   const [typed, setTyped] = useDraft(value);
@@ -74,22 +72,19 @@ export function NumberInput({
       id={id}
       aria-label={label}
       type="number"
-      className={className}
-      title={title}
+      className="input"
       value={typed ?? value ?? ""}
       placeholder={placeholder}
       step={step}
+      {...(isGray ? { readOnly: true, "aria-disabled": true } : {})}
       // EOPT (exactOptionalPropertyTypes) requires conditional spread for optional DOM attrs;
       // passing min={undefined} is a type error even though the DOM accepts it.
       {...minAttribute(min, step)}
       {...(max !== undefined ? { max } : {})}
-      {...(disabled !== undefined ? { disabled } : {})}
-      {...(testId !== undefined ? { "data-testid": testId } : {})}
       onChange={(e) => {
         const raw = e.currentTarget.value;
         if (raw === "") {
           setTyped(raw);
-          onClear?.();
           return;
         }
         const n = Number(raw);
@@ -102,10 +97,7 @@ export function NumberInput({
         setTyped(raw);
         onChange(clamped);
       }}
-      onBlur={() => {
-        setTyped(null);
-        onBlur?.();
-      }}
+      onBlur={() => setTyped(null)}
     />
   );
 }

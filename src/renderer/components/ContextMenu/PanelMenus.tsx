@@ -18,9 +18,11 @@ import {
   type PanelTransform,
 } from "../../model/panels";
 import { GLYPHS } from "../../platform/shortcuts";
-import { RESET_TITLE, STRETCH_TITLE } from "../Properties/PanelPropertiesForm";
 import type { MenuEnv } from "./DocumentMenu";
 import { MenuButton, MenuDivider, MenuItem, MenuRow } from "./menu-items";
+
+const STRETCH_TITLE =
+  "Stretch — ignore aspect ratio. A scale bar then holds only for horizontal distances.";
 
 const FITS = [
   ["Fit", "contain"],
@@ -73,7 +75,7 @@ export function ImageMenu({
         <MenuButton
           label="Reset"
           shortcut="0"
-          title={RESET_TITLE}
+          title="Reset framing, rotation, flips, fit and crop"
           disabled={!hasTransform(t)}
           onPress={() => dispatch(resetPanelTransform(panelId))}
         />
@@ -166,6 +168,7 @@ export function EmptyPanelMenu({
       <MergeItems panel={panel} env={env} />
       <MenuItem
         label="Hide panel"
+        title="In exports an empty panel is a gray box, and a hidden one leaves its place blank."
         onSelect={() => dispatch(setPanelHidden(panelId, true))}
       />
       <DeletePanel panelId={panelId} dispatch={dispatch} />

@@ -19,6 +19,7 @@ import { type DrawCtx } from "../../src/renderer/render/draw-figure";
 import type { SymbolAnnotation } from "../../src/renderer/model/annotations";
 import type { Figure } from "../../src/renderer/model/types";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
+import type { OwnSymbolStyle } from "../../src/renderer/model/own-style";
 import { SYMBOL_LIBRARY_BY_ID } from "../../src/renderer/symbols/library";
 
 interface Call {
@@ -139,7 +140,10 @@ function figWithSymbol(annotations: Figure["annotations"]): Figure {
 }
 
 describe("drawSymbol", () => {
-  const arrow = (more: Partial<SymbolAnnotation>): SymbolAnnotation => ({
+  const arrow = (
+    own: OwnSymbolStyle,
+    more: Partial<SymbolAnnotation> = {},
+  ): SymbolAnnotation => ({
     id: "s1",
     kind: "symbol",
     z: 0,
@@ -148,12 +152,15 @@ describe("drawSymbol", () => {
     y: 100,
     sizePx: 50,
     rotationDeg: 0,
-    color: "#000000",
-    strokeWidthPx: 4,
-    fillMode: "filled",
-    strokeStyle: "solid",
-    halo: true,
     ...more,
+    style: {
+      color: "#000000",
+      strokeWidthPx: 4,
+      fillMode: "filled",
+      strokeStyle: "solid",
+      halo: true,
+      ...own,
+    },
   });
   // The symbol of 50 px is drawn from a path of 100, so widths are doubled.
   it.each([
@@ -162,9 +169,9 @@ describe("drawSymbol", () => {
     ["outlined", { fillMode: "outlined" as const }, "#FFFFFF", 11, "stroke"],
   ])(
     "the halo of a %s symbol lies under it",
-    (_which, more, color, width, own) => {
+    (_which, style, color, width, own) => {
       const ctx = makeRecorder();
-      drawAnnotations(ctx, figWithSymbol([arrow(more)]), EMPTY_DEPS);
+      drawAnnotations(ctx, figWithSymbol([arrow(style)]), EMPTY_DEPS);
       const painted = ctx.calls.filter(
         (c) => c.op === "stroke" || c.op === "fill",
       );
@@ -183,10 +190,10 @@ describe("drawSymbol", () => {
     ["arrow-filled-right", true, 0],
   ])("%s, mirrored: %s", (symbolId, mirrored, times) => {
     const ctx = makeRecorder();
-    const symbol = arrow({
-      symbolId,
-      ...(mirrored === undefined ? {} : { mirrored }),
-    });
+    const symbol = arrow(
+      {},
+      { symbolId, ...(mirrored === undefined ? {} : { mirrored }) },
+    );
     drawAnnotations(ctx, figWithSymbol([symbol]), EMPTY_DEPS);
     const flips = ctx.calls.filter((c) => c.op === "scale" && c.args[0] === -1);
     expect(flips).toHaveLength(times);
@@ -204,15 +211,37 @@ describe("drawSymbol", () => {
         y: 100,
         sizePx: 50,
         rotationDeg: 0,
-        color: "#112233",
-        strokeWidthPx: 4,
-        fillMode: "filled",
-        strokeStyle: "dashed",
+        style: {
+          color: "#112233",
+          strokeWidthPx: 4,
+          fillMode: "filled",
+          strokeStyle: "dashed",
+          halo: false,
+        },
       },
     ]);
     drawAnnotations(ctx, fig, EMPTY_DEPS);
     expect(ctx.calls.some((c) => c.op === "fill")).toBe(true);
     expect(ctx.calls.some((c) => c.op === "stroke")).toBe(false);
+  });
+
+  it("a symbol without settings has the figure's", () => {
+    const ctx = makeRecorder();
+    const { style: _, ...plain } = arrow({});
+    const fig = figWithSymbol([plain]);
+    const symbols = {
+      ...fig.globalStyle.symbols,
+      fillMode: "outlined" as const,
+      strokeWidthPx: 3,
+      color: "#112233",
+      halo: false,
+    };
+    const globalStyle = { ...fig.globalStyle, symbols };
+    drawAnnotations(ctx, { ...fig, globalStyle }, EMPTY_DEPS);
+    const lines = ctx.calls.filter((c) => c.op === "stroke");
+    expect(lines).toHaveLength(1);
+    // Of 50 px, drawn from a path of 100.
+    expect(lines[0]).toMatchObject({ strokeStyle: "#112233", lineWidth: 6 });
   });
 
   it("draws no line of a width of 0, which a canvas would ignore", () => {
@@ -234,10 +263,13 @@ describe("drawSymbol", () => {
         y: 100,
         sizePx: 50,
         rotationDeg: 0,
-        color: "#112233",
-        strokeWidthPx: 4,
-        fillMode: "outlined",
-        strokeStyle: "solid",
+        style: {
+          color: "#112233",
+          strokeWidthPx: 4,
+          fillMode: "outlined",
+          strokeStyle: "solid",
+          halo: false,
+        },
       },
     ]);
     drawAnnotations(ctx, fig, EMPTY_DEPS);
@@ -257,10 +289,13 @@ describe("drawSymbol", () => {
         y: 100,
         sizePx: 50,
         rotationDeg: 0,
-        color: "#112233",
-        strokeWidthPx: 4,
-        fillMode: "filled",
-        strokeStyle: "solid",
+        style: {
+          color: "#112233",
+          strokeWidthPx: 4,
+          fillMode: "filled",
+          strokeStyle: "solid",
+          halo: false,
+        },
       },
     ]);
     drawAnnotations(ctx, fig, EMPTY_DEPS);
@@ -280,10 +315,13 @@ describe("drawSymbol", () => {
         y: 100,
         sizePx: 50,
         rotationDeg: 0,
-        color: "#112233",
-        strokeWidthPx: 4,
-        fillMode: "outlined",
-        strokeStyle: "solid",
+        style: {
+          color: "#112233",
+          strokeWidthPx: 4,
+          fillMode: "outlined",
+          strokeStyle: "solid",
+          halo: false,
+        },
       },
     ]);
     drawAnnotations(ctx, fig, EMPTY_DEPS);
@@ -304,10 +342,13 @@ describe("drawSymbol", () => {
         y: 100,
         sizePx: 100,
         rotationDeg: 0,
-        color: "#112233",
-        strokeWidthPx: 2,
-        fillMode: "outlined",
-        strokeStyle: "dashed",
+        style: {
+          color: "#112233",
+          strokeWidthPx: 2,
+          fillMode: "outlined",
+          strokeStyle: "dashed",
+          halo: false,
+        },
       },
     ]);
     drawAnnotations(ctx, fig, EMPTY_DEPS);
@@ -334,10 +375,13 @@ describe("drawSymbol", () => {
         y: 100,
         sizePx: 100,
         rotationDeg: 0,
-        color: "#112233",
-        strokeWidthPx: 2,
-        fillMode: "outlined",
-        strokeStyle: "dotted",
+        style: {
+          color: "#112233",
+          strokeWidthPx: 2,
+          fillMode: "outlined",
+          strokeStyle: "dotted",
+          halo: false,
+        },
       },
     ]);
     drawAnnotations(ctx, fig, EMPTY_DEPS);
@@ -359,10 +403,13 @@ describe("drawSymbol", () => {
         y: 100,
         sizePx: 200,
         rotationDeg: 0,
-        color: "#112233",
-        strokeWidthPx: 2,
-        fillMode: "outlined",
-        strokeStyle: "dashed",
+        style: {
+          color: "#112233",
+          strokeWidthPx: 2,
+          fillMode: "outlined",
+          strokeStyle: "dashed",
+          halo: false,
+        },
       },
     ]);
     drawAnnotations(ctx, fig, EMPTY_DEPS);
@@ -384,10 +431,13 @@ describe("drawSymbol", () => {
         y: 80,
         sizePx: 60,
         rotationDeg: 0,
-        color: "#FF0000",
-        strokeWidthPx: 2,
-        fillMode: "filled",
-        strokeStyle: "solid",
+        style: {
+          color: "#FF0000",
+          strokeWidthPx: 2,
+          fillMode: "filled",
+          strokeStyle: "solid",
+          halo: false,
+        },
       },
     ]);
     drawAnnotations(ctx, fig, EMPTY_DEPS);
@@ -410,10 +460,13 @@ describe("drawSymbol", () => {
         y: 0,
         sizePx: 100,
         rotationDeg: 90,
-        color: "#000",
-        strokeWidthPx: 1,
-        fillMode: "filled",
-        strokeStyle: "solid",
+        style: {
+          color: "#000",
+          strokeWidthPx: 1,
+          fillMode: "filled",
+          strokeStyle: "solid",
+          halo: false,
+        },
       },
     ]);
     drawAnnotations(ctx, fig, EMPTY_DEPS);
@@ -434,10 +487,13 @@ describe("drawSymbol", () => {
         y: 100,
         sizePx: 50,
         rotationDeg: 0,
-        color: "#112233",
-        strokeWidthPx: 2,
-        fillMode: "filled",
-        strokeStyle: "solid",
+        style: {
+          color: "#112233",
+          strokeWidthPx: 2,
+          fillMode: "filled",
+          strokeStyle: "solid",
+          halo: false,
+        },
       },
     ]);
     drawAnnotations(ctx, fig, EMPTY_DEPS);
@@ -456,10 +512,13 @@ describe("drawSymbol", () => {
         y: 100,
         sizePx: 0,
         rotationDeg: 0,
-        color: "#112233",
-        strokeWidthPx: 2,
-        fillMode: "filled",
-        strokeStyle: "solid",
+        style: {
+          color: "#112233",
+          strokeWidthPx: 2,
+          fillMode: "filled",
+          strokeStyle: "solid",
+          halo: false,
+        },
       },
     ]);
     drawAnnotations(ctx, fig, EMPTY_DEPS);

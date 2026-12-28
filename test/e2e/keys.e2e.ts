@@ -20,10 +20,13 @@ it("Space presses a button reached with Tab, and moves the view after a click on
   const page = await start();
   page.setDefaultTimeout(5000);
   const rows = page.getByTestId("grid-rows-input");
-  const gutter = page.getByTestId("outer-gutter-toggle");
+  await page.getByRole("button", { name: "Figure settings" }).click();
+  await page.getByRole("button", { name: "Gutter", exact: true }).click();
+  const inGutter = page.getByRole("group", { name: "Gutter" });
+  const gutter = inGutter.getByLabel("Outer gutter");
   const panning = page.getByText(/^Panning/);
 
-  await page.getByTestId("gutter-px-input").click();
+  await inGutter.getByLabel("Width").click();
   while (!(await gutter.evaluate((el) => el === document.activeElement))) {
     await page.keyboard.press("Tab");
   }
@@ -145,6 +148,19 @@ it("a figure can be made with the keyboard alone", async () => {
   await expect.poll(left).toBeGreaterThan(before + 10);
   await page.keyboard.press("Control+z");
   await expect.poll(left).toBeCloseTo(before, 1);
+
+  // Enter opens its window, and no line break gets into the words.
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog", { name: "Text" }).waitFor();
+  await page.keyboard.type(" 2");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => focused(page)).toBe("Text “hello 2”");
+  await tabTo(page, /^Letter “A”/);
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog", { name: "Letter" }).waitFor();
+  await page.keyboard.type("Q");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => focused(page)).toBe("Letter “Q”");
 
   // The Export menu closes behind the focus.
   await page.getByTestId("export-menu-toggle").focus();

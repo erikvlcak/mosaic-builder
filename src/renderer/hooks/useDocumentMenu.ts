@@ -20,7 +20,8 @@ import { isMenuPress } from "../interaction/hit-test";
 import type { MenuHits, MenuTarget } from "../interaction/intents";
 import {
   hitsOfSelection,
-  selectedUserAnnoIds,
+  labelTarget,
+  selectedLabelIds,
   selectionFor,
   targetExists,
   targetRect,
@@ -42,11 +43,13 @@ export interface OpenMenu {
   fx: number;
   fy: number;
   /**
-   * The label, letter, symbol or scale bar it edits, in window coordinates.
+   * What it edits, a label or the box around several, in window coordinates.
    * Where it was when the menu opened: a menu that followed a growing label
    * would move away from the pointer on its "+".
    */
   beside?: Box;
+  /** Whether the user goes on in its first field, and not with the menu. */
+  focusFirst?: boolean;
 }
 
 interface Args {
@@ -75,6 +78,11 @@ export function useDocumentMenu(args: Args): {
   menu: OpenMenu | null;
   /** Opens a menu for an object that isn't on the canvas. */
   openAt: (target: MenuTarget, x: number, y: number) => void;
+  /**
+   * For a double-click or Enter on an annotation or a letter (one place for
+   * settings, design D3). It is about that one, also in a multiple selection.
+   */
+  openLabel: (id: string) => void;
   close: () => void;
   onContextMenu: (e: MouseEvent) => void;
 } {
@@ -103,7 +111,7 @@ export function useDocumentMenu(args: Args): {
     const { state, framedPanelId, selection, onSelect } = s.current;
     const target = resolveContextMenu({
       framedPanelId,
-      selectedAnnotationIds: selectedUserAnnoIds(state, selection),
+      selectedAnnotationIds: selectedLabelIds(state, selection),
       hits,
     });
     if (framedPanelId === null) {
@@ -140,6 +148,23 @@ export function useDocumentMenu(args: Args): {
     [open, resolveAndSelect],
   );
 
+  const openLabel = useCallback(
+    (id: string): void => {
+      const { state, framedPanelId, selection, onSelect } = s.current;
+      const target = labelTarget(id, state);
+      // Frame mode is about the framed image alone.
+      if (target === null || framedPanelId !== null) return;
+      onSelect(selectionFor(target, state, selection));
+      open({
+        target,
+        ...keyboardAnchor(s.current, target),
+        ...besideBox(target, s.current),
+        focusFirst: true,
+      });
+    },
+    [open],
+  );
+
   const { keysEnabled } = args;
   useEffect(() => {
     if (!keysEnabled) return;
@@ -159,7 +184,7 @@ export function useDocumentMenu(args: Args): {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [keysEnabled, open, resolveAndSelect]);
 
-  return { menu, openAt, close, onContextMenu };
+  return { menu, openAt, openLabel, close, onContextMenu };
 }
 
 /**
@@ -219,8 +244,9 @@ function targetMiddle(
 }
 
 /**
- * The menu of a small object would hide just what it changes. A panel is
- * large, and its menu opens at the click like any other.
+ * The menu of a small object, or of several, would hide just what it changes.
+ * Where several leave no room near the click, it opens there after all. A panel
+ * is large, and its menu opens there like any other.
  */
 function opensBeside(target: MenuTarget): boolean {
   switch (target.kind) {
@@ -228,11 +254,11 @@ function opensBeside(target: MenuTarget): boolean {
     case "symbol":
     case "scalebar":
     case "letter":
+    case "annotations":
       return true;
     case "image":
     case "empty-panel":
     case "hidden-panel":
-    case "annotations":
     case "gap":
     case "gutter":
     case "pane":

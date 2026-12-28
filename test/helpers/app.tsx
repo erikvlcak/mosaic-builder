@@ -164,6 +164,22 @@ function entryOf(folder: string, name: string): FolderEntry {
   return { kind: "image", name, path, mime: "image/png", stamp };
 }
 
+const settingsButton = () =>
+  screen.getByRole("button", { name: "Figure settings" });
+
+/** A section of Figure settings in the visible tab, opened where it isn't. */
+export function settingsOf(section: string) {
+  if (settingsButton().getAttribute("aria-pressed") !== "true") {
+    fireEvent.click(settingsButton());
+  }
+  const panel = within(
+    screen.getByRole("complementary", { name: "Figure settings" }),
+  );
+  const title = panel.getByRole("button", { name: section });
+  if (title.getAttribute("aria-expanded") !== "true") fireEvent.click(title);
+  return within(panel.getByRole("group", { name: section }));
+}
+
 const panelElement = () =>
   screen.getByRole("complementary", { name: "Images" });
 

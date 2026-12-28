@@ -9,7 +9,7 @@ import { toMosaicFile } from "../../src/renderer/model/serialize";
 import { CANVAS, image } from "../helpers/figures";
 import { pixelsOf } from "../helpers/image-pixels";
 import { tempDir } from "../helpers/temp-dir";
-import { testedApp } from "../helpers/tested-app";
+import { setFit, testedApp } from "../helpers/tested-app";
 
 const at = tempDir("labels");
 const { start, chooseFromMenu, answerDialogs } = testedApp(() =>
@@ -91,7 +91,7 @@ it("stay on their picture, and are hidden while their spot is out of view", asyn
 
   await page.getByTestId("anno-tool-text").click();
   await layer.click({ position: point(16, 150) });
-  await page.getByTestId("anno-text-input").waitFor();
+  await page.locator("[data-testid=anno-text-input]:focus").waitFor();
   await page.keyboard.type("Mitochondria, stained");
   await page.keyboard.press("Enter");
   await expect.poll(() => labels.count()).toBe(1);
@@ -107,18 +107,54 @@ it("stay on their picture, and are hidden while their spot is out of view", asyn
   expect(right).toBeLessThan(0.497);
 
   // Filled, the panel shows the middle of the picture only.
-  const note = page.getByTestId("labels-out-of-view");
-  await page.getByLabel("Fit", { exact: true }).selectOption("cover");
-  await note.waitFor();
-  expect(await labels.count()).toBe(0);
+  await setFit(page, white, "Fill");
+  await expect.poll(() => labels.count()).toBe(0);
+  const badge = page.getByText("1 label hidden", { exact: true });
+  const box = (await badge.boundingBox())!;
+  // The layer of the labels lies over the image, and would keep the tooltip.
+  const tooltip = await page.evaluate(
+    ([x, y]) => (document.elementFromPoint(x, y) as HTMLElement).title,
+    [box.x + box.width / 2, box.y + box.height / 2] as const,
+  );
+  expect(tooltip).toMatch(/^1 label is hidden, because its spot/);
   const [none] = await exported("filled.png");
   expect(none).toBe(1);
 
   await page.getByTestId("undo-btn").click();
-  await note.waitFor({ state: "detached" });
-  await labels.first().click();
+  await expect.poll(() => labels.count()).toBe(1);
+  expect(await badge.count()).toBe(0);
   await page.getByTestId("redo-btn").click();
   await expect.poll(() => labels.count()).toBe(0);
-  // It was selected, but nobody sees what Delete would take out.
-  await note.waitFor();
+});
+
+it("a double-click on a shape in the gallery only chooses it", async () => {
+  const page = await start();
+  page.setDefaultTimeout(5000);
+  const symbols = page.locator(
+    '[data-testid^="anno-hit-"]:not([data-testid*="letter"])',
+  );
+  const tool = page.getByRole("button", { name: "Symbol ▾", exact: true });
+  const gallery = page.getByRole("dialog", { name: "Choose a symbol" });
+  const circle = gallery.getByRole("button", { name: "Circle", exact: true });
+  await tool.click();
+  const { x, y, width, height } = (await circle.boundingBox())!;
+  const spot = [x + width / 2, y + height / 2] as const;
+
+  await page.mouse.dblclick(...spot);
+  await gallery.waitFor({ state: "detached" });
+  // The figure lies below the shape, or the second click would prove nothing.
+  const below = await page.evaluate(
+    ([left, top]) =>
+      document
+        .elementFromPoint(left, top)
+        ?.closest('[data-testid="annotation-layer"]') != null,
+    spot,
+  );
+  expect(below).toBe(true);
+  expect(await symbols.count()).toBe(0);
+  expect(await tool.getAttribute("aria-pressed")).toBe("true");
+
+  await page.mouse.click(...spot);
+  await expect.poll(() => symbols.count()).toBe(1);
+  expect(await tool.getAttribute("aria-pressed")).toBe("false");
 });

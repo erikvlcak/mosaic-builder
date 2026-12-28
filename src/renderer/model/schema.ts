@@ -20,9 +20,20 @@ import type { FigureState } from "./figure-state";
 import type { ImagePoolItem } from "./pool";
 import { assertPanelsValid, type Panel } from "./panels";
 import type { GridLayout } from "./grid-layout";
+import { SYMBOL_SIZE_LIMITS } from "./annotations";
+import {
+  DEFAULT_GLOBAL_STYLE,
+  type GlobalAnnoStyle,
+  type LetterStyle,
+  type ScaleBarStyle,
+  type SymbolStyle,
+  type TextStyle,
+} from "./global-style";
+import type { NewFigureSettings } from "./new-figure-settings";
+import { OWN_FIELDS, type StyledKind } from "./own-style";
 import { messageOf } from "./message-of";
 
-export const CURRENT_SCHEMA_VERSION = 5;
+export const CURRENT_SCHEMA_VERSION = 6;
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -80,6 +91,53 @@ function isInt(x: unknown): x is number {
 function isHex(x: unknown): x is string {
   return isStr(x) && /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(x);
 }
+
+function isBool(x: unknown): x is boolean {
+  return typeof x === "boolean";
+}
+
+const isPositive = (x: unknown): boolean => isNum(x) && x > 0;
+const isNotNegative = (x: unknown): boolean => isNum(x) && x >= 0;
+const isOneOf =
+  (...values: string[]) =>
+  (x: unknown): boolean =>
+    isStr(x) && values.includes(x);
+
+const isLetterPattern = isOneOf(
+  "uppercase",
+  "lowercase",
+  "numeric",
+  "uppercase-paren",
+  "uppercase-bracket",
+  "rowcol-mixed",
+);
+
+type StyleField =
+  | keyof LetterStyle
+  | keyof TextStyle
+  | keyof SymbolStyle
+  | keyof ScaleBarStyle;
+
+/** A setting has the same values in every section and in every element. */
+const STYLE_CHECKS: Record<StyleField, (x: unknown) => boolean> = {
+  enabled: isBool,
+  font: isStr,
+  sizePt: isPositive,
+  bold: isBool,
+  italic: isBool,
+  color: isHex,
+  bgColor: isHex,
+  halo: isBool,
+  corner: isOneOf("tl", "tr", "bl", "br"),
+  paddingPx: isNotNegative,
+  fillMode: isOneOf("filled", "outlined"),
+  strokeStyle: isOneOf("solid", "dashed", "dotted"),
+  strokeWidthPx: isNotNegative,
+  newSizePx: (x) =>
+    isNum(x) && x >= SYMBOL_SIZE_LIMITS.min && x <= SYMBOL_SIZE_LIMITS.max,
+  thicknessPx: isPositive,
+  showLabel: isBool,
+};
 
 function err<T>(msg: string): Result<T> {
   return { ok: false, error: msg };
@@ -238,24 +296,11 @@ function validateAnnotations(
       return err(`${path}[${i}].imageId`);
     const k = a.kind;
     if (k === "text") {
-      if (
-        !isNum(a.x) ||
-        !isNum(a.y) ||
-        !isStr(a.text) ||
-        !isStr(a.font) ||
-        !isNum(a.sizePt) ||
-        typeof a.bold !== "boolean" ||
-        typeof a.italic !== "boolean" ||
-        !isStr(a.color)
-      ) {
+      if (!isNum(a.x) || !isNum(a.y) || !isStr(a.text)) {
         return err(`${path}[${i}]: malformed text annotation`);
       }
       if (a.anchor !== undefined && !isImageAnchor(a.anchor)) {
         return err(`${path}[${i}].anchor`);
-      }
-      // Halo is optional (UI/UX refresh); absent ⇒ off. Present-and-wrong is rejected.
-      if (a.halo !== undefined && typeof a.halo !== "boolean") {
-        return err(`${path}[${i}].halo`);
       }
     } else if (k === "symbol") {
       if (
@@ -264,33 +309,15 @@ function validateAnnotations(
         !isNum(a.y) ||
         !isNum(a.sizePx) ||
         a.sizePx <= 0 ||
-        !isNum(a.rotationDeg) ||
-        !isStr(a.color) ||
-        !isNum(a.strokeWidthPx) ||
-        a.strokeWidthPx < 0
+        !isNum(a.rotationDeg)
       ) {
         return err(`${path}[${i}]: malformed symbol annotation`);
-      }
-      if (a.halo !== undefined && typeof a.halo !== "boolean") {
-        return err(`${path}[${i}].halo`);
       }
       if (a.anchor !== undefined && !isImageAnchor(a.anchor)) {
         return err(`${path}[${i}].anchor`);
       }
       if (a.mirrored !== undefined && typeof a.mirrored !== "boolean") {
         return err(`${path}[${i}].mirrored`);
-      }
-      if (a.fillMode !== "filled" && a.fillMode !== "outlined") {
-        return err(`${path}[${i}].fillMode: must be 'filled' or 'outlined'`);
-      }
-      if (
-        a.strokeStyle !== "solid" &&
-        a.strokeStyle !== "dashed" &&
-        a.strokeStyle !== "dotted"
-      ) {
-        return err(
-          `${path}[${i}].strokeStyle: must be 'solid'|'dashed'|'dotted'`,
-        );
       }
     } else if (k === "scalebar") {
       if (
@@ -305,6 +332,8 @@ function validateAnnotations(
     } else {
       return err(`${path}[${i}].kind: must be text|symbol|scalebar`);
     }
+    const style = validateOwnStyle(a.style, k, `${path}[${i}].style`);
+    if (!style.ok) return style;
   }
   return { ok: true, value: x as FigureState["annotations"] };
 }
@@ -318,63 +347,32 @@ function validateGlobalStyle(
   path: string,
 ): Result<FigureState["globalStyle"]> {
   if (!isObj(x)) return err(`${path}: expected object`);
-  const l = x.letters;
-  if (!isObj(l)) return err(`${path}.letters: expected object`);
-  if (typeof l.enabled !== "boolean") return err(`${path}.letters.enabled`);
-  if (
-    !isStr(l.font) ||
-    !isNum(l.sizePt) ||
-    !isHex(l.color) ||
-    !isNum(l.paddingPx) ||
-    typeof l.bold !== "boolean"
-  ) {
-    return err(`${path}.letters: malformed`);
-  }
-  // Italic is added in spec 08; pre-spec-08 files lack the field. Loader
-  // defaults missing values to false. Reject only if it's present-and-wrong.
-  if (l.italic !== undefined && typeof l.italic !== "boolean") {
-    return err(`${path}.letters.italic`);
-  }
-  // Halo is added in the UI/UX refresh; pre-halo files lack it (absent ⇒ off).
-  // Reject only if it's present-and-wrong so old files stay pixel-identical.
-  if (l.halo !== undefined && typeof l.halo !== "boolean") {
-    return err(`${path}.letters.halo`);
-  }
-  if (l.bgColor !== undefined && !isHex(l.bgColor))
-    return err(`${path}.letters.bgColor`);
-  if (
-    l.corner !== "tl" &&
-    l.corner !== "tr" &&
-    l.corner !== "bl" &&
-    l.corner !== "br"
-  ) {
-    return err(`${path}.letters.corner`);
-  }
-  const s = x.scalebar;
-  if (!isObj(s)) return err(`${path}.scalebar: expected object`);
-  if (
-    !isStr(s.font) ||
-    !isNum(s.sizePt) ||
-    !isHex(s.color) ||
-    !isHex(s.barColor) ||
-    !isNum(s.thicknessPx) ||
-    !isNum(s.paddingPx) ||
-    typeof s.showLabel !== "boolean"
-  ) {
-    return err(`${path}.scalebar: malformed`);
-  }
-  if (s.halo !== undefined && typeof s.halo !== "boolean") {
-    return err(`${path}.scalebar.halo`);
-  }
-  if (
-    s.corner !== "tl" &&
-    s.corner !== "tr" &&
-    s.corner !== "bl" &&
-    s.corner !== "br"
-  ) {
-    return err(`${path}.scalebar.corner`);
+  const sections = Object.keys(
+    DEFAULT_GLOBAL_STYLE,
+  ) as (keyof GlobalAnnoStyle)[];
+  for (const section of sections) {
+    const style = x[section];
+    if (!isObj(style)) return err(`${path}.${section}: expected object`);
+    const wrong = (
+      Object.keys(DEFAULT_GLOBAL_STYLE[section]) as StyleField[]
+    ).find((field) => !STYLE_CHECKS[field](style[field]));
+    if (wrong !== undefined) return err(`${path}.${section}.${wrong}`);
   }
   return { ok: true, value: x as unknown as FigureState["globalStyle"] };
+}
+
+/** What an element sets itself. An absent setting follows the figure. */
+function validateOwnStyle(
+  x: unknown,
+  kind: StyledKind,
+  path: string,
+): Result<unknown> {
+  if (x === undefined) return { ok: true, value: x };
+  if (!isObj(x)) return err(`${path}: expected object`);
+  const wrong = OWN_FIELDS[kind].find(
+    (field) => x[field] !== undefined && !STYLE_CHECKS[field](x[field]),
+  );
+  return wrong === undefined ? { ok: true, value: x } : err(`${path}.${wrong}`);
 }
 
 /**
@@ -413,13 +411,8 @@ export function validateMosaicFile(x: unknown): Result<MosaicFile> {
     return err("state.rows: 1..10");
   if (!isInt(st.cols) || st.cols < 1 || st.cols > 10)
     return err("state.cols: 1..10");
-  if (!isInt(st.gutterPx) || st.gutterPx < 0)
-    return err("state.gutterPx: non-negative int");
-  if (!isHex(st.gutterColor)) return err("state.gutterColor");
-  // Absent in files from before the toggle: the loader takes true.
-  if (st.outerGutter !== undefined && typeof st.outerGutter !== "boolean") {
-    return err("state.outerGutter: expected boolean");
-  }
+  const settings = validateFigureSettings(st, "state");
+  if (!settings.ok) return settings;
 
   const pool = validatePool(st.pool, "state.pool");
   if (!pool.ok) return pool;
@@ -427,8 +420,6 @@ export function validateMosaicFile(x: unknown): Result<MosaicFile> {
   if (!panels.ok) return panels;
   const ann = validateAnnotations(st.annotations, "state.annotations");
   if (!ann.ok) return ann;
-  const gs = validateGlobalStyle(st.globalStyle, "state.globalStyle");
-  if (!gs.ok) return gs;
 
   if (!isObj(st.letterOverrides))
     return err("state.letterOverrides: expected object");
@@ -442,33 +433,12 @@ export function validateMosaicFile(x: unknown): Result<MosaicFile> {
     if (ov.text !== undefined && !isStr(ov.text)) {
       return err(`state.letterOverrides.${k}.text`);
     }
-    if (ov.style !== undefined) {
-      if (!isObj(ov.style))
-        return err(`state.letterOverrides.${k}.style: expected object`);
-      const s = ov.style;
-      if (s.color !== undefined && !isHex(s.color))
-        return err(`state.letterOverrides.${k}.style.color`);
-      if (s.bgColor !== undefined && !isHex(s.bgColor))
-        return err(`state.letterOverrides.${k}.style.bgColor`);
-      if (s.font !== undefined && !isStr(s.font))
-        return err(`state.letterOverrides.${k}.style.font`);
-      if (s.sizePt !== undefined && !isNum(s.sizePt))
-        return err(`state.letterOverrides.${k}.style.sizePt`);
-      if (s.bold !== undefined && typeof s.bold !== "boolean")
-        return err(`state.letterOverrides.${k}.style.bold`);
-      if (s.italic !== undefined && typeof s.italic !== "boolean")
-        return err(`state.letterOverrides.${k}.style.italic`);
-    }
-  }
-  if (
-    st.letterPattern !== "uppercase" &&
-    st.letterPattern !== "lowercase" &&
-    st.letterPattern !== "numeric" &&
-    st.letterPattern !== "uppercase-paren" &&
-    st.letterPattern !== "uppercase-bracket" &&
-    st.letterPattern !== "rowcol-mixed"
-  ) {
-    return err("state.letterPattern: invalid");
+    const style = validateOwnStyle(
+      ov.style,
+      "letter",
+      `state.letterOverrides.${k}.style`,
+    );
+    if (!style.ok) return style;
   }
   const layout = validateLayout(st.layout, "state.layout", st.rows, st.cols);
   if (!layout.ok) return layout;
@@ -478,6 +448,28 @@ export function validateMosaicFile(x: unknown): Result<MosaicFile> {
   }
 
   return { ok: true, value: x as unknown as MosaicFile };
+}
+
+/**
+ * What is about the figure as a whole. The settings that are stored for new
+ * figures go through it too, so that no figure starts with one that its file
+ * couldn't hold.
+ */
+export function validateFigureSettings(
+  x: unknown,
+  path: string,
+): Result<NewFigureSettings> {
+  if (!isObj(x)) return err(`${path}: expected object`);
+  if (!isInt(x.gutterPx) || x.gutterPx < 0)
+    return err(`${path}.gutterPx: non-negative int`);
+  if (!isHex(x.gutterColor)) return err(`${path}.gutterColor`);
+  if (!isBool(x.outerGutter))
+    return err(`${path}.outerGutter: expected boolean`);
+  const style = validateGlobalStyle(x.globalStyle, `${path}.globalStyle`);
+  if (!style.ok) return style;
+  if (!isLetterPattern(x.letterPattern))
+    return err(`${path}.letterPattern: invalid`);
+  return { ok: true, value: x as unknown as NewFigureSettings };
 }
 
 function validateFolders(x: unknown, path: string): Result<MosaicFolder[]> {

@@ -1,12 +1,13 @@
-import { setLetterOverride } from "../../model/figure-actions";
+import { setLetterText } from "../../model/figure-actions";
+import { LETTER_PREFIX } from "../../model/own-style";
 import { labelForPattern } from "../../render/letters";
-import { withLetterStyle, withLetterText } from "../Properties/LetterAnnoForm";
-import { ColorField } from "../Properties/inputs/ColorField";
 import { TextField } from "../Properties/inputs/TextField";
+import { AllOfKindItems } from "./AnnotationMenus";
 import type { MenuEnv } from "./DocumentMenu";
-import { MenuDivider, MenuFields, MenuItem } from "./menu-items";
+import { MenuFields } from "./menu-items";
+import { OwnStyleItems } from "./OwnStyleItems";
 
-/** A panel letter's menu (right-click menu, design D17). */
+/** A panel letter's menu (one place for settings, design D8). */
 export function LetterMenu({
   panelId,
   env,
@@ -18,6 +19,7 @@ export function LetterMenu({
   const panel = state.panels.find((p) => p.id === panelId);
   if (panel === undefined) return null;
   const override = state.letterOverrides[panelId];
+  const id = LETTER_PREFIX + panelId;
   return (
     <>
       <MenuFields>
@@ -30,31 +32,11 @@ export function LetterMenu({
             state.cols,
             state.letterPattern,
           )}
-          onChange={(text) =>
-            dispatch(setLetterOverride(panelId, withLetterText(override, text)))
-          }
-        />
-        <ColorField
-          label="Color"
-          value={override?.style?.color ?? state.globalStyle.letters.color}
-          onChange={(color) =>
-            dispatch(
-              setLetterOverride(panelId, withLetterStyle(override, { color })),
-            )
-          }
+          onChange={(text) => dispatch(setLetterText(panelId, text))}
         />
       </MenuFields>
-      <MenuItem
-        label="Reset this letter"
-        disabled={override === undefined}
-        onSelect={() => dispatch(setLetterOverride(panelId, null))}
-      />
-      <MenuDivider />
-      <MenuItem
-        label="Style for all letters…"
-        onSelect={() => env.onOpenStyle("letters")}
-      />
-      <MenuItem label="Hide all letters" onSelect={env.onHideLetters} />
+      <OwnStyleItems kind="letter" id={id} env={env} />
+      <AllOfKindItems kind="letter" ids={[id]} env={env} />
     </>
   );
 }

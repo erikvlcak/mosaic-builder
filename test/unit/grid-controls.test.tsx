@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { useState } from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { GridControls } from "../../src/renderer/components/Toolbar/GridControls";
@@ -7,14 +6,8 @@ import { GridControls } from "../../src/renderer/components/Toolbar/GridControls
 const defaults = {
   rows: 2,
   cols: 2,
-  gutterPx: 12,
-  gutterColor: "#FFFFFF",
-  outerGutter: true,
   onChangeRows: () => {},
   onChangeCols: () => {},
-  onChangeGutterPx: () => {},
-  onChangeGutterColor: () => {},
-  onChangeOuterGutter: () => {},
 };
 
 // A smaller grid takes images out of the figure, and 10 begins with a 1.
@@ -59,74 +52,11 @@ describe.each([
   });
 });
 
-describe("GridControls: the gutter width", () => {
-  function RoundedGutter(): JSX.Element {
-    const [px, setPx] = useState(12);
-    return (
-      <>
-        <button onClick={() => setPx(12)}>Undo</button>
-        <span>Now {px}</span>
-        <GridControls
-          {...defaults}
-          gutterPx={px}
-          onChangeGutterPx={(n) => setPx(Math.round(n))}
-        />
-      </>
-    );
-  }
-
-  it("keeps what is typed while the figure rounds it, until an Undo", () => {
-    render(<RoundedGutter />);
-    const input = screen.getByTestId<HTMLInputElement>("gutter-px-input");
-    const type = (value: string): void => {
-      fireEvent.input(input, { target: { value } });
-      expect(input.value).toBe(value);
-    };
-    type("");
-    expect(screen.getByText("Now 12")).toBeTruthy();
-    type("2.5");
-    expect(screen.getByText("Now 3")).toBeTruthy();
-    fireEvent.click(screen.getByText("Undo"));
-    expect(input.value).toBe("12");
-    type("2.5");
-    fireEvent.blur(input);
-    expect(input.value).toBe("3");
-  });
-});
-
-describe("GridControls — Reset to uniform grid (spec 11)", () => {
-  it("hides the Reset button when layout is uniform", () => {
-    render(
-      <GridControls
-        {...defaults}
-        layoutKind="uniform"
-        onResetUniform={() => {}}
-      />,
-    );
-    expect(screen.queryByTestId("reset-uniform-grid")).toBeNull();
-  });
-
-  it("shows the Reset button when layout is free", () => {
-    render(
-      <GridControls
-        {...defaults}
-        layoutKind="free"
-        onResetUniform={() => {}}
-      />,
-    );
-    expect(screen.getByTestId("reset-uniform-grid")).toBeTruthy();
-  });
-
-  it("clicking Reset calls onResetUniform", () => {
-    const onResetUniform = vi.fn();
-    render(
-      <GridControls
-        {...defaults}
-        layoutKind="free"
-        onResetUniform={onResetUniform}
-      />,
-    );
-    fireEvent.click(screen.getByTestId("reset-uniform-grid"));
-    expect(onResetUniform).toHaveBeenCalledTimes(1);
-  });
+it("holds nothing about the gutter, and no Reset grid (D15)", () => {
+  render(<GridControls {...defaults} />);
+  expect(
+    screen
+      .getByTestId("grid-controls")
+      .querySelectorAll("input, select, button"),
+  ).toHaveLength(2);
 });

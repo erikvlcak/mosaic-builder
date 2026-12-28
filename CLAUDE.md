@@ -22,7 +22,7 @@ pnpm dev         # Vite + Electron with HMR (vite-plugin-electron)
 pnpm typecheck   # tsc -b across the 4 project refs
 pnpm test        # vitest run (single pass)
 pnpm test:watch
-pnpm test:e2e    # builds, then drives the real app; opens windows (~45 s)
+pnpm test:e2e    # builds, then drives the real app; opens windows (~90 s)
 pnpm lint        # eslint --max-warnings 0  (zero-warning policy)
 pnpm format      # prettier --write .
 pnpm build       # tsc -b && vite build (preps dist/ + dist-electron/)
@@ -93,8 +93,9 @@ needs an end too (`atMost`). `fs.watch` opens its folder on the main thread, so
 ### Renderer architecture
 
 `App.tsx` is only a shell: top bar, tab strip, theme, toasts, the one
-subscription to menu and app events, and what all tabs share of the left panel
-(its width, the recent folders, the previews). Each open figure is a
+subscription to menu and app events, and what all tabs share: the left panel's
+width, recent folders and previews, and which sections of Figure settings are
+open (`hooks/useFigureSettings.ts`). Each open figure is a
 **`DocumentView.tsx`** with its own reducer, undo history, zoom, selection and
 tool. **All of them stay mounted**; background tabs are `display: none` (see
 "Background tabs" below). `tabs/useTabs.ts` owns the tab list and every tab
@@ -133,6 +134,19 @@ Key modules (all under `src/renderer/`):
   (`isTreeFile`). Any other file keeps at most one image without a panel, and
   none while a panel shows it. **No caller removes one, or checks the folders
   itself.**
+
+- **`model/own-style.ts`** — the look of a letter, text, symbol or scale bar is
+  the figure's shared style (`globalStyle`), with what that one sets itself
+  (`style`): an absent field follows the figure, so "none" and "off" are stored
+  (`TRANSPARENT_HEX`, `false`). Whoever draws, measures or shows one asks
+  `letterLook`, `textLook`, `symbolLook` or `scaleBarLook`, **never its
+  `style`**. Two things take the `style` as it is: what changes one, such as a
+  drag or Duplicate, because a looked-up value written back would no longer
+  follow, and what asks whether a setting is its own, such as a Reset. A new
+  setting also needs what no type asks for: `OWN_FIELDS`, if a single one can
+  have it, its row in `FigureSettings.tsx`, the check of the colors in
+  `SET_GLOBAL_STYLE`, and `sameFont` (`relocate-anno.ts`), if it changes how
+  large a text is.
 
 - **`model/figure-derivations.ts`** — `deriveFigure(state, opts)` produces
   the immutable `Figure` shape consumed by render code: turns panels into
@@ -178,19 +192,23 @@ Key modules (all under `src/renderer/`):
   are rounded to whole pixels.
 
 - **`state/use-history-reducer.ts`** — wraps `figureReducer` with undo/redo.
-  **Transient actions (`TRANSIENT_ACTIONS`: canvas drags, and the annotation,
-  letter, style and gutter fields) mutate state without pushing history.**
+  **Transient actions (`TRANSIENT_ACTIONS`: canvas drags, and fields that change
+  the figure with every key) mutate state without pushing history.**
   Call `history.commit()` on `pointerup`/blur to seal a drag/edit into one
   undo step. `RESET_TO_STATE` (project load) clears history wholesale.
-  Any other action seals an open edit as a step of its own first.
+  Any other action seals an open edit as a step of its own first, and so does a
+  transient one when only one of the two is about the whole figure
+  (`isFigureWide`): a label can be moved while Figure settings has the caret.
   Capped at `MAX_HISTORY = 50` entries (`state/history.ts`). It also hands the
   reducer the open folders (`setOpenFolders`), which are no part of
   `FigureState`.
 
-- **`hooks/useFieldCommit.ts`** — debounced commit helper for property-form
-  inputs; pairs with the transient-action pattern above. A change that is
-  complete at once (a toggle, a select) calls `markDirty()`, then `flush()`:
-  `flush()` alone does nothing.
+- **`hooks/useFieldVisits.ts`** — one visit to a field is one undo step, however
+  long it takes. Figure settings has it around its fields, and `ContextMenu` does
+  the same for those of a menu. What is complete at once (a toggle, a select) is
+  a step of its own. `hooks/useFieldCommit.ts`, where a pause ends the step, is
+  only for a run of arrow keys on the figure. What a pause ends calls
+  `history.endRun`, never `commit`, which would cut a visit begun since in two.
 
 - **`hooks/useOpenFields.tsx`** — for a field whose text waits for Enter or for
   the field to be left (a new label, Rows and Columns, the zoom). It registers
@@ -321,7 +339,9 @@ element (`data-handle-of`). One DOM owner per global gesture:
 - **`hooks/useDocumentMenu.ts`** — the canvas pane's `contextmenu` and
   Shift+F10: selects the object and opens its menu. On a Mac, Ctrl+click is
   a right-click but arrives as button 0, so ask `isMenuPress`, not `button`.
-  In the left panel, `components/FileTree/FilePanel.tsx` owns both.
+  In the left panel, `components/FileTree/FilePanel.tsx` owns both. The hook's
+  `openLabel` is for a double-click or Enter on a label or a letter: the same
+  menu, with the first field focused.
 - **`interaction/InteractionContext.tsx`** — `useSpaceHeld()`.
   Object-local `pointerdown` handlers early-return when Space is held so
   the hand tool always wins.
@@ -354,7 +374,8 @@ components own no gestures: `FrameChrome` (scrim + chip + zoom readout),
 (`hintFor` is a pure projection of the interaction state). `⌘+`/`⌘−`/
 `⌘0`/`⌘1` are single-bound to the View menu (MENU_EVENTS → canvas zoom;
 no Electron zoom roles, no in-page keydown binding). Placement tools are
-one-shot stamps (auto-return to Select; `Shift`+place keeps them armed).
+one-shot stamps: placing ends the tool, `Shift`+place keeps it armed. They have
+no settings, and what they add follows the figure's style.
 
 Whether a key is for the focused control or for the figure is decided only by
 `ownsKey` (`interaction/key-owner.ts`). A click leaves the focus on a control,
@@ -365,12 +386,16 @@ with the first key after a click. Undo during a drag ends it through a
 
 **The figure for the keyboard and for screen readers is
 `components/Canvas/FigureStops.tsx`**: one stop of the Tab key for all panels,
-with the arrow keys between them, and one for each label. It lies over the canvas
-and never gets the mouse. What a panel shows is said there in words, so a new
-state of a panel needs its words in `contentOf`. Only `isTabbing` tells whether
-the focus came with Tab: it also comes back when a menu closes, and must select
-nothing then. Arrow keys move the selected labels (`onNudge`), a run of presses
-as one undo step.
+with the arrow keys between them, and one for each label and letter. It lies over
+the canvas and never gets the mouse. What a panel shows is said there in words,
+so a new state of a panel needs its words in `contentOf`. Only `isTabbing` tells
+whether the focus came with Tab: it also comes back when a menu closes, and must
+select nothing then. Arrow keys move the selected labels (`onNudge`), a run of
+presses as one undo step.
+
+Among ids of labels, as in a selection, a letter is `letter:<panel id>`
+(`LETTER_PREFIX`). It isn't among the `annotations` of `FigureState`, so look it
+up by its panel. Moving, deleting and duplicating skip it.
 
 What shows the user's own color on the app's surface asks `groundFor`
 (`model/color.ts`) which ground it can be seen on: a symbol or a label can be
@@ -398,12 +423,14 @@ would make of the crop, painted by `drawPanelImage`.
   twice in `styles.css`.
 - A pressed button is `aria-pressed`, which has its look from `.btn`. One whose
   name changes instead (Show, Hide) has none.
-- The app says **panel** and **figure**, not cell, subpanel or canvas. A "…" is
-  for what opens a dialog, a "▾" for what unfolds.
+- The app says **panel** and **figure**, not cell, subpanel or canvas, and never
+  "global" or "override". A "…" is for what opens a dialog or Figure settings, a
+  "▾" for what unfolds.
 - What the system draws follows the page: the theme (`setTheme`), and Undo and
   Redo in the Edit menu (`canUndo` and `canRedo` of a tab's `DocumentMeta`).
-- The left panel gives way in a narrow window; its `max-width` in `styles.css`
-  and `widestPanel` have to agree.
+- The left panel gives way in a narrow window, and leaves room for Figure
+  settings also while that is closed; its `max-width` in `styles.css` and
+  `widestPanel` have to agree.
 
 ### Context menus (`components/ContextMenu/`)
 
@@ -421,6 +448,12 @@ because the selection can be something else (files, the framed panel).
 A new object needs a `MenuTarget` kind, and the compiler lists the switches
 to extend. Render a menu outside the thing it is about: React events bubble
 through the portal.
+
+**Each setting has one place**: what is about one letter, text, symbol or scale
+bar is in its menu, called its window though it is no `Dialog`, and what is about
+the whole figure in Figure settings (`components/FigureSettings/`).
+`OwnStyleFields` draws the style of one or of several (`SeveralMenu`); there
+`null` is a value in which they differ, shown as "Mixed".
 
 ### Background tabs
 
@@ -446,12 +479,15 @@ into `FigureState`.
 - `model/schema.ts` defines `MosaicFile` and a hand-rolled validator returning
   `Result<T>`. Only the current version opens; nothing converts an older one.
   **Do not add `zod`** — schema is small and
-  tightly coupled to error messages.
+  tightly coupled to error messages. What "Use for new figures" stores on this
+  computer goes through it too (`validateFigureSettings`), so a new figure-wide
+  setting outside `globalStyle` belongs into `NewFigureSettings` as well.
 - `model/serialize.ts` translates between runtime `FigureState` (+ canvas)
   and on-disk `MosaicFile`. Computes posix `relPath` for pool images
   when the .mosaic file shares a root with the image; otherwise stores
   absolute `filePath`. The open folders are saved the same way, at the root of
-  the file: under `state` they would get into the undo history.
+  the file: under `state` they would get into the undo history. A single
+  element's setting that isn't in `OWN_FIELDS` is dropped on load.
 - `main/project-io.ts` owns disk I/O. Loader returns `images` (where each
   file is now, with its header), `folders` (where each one is now) and `missing`
   (paths to relink); the renderer's `RelinkModal` resolves stragglers.

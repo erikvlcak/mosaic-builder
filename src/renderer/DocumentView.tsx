@@ -17,12 +17,9 @@ import type {
 import { EditorCanvas } from "./components/Canvas/EditorCanvas";
 import { FigureStops } from "./components/Canvas/FigureStops";
 import { ExportMenu } from "./components/Toolbar/ExportMenu";
+import { FigureSettings } from "./components/FigureSettings/FigureSettings";
 import { GridControls } from "./components/Toolbar/GridControls";
 import { MergeControls } from "./components/Toolbar/MergeControls";
-import {
-  StyleControls,
-  type StylePopoverId,
-} from "./components/Toolbar/StyleControls";
 import {
   AnnotationToolbar,
   type Tool,
@@ -39,12 +36,12 @@ import {
 import {
   newScaleBar,
   nudgePatch,
+  type NewBarLength,
 } from "./components/Annotations/new-annotation";
 import { CalibrationModal } from "./components/Annotations/CalibrationModal";
 import { RelinkModal } from "./components/Modals/RelinkModal";
 import { CropImageModal } from "./components/Modals/CropImageModal";
 import { FilePanel } from "./components/FileTree/FilePanel";
-import { PropertiesPanel } from "./components/Properties/PropertiesPanel";
 import { HintBar, type HintContext } from "./components/StatusHints/HintBar";
 import { GLYPHS } from "./platform/shortcuts";
 import { GridCells, type DropEvent } from "./components/Grid/GridCells";
@@ -63,8 +60,10 @@ import {
 import { sameFolders, type FolderSet } from "./model/folders";
 import { otherImages } from "./model/other-images";
 import { messageOf } from "./model/message-of";
+import { LETTER_PREFIX } from "./model/own-style";
 import { isEmptyPanel, type Panel } from "./model/panels";
 import { foldersTo, pathKey, samePath } from "./model/paths";
+import { hiddenLabelsByPanel } from "./model/relocate-anno";
 import {
   imagesOf,
   panelsShowing,
@@ -76,23 +75,9 @@ import {
   figureReducer,
   type FigureState,
 } from "./model/figure-state";
-import {
-  type DefaultSymbolStyle,
-  initialDefaultSymbolStyle,
-} from "./model/default-symbol-style";
-import {
-  type DefaultTextStyle,
-  initialDefaultTextStyle,
-} from "./model/default-text-style";
-import {
-  type DefaultScalebarStyle,
-  initialDefaultScalebarStyle,
-} from "./model/default-scalebar-style";
+import { DEFAULT_SYMBOL_ID } from "./symbols/library";
 import {
   resizeGrid,
-  setGutterPx,
-  setGutterColor,
-  setOuterGutter,
   mergeCells,
   unmergePanelAction,
   rotatePanel90,
@@ -103,7 +88,6 @@ import {
   restorePanelAt,
   setTrackWeightAction,
   resizePanelFreeformAction,
-  resetToUniformGridAction,
   relinkPoolImage,
   removeFromPool,
   resetToState,
@@ -116,11 +100,7 @@ import {
 import { useHistoryReducer } from "./state/use-history-reducer";
 import { isDirty } from "./state/dirty";
 import { projectStateFrom } from "./state/load-project";
-import {
-  emptySelection,
-  replaceSelection,
-  singleSelectedId,
-} from "./state/anno-selection";
+import { emptySelection, replaceSelection } from "./state/anno-selection";
 import type { ImagePoolItem } from "./model/pool";
 import { deriveFigure } from "./model/figure-derivations";
 import {
@@ -130,7 +110,6 @@ import {
   hitFigureOf,
   isUserAnno,
 } from "./interaction/figure-hit";
-import type { LabelTextField } from "./components/Properties/inputs/TextField";
 import type { CanvasSelection } from "./interaction/menu-target";
 import {
   DEFAULT_EXPORT_SETTINGS,
@@ -147,6 +126,11 @@ import { stopMenuPress, useDocumentMenu } from "./hooks/useDocumentMenu";
 import { useMergeSelection } from "./hooks/useMergeSelection";
 import { useDropPreview } from "./hooks/useDropPreview";
 import { useFieldCommit } from "./hooks/useFieldCommit";
+import type { FigureSettingsView } from "./hooks/useFigureSettings";
+import {
+  readNewFigureSettings,
+  saveNewFigureSettings,
+} from "./new-figure-storage";
 import { useFileDrops } from "./hooks/useFileDrops";
 import { useFilePlacement } from "./hooks/useFilePlacement";
 import {
@@ -225,6 +209,8 @@ export interface DocumentViewProps {
   /** Of the left panel, also shared. */
   panelWidth: number;
   onPanelWidthChange: (width: number) => void;
+  /** Of the right one, shared too. */
+  figureSettings: FigureSettingsView;
   /** The shell's top-bar slots the active document portals its controls into. */
   barLeft: HTMLElement | null;
   barRight: HTMLElement | null;
@@ -255,6 +241,7 @@ export const DocumentView = memo(function DocumentView({
   previews,
   panelWidth,
   onPanelWidthChange,
+  figureSettings,
   barLeft,
   barRight,
   onRegister,
@@ -262,8 +249,12 @@ export const DocumentView = memo(function DocumentView({
   pathsOfOthers,
   picturesInUse,
 }: DocumentViewProps): JSX.Element {
+  // Once: what is saved for new figures later is not for this one.
+  const [createdState] = useState(() =>
+    initialFigureState(readNewFigureSettings()),
+  );
   const [state, dispatch, history] = useHistoryReducer(
-    initialFigureState(),
+    createdState,
     initialFolders.open,
   );
   // Unsaved-changes tracking. `cleanState` marks the last clean point (tab
@@ -354,16 +345,12 @@ export const DocumentView = memo(function DocumentView({
     useState<PanelInteraction>(null);
   const focusedPanelId = focusedIdOf(panelInteraction);
   const [activeTool, setActiveTool] = useState<Tool>("select");
-  const [defaultSymbolStyle, setDefaultSymbolStyle] =
-    useState<DefaultSymbolStyle>(initialDefaultSymbolStyle);
-  const [defaultTextStyle, setDefaultTextStyle] = useState<DefaultTextStyle>(
-    initialDefaultTextStyle,
-  );
-  const [defaultScalebarStyle, setDefaultScalebarStyle] =
-    useState<DefaultScalebarStyle>(initialDefaultScalebarStyle);
-  // UI-only, like the picker defaults above: at most one STYLE popover open.
-  const [openStylePopover, setOpenStylePopover] =
-    useState<StylePopoverId | null>(null);
+  const [symbolId, setSymbolId] = useState(DEFAULT_SYMBOL_ID);
+  const [nextBarLength, setNextBarLength] = useState<NewBarLength>({
+    lengthValue: null,
+    lengthUnit: "um",
+  });
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
   // A tab opened from a file is that file from its first render, before the
   // load lands: otherwise it would report itself untouched and
   // "Untitled", and a second Open could load into it or open the file twice.
@@ -497,22 +484,21 @@ export const DocumentView = memo(function DocumentView({
     openFields.hasUnsaved ||
     (projectPath !== null && !sameFolders(openFolders, savedFolders));
   // "Untouched" (no path, never edited) lets Open load into this tab.
-  const createdStateRef = useRef(state);
   const untouched =
     initialLoad === null &&
     projectPath === null &&
     !openFields.hasUnsaved &&
     !isPlacing &&
-    state === createdStateRef.current;
+    state === createdState;
   const docName = tabTitle({ untitledN, path: projectPath });
   useEffect(() => {
     // A project opened into a new tab loads while the tab mounts, and
     // StrictMode then runs this once more before the loaded state renders.
-    if (!markCleanNextRef.current || state === createdStateRef.current) return;
+    if (!markCleanNextRef.current || state === createdState) return;
     markCleanNextRef.current = false;
     cleanRef.current = state;
     setCleanState(state);
-  }, [state]);
+  }, [state, createdState]);
   // As `onUndo` and `onRedo` below: a window and an open field take them too.
   const isTyping = isModalOpen || openFields.hasOpen;
   const canUndo = isTyping || history.canUndo;
@@ -676,21 +662,10 @@ export const DocumentView = memo(function DocumentView({
     (image) => image.id === selectedImagePanel?.imageId,
   )?.filePath;
 
-  const fieldCommit = useFieldCommit(history.commit, 400, history.commitPause);
+  const fieldCommit = useFieldCommit(history.endRun);
   // Stable across renders (useCallback in the hook); depend on this — not the
-  // freshly-allocated `fieldCommit` object — in the target-change effect below.
+  // freshly-allocated `fieldCommit` object — in the effects below.
   const flushFieldCommit = fieldCommit.flush;
-  // Single-selected anno is only meaningful for the legacy properties-panel
-  // path. With > 1 in the set, PropertiesPanel routes to MultiAnnoForm
-  // instead and reads `selectedAnnotationIds` directly.
-  const singleSelectedAnnoId = singleSelectedId(selectedAnnotationIds);
-  const selectedAnno = useMemo(
-    () =>
-      singleSelectedAnnoId === null
-        ? undefined
-        : state.annotations.find((a) => a.id === singleSelectedAnnoId),
-    [state.annotations, singleSelectedAnnoId],
-  );
   // Delete and the other edits must not reach a label that nobody can see, and
   // one that Undo took away must not use up a key.
   useEffect(() => {
@@ -706,34 +681,11 @@ export const DocumentView = memo(function DocumentView({
     });
   }, [figure]);
 
-  // Annotations for the multi-select form. Computed only when the set has
-  // > 1 entry; otherwise we leave it undefined so PropertiesPanel falls
-  // through to the single-select / global routing.
-  const selectedAnnos = useMemo(() => {
-    if (selectedAnnotationIds.size <= 1) return undefined;
-    return state.annotations.filter((a) => selectedAnnotationIds.has(a.id));
-  }, [state.annotations, selectedAnnotationIds]);
-
-  // Spec 08: derived letters carry id `letter:<panelId>`. They aren't in
-  // `state.annotations`, so the parent extracts the bound panel id and
-  // passes it as a separate routing prop to PropertiesPanel.
-  const selectedLetterPanelId = useMemo(() => {
-    if (singleSelectedAnnoId === null) return undefined;
-    if (!singleSelectedAnnoId.startsWith("letter:")) return undefined;
-    return singleSelectedAnnoId.slice("letter:".length);
-  }, [singleSelectedAnnoId]);
-
-  // 1.3: PropertiesPanel shares one debounced `fieldCommit` across every
-  // property form. Editing target A then target B inside the 400 ms window
-  // would reset the shared timer and collapse two logically separate edits
-  // into one undo step. Flush the pending commit whenever the edit target
-  // changes so each target's edits seal into their own step. We flush
-  // (rather than key the hook to the id) because unmount cleanup only clears
-  // the timer — it never fires the pending commit, silently dropping the
-  // first edit. `flush()` is a safe no-op when nothing is pending.
+  // A run of arrow keys is one undo step, and ends with the selection: the next
+  // label can be moved before the pause that ends it is over.
   useEffect(() => {
     flushFieldCommit();
-  }, [singleSelectedAnnoId, focusedPanelId, flushFieldCommit]);
+  }, [selectedAnnotationIds, flushFieldCommit]);
 
   const onRotate90 = useCallback(() => {
     if (selectedImagePanel === undefined) return;
@@ -778,7 +730,7 @@ export const DocumentView = memo(function DocumentView({
       }
       // Same shape for image and empty panels — empty panels can't drag
       // anyway (GridCells gates on `occupied`), but they still need
-      // "selected" focus for the Unmerge action and properties panel.
+      // "selected" focus for the Unmerge action and the keys.
       setPanelInteraction({ mode: "selected", panelId });
     },
     [panelInteraction, placeSelectedFiles],
@@ -879,16 +831,8 @@ export const DocumentView = memo(function DocumentView({
     [dispatch],
   );
 
-  // After "Corner (all bars)" the Scale tool follows the figure's corner again,
-  // so the next bar placed lands with the others (design D6).
-  const onScalebarCornerAll = useCallback(
-    () =>
-      setDefaultScalebarStyle((prev) => ({ ...prev, cornerOverride: null })),
-    [],
-  );
-
-  // Placement tools are one-shot: the annotation layer returns to Select
-  // after a stamp commits. Stable so the memoized layer isn't re-rendered by
+  // Placement tools are one-shot: the annotation layer ends the tool after a
+  // stamp commits. Stable so the memoized layer isn't re-rendered by
   // a fresh inline closure on every parent render.
   const onToolAutoReturn = useCallback(() => setActiveTool("select"), []);
 
@@ -908,14 +852,6 @@ export const DocumentView = memo(function DocumentView({
   );
 
   // Where a press on the gray area began: moving the view ends in a click too.
-
-  const labelTextRef = useRef<LabelTextField>(null);
-  const onEditLabel = useCallback(() => {
-    const field = labelTextRef.current;
-    if (field === null) return;
-    field.focus();
-    field.setSelectionRange(field.value.length, field.value.length);
-  }, []);
 
   // Esc unwinds ONE level per press. Modals, the inline text editor, the
   // scale-bar popover, and Frame mode all consume Esc before it reaches
@@ -962,7 +898,7 @@ export const DocumentView = memo(function DocumentView({
     if (selectedAnnotationIds.size === 0) return false;
     // Letters can't be removed, and stay selected when they are alone.
     const ids = [...selectedAnnotationIds].filter(
-      (id) => !id.startsWith("letter:"),
+      (id) => !id.startsWith(LETTER_PREFIX),
     );
     if (ids.length > 0) removeAnnotations(ids);
     return true;
@@ -992,6 +928,20 @@ export const DocumentView = memo(function DocumentView({
     else if (!cancelDrag() && !openFields.redo()) history.redo();
   };
 
+  const onUseForNewFigures = (): void => {
+    pushToast(
+      saveNewFigureSettings(history.current())
+        ? {
+            kind: "success",
+            message: "New figures will start with these settings.",
+          }
+        : {
+            kind: "error",
+            message: "The settings for new figures could not be saved.",
+          },
+    );
+  };
+
   const ignore = (): void => {};
   const onNudge = (dx: number, dy: number): boolean => {
     // Several presses can come between two renders.
@@ -1013,8 +963,8 @@ export const DocumentView = memo(function DocumentView({
   };
 
   const labelKeys: ShortcutHandlers = {
-    // Letters belong to the label being typed, also while the caret is in the
-    // form for its style.
+    // Letters belong to the label being typed, also in the moment before its
+    // field gets the focus.
     onMerge: ignore,
     onUnmerge: ignore,
     onEscape: openFields.cancel,
@@ -1066,6 +1016,8 @@ export const DocumentView = memo(function DocumentView({
     () => new Map(barsTooLong(hit).map(({ bar }) => [bar.panelId, bar.id])),
     [hit],
   );
+
+  const hiddenLabels = useMemo(() => hiddenLabelsByPanel(state), [state]);
 
   const onOriginalsMissing = useCallback((images: readonly ImagePoolItem[]) => {
     setMissingImages(
@@ -1179,7 +1131,7 @@ export const DocumentView = memo(function DocumentView({
     cssW: zoom.cssW,
     cssH: zoom.cssH,
     dispatch,
-    onCommit: history.commit,
+    onCommit: history.endRun,
     onExit: onExitFrame,
     onClickBeside: (fx, fy, isShift) =>
       annotationLayerRef.current?.clickAt(fx, fy, isShift),
@@ -1273,7 +1225,6 @@ export const DocumentView = memo(function DocumentView({
     onBeforeOpen: () => {
       settleEdits();
       setActiveTool("select");
-      setOpenStylePopover(null);
     },
     keysEnabled: hasKeys,
   });
@@ -1315,8 +1266,17 @@ export const DocumentView = memo(function DocumentView({
 
   const framingHere = (panel: Panel): Framing =>
     framingOf(panel, panel.imageId !== undefined && bitmaps.has(panel.imageId));
-  const focusedFraming =
-    focusedPanel === undefined ? "impossible" : framingHere(focusedPanel);
+
+  function selectedForHint(): HintContext["selection"] {
+    // The panel can still be selected behind a label, which gets the keys.
+    if (state.annotations.some((a) => selectedAnnotationIds.has(a.id))) {
+      return "label";
+    }
+    if (selectedAnnotationIds.size > 0) return "letter";
+    if (focusedPanel === undefined) return "none";
+    if (focusedPanel.imageId !== undefined) return "placed-panel";
+    return focusedPanel.hidden === true ? "hidden-panel" : "empty-panel";
+  }
 
   // Hint bar context — a pure projection of the interaction state.
   const hintContext: HintContext = {
@@ -1324,17 +1284,10 @@ export const DocumentView = memo(function DocumentView({
     frameMode: frameTarget !== null,
     typingLabel: annotationEditing,
     toolArmed: activeTool !== "select",
-    selection:
-      focusedPanel === undefined
-        ? "none"
-        : focusedPanel.imageId !== undefined
-          ? "placed-panel"
-          : focusedPanel.hidden === true
-            ? "hidden-panel"
-            : "empty-panel",
+    selection: selectedForHint(),
     framing:
       focusedPanel !== undefined
-        ? focusedFraming
+        ? framingHere(focusedPanel)
         : state.panels.some((p) => framingHere(p) === "possible")
           ? "possible"
           : "impossible",
@@ -1364,11 +1317,6 @@ export const DocumentView = memo(function DocumentView({
     },
     [requirePicture],
   );
-  const onCalibrate = useCallback(() => {
-    if (selectedImagePanel?.imageId !== undefined) {
-      openCalibration(selectedImagePanel.imageId);
-    }
-  }, [selectedImagePanel, openCalibration]);
 
   // Scale tool clicked an uncalibrated panel: open the calibration modal for
   // its image and remember the panel so we can place the bar on success.
@@ -1413,13 +1361,13 @@ export const DocumentView = memo(function DocumentView({
   );
 
   const addScaleBar = useCallback(
-    (panelId: string) => {
+    (panelId: string, wanted: NewBarLength = nextBarLength) => {
       // The state of this moment: the calibration that asked for the bar may
       // not have been drawn yet.
       const now = currentState();
       const bar = newScaleBar(
         panelId,
-        defaultScalebarStyle,
+        wanted,
         hitFigureOf(
           deriveFigure(now, { canvas: FIGURE_CANVAS }),
           new Map(now.pool.map((item) => [item.id, item])),
@@ -1429,23 +1377,27 @@ export const DocumentView = memo(function DocumentView({
       dispatch(addAnnotation(bar));
       history.commit();
     },
-    [currentState, defaultScalebarStyle, dispatch, history],
+    [currentState, nextBarLength, dispatch, history],
   );
 
-  // Calibration succeeded — if it was opened to add a scale bar, place the
-  // bar the user originally asked for into the stashed panel.
-  const onScalebarCalibrated = useCallback(() => {
-    if (pendingScalebar === null) return;
-    setPendingScalebar(null);
-    addScaleBar(pendingScalebar.panelId);
-    if (!pendingScalebar.keepArmed) onToolAutoReturn();
-  }, [pendingScalebar, addScaleBar, onToolAutoReturn]);
+  // Calibration succeeded, or the bar does without — if it was opened to add a
+  // scale bar, place the bar the user originally asked for into the stashed
+  // panel.
+  const placePendingScalebar = useCallback(
+    (wanted?: NewBarLength) => {
+      if (pendingScalebar === null) return;
+      setPendingScalebar(null);
+      addScaleBar(pendingScalebar.panelId, wanted);
+      if (!pendingScalebar.keepArmed) onToolAutoReturn();
+    },
+    [pendingScalebar, addScaleBar, onToolAutoReturn],
+  );
 
   const menuOnlyCommands = menuCommands({
     state,
     dispatch,
     hit,
-    symbolStyle: defaultSymbolStyle,
+    symbolId,
     wrapperRef,
     focusedPanelId,
     setPanelInteraction,
@@ -1455,7 +1407,7 @@ export const DocumentView = memo(function DocumentView({
       clearSelectedFiles();
     },
     addScaleBar,
-    scaleBarUnit: defaultScalebarStyle.lengthUnit,
+    scaleBarUnit: nextBarLength.lengthUnit,
     calibrateForScaleBar: onRequestCalibration,
   });
 
@@ -1468,9 +1420,6 @@ export const DocumentView = memo(function DocumentView({
     },
     [requirePicture],
   );
-  const onCrop = useCallback(() => {
-    if (selectedImagePanel !== undefined) openCrop(selectedImagePanel.id);
-  }, [selectedImagePanel, openCrop]);
 
   // Save writes to the tab's own file; Save As (and an untitled tab) asks
   // main for a path. The tab keeps its path until a save succeeds (D12, D14).
@@ -1799,30 +1748,12 @@ export const DocumentView = memo(function DocumentView({
                 <GridControls
                   rows={state.rows}
                   cols={state.cols}
-                  gutterPx={state.gutterPx}
-                  gutterColor={state.gutterColor}
-                  outerGutter={state.outerGutter}
                   onChangeRows={(rows) =>
                     dispatch(resizeGrid(rows, state.cols))
                   }
                   onChangeCols={(cols) =>
                     dispatch(resizeGrid(state.rows, cols))
                   }
-                  onChangeGutterPx={(px) => {
-                    dispatch(setGutterPx(px));
-                    fieldCommit.markDirty();
-                  }}
-                  onChangeGutterColor={(c) => {
-                    dispatch(setGutterColor(c));
-                    fieldCommit.markDirty();
-                  }}
-                  onGutterDone={fieldCommit.flush}
-                  onChangeOuterGutter={(v) => dispatch(setOuterGutter(v))}
-                  layoutKind={state.layout.kind}
-                  onResetUniform={() => {
-                    dispatch(resetToUniformGridAction());
-                    history.commit();
-                  }}
                 />
               </ToolGroup>
               <span className="toolbar-divider" aria-hidden="true" />
@@ -1836,34 +1767,39 @@ export const DocumentView = memo(function DocumentView({
                 />
               </ToolGroup>
               <span className="toolbar-divider" aria-hidden="true" />
-              <ToolGroup label="Annotate">
+              <ToolGroup label="Add">
                 <AnnotationToolbar
                   active={activeTool}
                   onChange={setActiveTool}
+                  symbolId={symbolId}
+                  onSymbolChange={setSymbolId}
+                  symbolStyle={state.globalStyle.symbols}
                 />
               </ToolGroup>
-              <span className="toolbar-divider" aria-hidden="true" />
-              <ToolGroup label="Style">
-                <StyleControls
-                  state={state}
-                  dispatch={dispatch}
-                  commit={fieldCommit}
-                  open={openStylePopover}
-                  onOpenChange={setOpenStylePopover}
-                  onScalebarCornerAll={onScalebarCornerAll}
-                />
-              </ToolGroup>
-              <ToolGroup label="Zoom" atEnd>
-                <ZoomControls
-                  displayPct={zoom.displayPct}
-                  isFit={zoom.isFit}
-                  onFit={zoom.fit}
-                  onActualSize={zoom.actualSize}
-                  onZoomIn={zoom.zoomIn}
-                  onZoomOut={zoom.zoomOut}
-                  onSetPercent={zoom.setPercent}
-                />
-              </ToolGroup>
+              <div className="tool-group tool-group-end">
+                <ToolGroup label="Zoom">
+                  <ZoomControls
+                    displayPct={zoom.displayPct}
+                    isFit={zoom.isFit}
+                    onFit={zoom.fit}
+                    onActualSize={zoom.actualSize}
+                    onZoomIn={zoom.zoomIn}
+                    onZoomOut={zoom.zoomOut}
+                    onSetPercent={zoom.setPercent}
+                  />
+                </ToolGroup>
+                <span className="toolbar-divider" aria-hidden="true" />
+                <button
+                  ref={settingsButtonRef}
+                  type="button"
+                  className="btn"
+                  aria-pressed={figureSettings.isOpen}
+                  title="The look of all letters, text, symbols and scale bars, and the gutter"
+                  onClick={() => figureSettings.setOpen(!figureSettings.isOpen)}
+                >
+                  Figure settings
+                </button>
+              </div>
             </div>
             <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
               <FilePanel
@@ -1962,6 +1898,7 @@ export const DocumentView = memo(function DocumentView({
                       state={state}
                       hit={hit}
                       imageStatus={imageStatus}
+                      hiddenLabels={hiddenLabels}
                       figurePxW={FIGURE_PX_W}
                       figurePxH={FIGURE_PX_H}
                       cssW={zoom.cssW}
@@ -1974,7 +1911,7 @@ export const DocumentView = memo(function DocumentView({
                       onOpenPanel={onOpenPanel}
                       onRestorePanel={onHoleClick}
                       onSelectLabel={selectAnnotation}
-                      onEditLabel={onEditLabel}
+                      onOpenLabel={documentMenu.openLabel}
                     />
                     <GridCells
                       state={state}
@@ -1997,6 +1934,7 @@ export const DocumentView = memo(function DocumentView({
                       onPanelScaleBadgeClick={openCalibration}
                       barsTooLong={tooLongByPanel}
                       onPanelBarBadgeClick={selectAnnotation}
+                      hiddenLabels={hiddenLabels}
                       onPanelBrowseClick={onPanelBrowseClick}
                       onTrackWeightChange={onTrackWeightChange}
                       onTrackWeightDone={history.commit}
@@ -2052,10 +1990,9 @@ export const DocumentView = memo(function DocumentView({
                     <AnnotationInteractionLayer
                       ref={annotationLayerRef}
                       activeTool={activeTool}
-                      defaultSymbolStyle={defaultSymbolStyle}
-                      defaultTextStyle={defaultTextStyle}
-                      defaultScalebarStyle={defaultScalebarStyle}
-                      onDefaultScalebarStyleChange={setDefaultScalebarStyle}
+                      symbolId={symbolId}
+                      nextBarLength={nextBarLength}
+                      onNextBarLengthChange={setNextBarLength}
                       figure={figure}
                       panelRectsById={panelRectsByIdMemo}
                       imagesById={imagesByIdMemo}
@@ -2077,7 +2014,7 @@ export const DocumentView = memo(function DocumentView({
                       onHoleClick={onHoleClick}
                       onBackgroundClick={clearSelections}
                       dividerRects={dividerRects}
-                      onEditLabel={onEditLabel}
+                      onOpenLabel={documentMenu.openLabel}
                       onToolAutoReturn={onToolAutoReturn}
                       onRequestCalibration={onRequestCalibration}
                     />
@@ -2085,46 +2022,29 @@ export const DocumentView = memo(function DocumentView({
                 </section>
                 <HintBar context={hintContext} />
               </div>
-              <PropertiesPanel
-                state={state}
-                // Pass the raw focused panel, NOT selectedImagePanel: an empty
-                // (image-less) panel must reach PropertiesPanel so its Hide/Delete
-                // form renders. PropertiesPanel does its own image-vs-empty routing.
-                focusedPanel={focusedPanel}
-                framing={focusedFraming}
-                selectedAnno={selectedAnno}
-                {...(selectedLetterPanelId !== undefined
-                  ? { selectedLetterPanelId }
-                  : {})}
-                {...(selectedAnnos !== undefined ? { selectedAnnos } : {})}
-                selectedLetters={
-                  selectedAnnos === undefined
-                    ? 0
-                    : selectedAnnotationIds.size - selectedAnnos.length
-                }
-                onMultiBulkRemove={() =>
-                  setSelectedAnnotationIds(emptySelection())
-                }
-                selectedAnnotationIds={selectedAnnotationIds}
-                onSelectionChange={setSelectedAnnotationIds}
-                activeTool={activeTool}
-                defaultSymbolStyle={defaultSymbolStyle}
-                onDefaultSymbolStyleChange={setDefaultSymbolStyle}
-                defaultTextStyle={defaultTextStyle}
-                onDefaultTextStyleChange={setDefaultTextStyle}
-                defaultScalebarStyle={defaultScalebarStyle}
-                onDefaultScalebarStyleChange={setDefaultScalebarStyle}
-                dispatch={dispatch}
-                commit={fieldCommit}
-                onCalibrate={onCalibrate}
-                onCrop={onCrop}
-                onOpenFolder={() => void folders.pickAndOpen()}
-                onAddImages={() => {
-                  void onAddImagesClick();
-                }}
-                onEditGlobalLetterStyle={() => setOpenStylePopover("letters")}
-                labelTextRef={labelTextRef}
-              />
+              {figureSettings.isOpen && (
+                <FigureSettings
+                  state={state}
+                  dispatch={dispatch}
+                  onCommit={history.commit}
+                  view={figureSettings}
+                  onClose={() => {
+                    figureSettings.setOpen(false);
+                    settingsButtonRef.current?.focus();
+                  }}
+                  footer={
+                    <div className="figure-settings-footer">
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={onUseForNewFigures}
+                      >
+                        Use for new figures
+                      </button>
+                    </div>
+                  }
+                />
+              )}
             </div>
             {documentMenu.menu !== null && (
               <DocumentMenu
@@ -2149,7 +2069,7 @@ export const DocumentView = memo(function DocumentView({
                   onMerge,
                   onUnmerge: unmerge,
                   onDeleteAnnotations: removeAnnotations,
-                  onOpenStyle: setOpenStylePopover,
+                  onOpenSettings: figureSettings.show,
                   canPlaceFile: placeable.actions.canPlace,
                   onPlaceFile: placeable.actions.place,
                   filesOfMenu: placeable.actions.filesOfMenu,
@@ -2174,7 +2094,16 @@ export const DocumentView = memo(function DocumentView({
                     // placement so a later unrelated calibration won't place a bar.
                     setPendingScalebar(null);
                   }}
-                  onCalibrated={onScalebarCalibrated}
+                  onCalibrated={() => placePendingScalebar()}
+                  {...(pendingScalebar !== null && {
+                    // For this bar alone: the next one is offered what the
+                    // last one had, and asks for a scale again.
+                    onUsePixels: () =>
+                      placePendingScalebar({
+                        lengthValue: null,
+                        lengthUnit: "px",
+                      }),
+                  })}
                   dispatch={dispatch}
                 />
               )}
@@ -2232,15 +2161,12 @@ export const DocumentView = memo(function DocumentView({
 function ToolGroup({
   label,
   children,
-  atEnd = false,
 }: {
   label: string;
   children: React.ReactNode;
-  /** Pin this group to the ribbon's trailing edge. */
-  atEnd?: boolean;
 }): JSX.Element {
   return (
-    <div className={`tool-group${atEnd ? " tool-group-end" : ""}`}>
+    <div className="tool-group">
       <span className="tool-group-label">{label}</span>
       <div className="tool-group-body">{children}</div>
     </div>

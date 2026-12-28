@@ -13,6 +13,7 @@ import {
   MenuStepper,
 } from "../../src/renderer/components/ContextMenu/menu-items";
 import { ColorField } from "../../src/renderer/components/Properties/inputs/ColorField";
+import { NumberField } from "../../src/renderer/components/Properties/inputs/NumberField";
 import { SelectField } from "../../src/renderer/components/Properties/inputs/SelectField";
 import { TextField } from "../../src/renderer/components/Properties/inputs/TextField";
 import { DocumentActiveContext } from "../../src/renderer/tabs/DocumentActiveContext";
@@ -28,11 +29,13 @@ function Page({
   onSettle,
   onClose,
   active = true,
+  focusFirst = false,
 }: {
   children: ReactNode;
   onSettle?: () => void;
   onClose?: () => void;
   active?: boolean;
+  focusFirst?: boolean;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   return (
@@ -45,6 +48,7 @@ function Page({
           x={20}
           y={30}
           label="Image"
+          focusFirst={focusFirst}
           onClose={() => {
             onClose?.();
             setOpen(false);
@@ -260,6 +264,37 @@ describe("focus", () => {
     expect(isOpen()).toBe(false);
     expect(document.activeElement).toBe(button("Open"));
   });
+
+  it.each([
+    [
+      "the end of the words",
+      <TextField label="Text" value="abc" onChange={noop} />,
+      3,
+    ],
+    [
+      "the end of several lines",
+      <TextField label="Text" value={"ab\ncd"} multiline onChange={noop} />,
+      5,
+    ],
+  ])(
+    "starts at %s in the first field, and goes back after",
+    (_, field, caret) => {
+      openPage(
+        <Page focusFirst>
+          {field}
+          <TextField label="Note" value="" onChange={noop} />
+        </Page>,
+      );
+      const words = screen.getByLabelText<HTMLInputElement>("Text");
+      expect(document.activeElement).toBe(words);
+      expect([words.selectionStart, words.selectionEnd]).toEqual([
+        caret,
+        caret,
+      ]);
+      press("Escape");
+      expect(document.activeElement).toBe(button("Open"));
+    },
+  );
 
   it("is given back before a field opened by a command asks for it", () => {
     const focusSeen: (Element | null)[] = [];
@@ -665,6 +700,43 @@ describe("undo steps", () => {
     expect(log).toEqual(["a", "ab", "settle"]);
     fireEvent.pointerDown(layer());
     expect(log).toEqual(["a", "ab", "settle", "settle", "close"]);
+  });
+
+  it("the arrows of a number field end nothing, leaving it does", () => {
+    const log = openLogged((l) => (
+      <MenuFields>
+        <NumberField
+          label="Length"
+          value={5}
+          onChange={(n) => l.push(String(n))}
+        />
+        <TextField label="Note" value="" onChange={noop} />
+      </MenuFields>
+    ));
+    const length = () => screen.getByLabelText("Length");
+    /** Each step sends a native `change`, as Chromium does. */
+    function step(): void {
+      act(() => length().focus());
+      log.length = 0;
+      for (const value of ["6", "7", "8"]) {
+        fireEvent.input(length(), { target: { value } });
+        act(() => {
+          length().dispatchEvent(new Event("change", { bubbles: true }));
+        });
+      }
+      expect(log).toEqual(["6", "7", "8"]);
+      log.length = 0;
+    }
+    step();
+    act(() => screen.getByLabelText("Note").focus());
+    expect(log).toEqual(["settle"]);
+    step();
+    fireEvent.keyDown(length(), { key: "Escape" });
+    expect(log.slice(0, 2)).toEqual(["settle", "close"]);
+    fireEvent.click(button("Open"));
+    step();
+    fireEvent.pointerDown(layer());
+    expect(log.slice(0, 2)).toEqual(["settle", "close"]);
   });
 
   it("typing isn't over when the user switches to another app", () => {

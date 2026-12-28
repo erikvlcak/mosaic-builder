@@ -4,8 +4,10 @@ import {
   type MenuEnv,
 } from "../../src/renderer/components/ContextMenu/DocumentMenu";
 import type { MenuTarget } from "../../src/renderer/interaction/intents";
+import { shownIds } from "../../src/renderer/interaction/menu-target";
 import type { FigureState } from "../../src/renderer/model/figure-state";
 import { useHistoryReducer } from "../../src/renderer/state/use-history-reducer";
+import { hitFigure } from "./figures";
 
 /** One with fields in it is a dialog, and its items are buttons. */
 export const menu = () =>
@@ -47,6 +49,43 @@ export function openMenuOf(testId: string): void {
   });
 }
 
+/** The labels in the app that have such an element, by its test id. */
+export const labelsWith = (testId: "anno-hit" | "anno-selection-chrome") =>
+  screen
+    .queryAllByTestId(new RegExp(`^${testId}-`))
+    .map((el) => el.dataset.testid!.slice(testId.length + 1));
+
+/** Clicks the first label in the app, and the others with Shift. */
+export function selectLabels(...ids: string[]): void {
+  ids.forEach((id, i) => {
+    const el = screen.getByTestId(`anno-hit-${id}`);
+    fireEvent.pointerDown(el, { shiftKey: i > 0 });
+    fireEvent.pointerUp(el);
+  });
+}
+
+/** Right-clicks a panel in the app, in its middle. */
+export function openMenuOfPanel(panel: HTMLElement): void {
+  const [left, top, width, height] = (
+    ["left", "top", "width", "height"] as const
+  ).map((side) => parseFloat(panel.style[side])) as [
+    number,
+    number,
+    number,
+    number,
+  ];
+  fireEvent.contextMenu(panel, {
+    clientX: left + width / 2,
+    clientY: top + height / 2,
+  });
+}
+
+/** Chooses from the menu of a panel in the app. */
+export function chooseForPanel(panel: HTMLElement, name: string): void {
+  openMenuOfPanel(panel);
+  fireEvent.click(control(name));
+}
+
 interface MenuPageProps {
   target: MenuTarget;
   start: FigureState;
@@ -64,9 +103,19 @@ function MenuPage({ target, start, env, onClose, onState }: MenuPageProps) {
       <button type="button" onClick={history.undo}>
         Undo
       </button>
+      <button type="button" onClick={history.redo}>
+        Redo
+      </button>
       <DocumentMenu
         menu={{ target, x: 0, y: 0, fx: 0, fy: 0 }}
-        env={{ state, dispatch, ...env } as MenuEnv}
+        env={
+          {
+            state,
+            dispatch,
+            shownIds: (kind) => shownIds(kind, hitFigure(state)),
+            ...env,
+          } as MenuEnv
+        }
         onClose={onClose ?? (() => {})}
         onSettle={history.commit}
       />
@@ -74,6 +123,6 @@ function MenuPage({ target, start, env, onClose, onState }: MenuPageProps) {
   );
 }
 
-/** Shows a menu without the app, beside an Undo button. */
+/** Shows a menu without the app, beside an Undo and a Redo button. */
 export const renderMenu = (props: MenuPageProps) =>
   render(<MenuPage {...props} />);

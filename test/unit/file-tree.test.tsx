@@ -31,6 +31,7 @@ import {
   projectOf,
   settled,
   openedImage,
+  otherLines,
   stubApi,
   stubBrowser,
   treeLines,
@@ -87,26 +88,12 @@ describe("opening folders", () => {
 
     await disk.open("/pics");
     expect(treeLines()).toEqual(["pics", "sub", "img2.png", "img10.png"]);
-    // It shows only while the project has no image.
-    const card = within(screen.getByTestId("getting-started"));
-    expect(card.getByText("Open the folder with your images.")).toBeTruthy();
-    expect(card.getByRole("button", { name: "Open folder…" })).toBeTruthy();
+    expect(screen.queryByTestId("doc-dirty")).toBeNull();
+    expect(otherLines()).toEqual([]);
 
     fireEvent.click(screen.getByTestId("browse-zone-0-0"));
     await settled();
-    expect(screen.queryByTestId("getting-started")).toBeNull();
-  });
-
-  it("opens the folder picked from the Get started card (B20)", async () => {
-    stubApi({
-      ...fakeDisk({ "/pics": ["a.png"] }).api,
-      pickFolder: () => Promise.resolve("/pics"),
-    });
-    render(<App />);
-    const card = within(screen.getByTestId("getting-started"));
-    fireEvent.click(card.getByRole("button", { name: "Open folder…" }));
-    await settled();
-    expect(treeLines()).toEqual(["pics", "a.png"]);
+    expect(otherLines()).toEqual(["img2.png✓"]);
   });
 
   it("leaves only the parent when a parent is opened (B6)", async () => {
@@ -553,14 +540,19 @@ describe("the rows", () => {
 
   it("takes a file out of the project with its last panel (B12)", async () => {
     const disk = fakeDisk({ "/pics": ["a.png"] });
-    await openInApp(figureOf(["1", "/pics/a.png"]), disk.api);
+    const saveProject = vi.fn<MosaicApi["saveProject"]>();
+    saveProject.mockResolvedValue({ ok: false, reason: "canceled" });
+    await openInApp(figureOf(["1", "/pics/a.png"]), {
+      ...disk.api,
+      saveProject,
+    });
     await disk.open("/pics");
     fireEvent.click(screen.getByTestId("panel-0-0"));
     fireEvent.keyDown(window, { key: "Delete" });
-    fireEvent.keyDown(window, { key: "Escape" });
     expect(treeLines()).toEqual(["pics", "a.png"]);
-    // It shows only while the project has no image.
-    expect(screen.getByTestId("getting-started")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("save-project"));
+    await settled();
+    expect(saveProject.mock.lastCall![0].file.state.pool).toEqual([]);
   });
 
   it("highlights the selected panel's file, and neither expands nor scrolls (B18)", async () => {

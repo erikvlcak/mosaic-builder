@@ -6,8 +6,8 @@
  *
  * `geometry: "closed"` symbols are paths that bound a region — they may be
  * filled OR stroked at draw time, controlled per-annotation by `fillMode`.
- * `geometry: "stroke-only"` symbols are open strokes — the picker disables
- * the Filled toggle for these and the renderer always strokes them.
+ * `geometry: "stroke-only"` symbols are open strokes — their window disables
+ * the Filled toggle and the renderer always strokes them.
  *
  * "Right"-orientation convention: arrows point at +x. The user picks
  * rotation independently (0 = library default).
@@ -18,13 +18,13 @@ import type { FillMode, StrokeStyle } from "../model/annotations";
 export interface SymbolDef {
   /** Stable id; persisted in `.mosaic` files. */
   id: string;
-  /** Human label shown in the picker tooltip. */
+  /** Human label shown in the tooltip of its button. */
   label: string;
   /** Path data in a 100×100 viewport centered at (50, 50). */
   pathD: string;
   /**
    * "closed" — path forms a closed region; supports both fill and stroke.
-   * "stroke-only" — path is an open stroke; the picker disables the Filled
+   * "stroke-only" — path is an open stroke; its window disables the Filled
    * toggle and the renderer falls back to outlined rendering if asked to fill.
    */
   geometry: "closed" | "stroke-only";

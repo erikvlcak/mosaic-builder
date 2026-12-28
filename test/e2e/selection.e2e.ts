@@ -1,6 +1,6 @@
 /** What a click, a drag or a key acts on when several things lie together. */
 
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import type { Page } from "playwright-core";
 import sharp from "sharp";
 import { expect, it } from "vitest";
@@ -34,10 +34,7 @@ const circle = (
   symbolId: "shape-circle",
   sizePx,
   rotationDeg: 0,
-  color: "#000000",
-  strokeWidthPx: 1,
-  fillMode: "outlined",
-  strokeStyle: "solid",
+  style: { strokeWidthPx: 1, fillMode: "outlined" },
 });
 
 /** 2 × 2 panels, pictures in the upper two, and a wide gutter. */
@@ -170,10 +167,13 @@ it("a press over the gap between two rows is for the label on it", async () => {
   const grip = page.getByTestId("anno-symbol-handle-rotate");
   const { x, y } = (await grip.boundingBox())!;
   await drag(page, [x + 4, y + 4], [x + 60, y + 40]);
-  const angle = page.getByLabel(/^Rotation/);
-  await expect
-    .poll(async () => Number(await angle.inputValue()))
-    .toBeGreaterThan(20);
+  await chooseFromMenu("File", "Save");
+  await page.getByText("Project saved", { exact: true }).waitFor();
+  const saved = JSON.parse(await readFile(at("fig.mosaic"), "utf8")) as {
+    state: { annotations: Annotation[] };
+  };
+  const ring = saved.state.annotations.find((a) => a.id === "ring");
+  expect((ring as SymbolAnnotation).rotationDeg).toBeGreaterThan(20);
 
   // A tool places on the gutter too.
   await page.getByTestId("anno-tool-text").click();
@@ -230,7 +230,14 @@ it("the first click beside a framed picture selects, and tools place on it", asy
   await panels(page).first().dblclick();
   await framing.waitFor();
   await page.mouse.click(...p(60, 540));
-  await page.getByText(/empty$/).waitFor();
+  await expect
+    .poll(() => page.getByRole("option", { selected: true }).count())
+    .toBe(1);
+  expect(
+    await page
+      .getByRole("option", { selected: true })
+      .getAttribute("aria-label"),
+  ).toMatch(/^Panel C, .*empty/);
 
   await panels(page).first().dblclick();
   await framing.waitFor();
@@ -242,15 +249,46 @@ it("the first click beside a framed picture selects, and tools place on it", asy
   expect(await page.getByTestId("frame-chrome").count()).toBe(1);
 });
 
-it("a double-click on a text edits it and leaves the picture alone", async () => {
+it("a double-click on a label opens its window and leaves the picture alone", async () => {
   const page = await open([label("t", 100, 100), circle("ring", 200, 200, 60)]);
+  const framing = page.getByTestId("frame-chrome");
+  const window = (name: string) => page.getByRole("dialog", { name });
+  const words = (name: string) =>
+    window(name).getByLabel("Text", { exact: true });
+
   await hitOf(page, "t").dblclick();
-  await page.keyboard.press("End");
+  await window("Text").waitFor();
   await page.keyboard.type("!");
-  const field = page.getByLabel("Text", { exact: true });
-  expect(await field.inputValue()).toBe("hello!");
+  expect(await words("Text").inputValue()).toBe("hello!");
+  await page.keyboard.press("Enter");
+  await window("Text").waitFor({ state: "detached" });
+
+  await page.locator('[data-testid^="anno-hit-letter:"]').first().dblclick();
+  await window("Letter").waitFor();
+  await page.keyboard.type("Q");
+  expect(await words("Letter").inputValue()).toBe("Q");
+  await page.keyboard.press("Escape");
+
   await hitOf(page, "ring").dblclick();
-  expect(await page.getByTestId("frame-chrome").count()).toBe(0);
+  await window("Symbol").waitFor();
+  const focused = page.locator(":focus");
+  expect(await focused.getAttribute("title")).toBe("Circle");
+  await page.keyboard.press("Escape");
+  await window("Symbol").waitFor({ state: "detached" });
+  // Its corner is a handle once it is selected.
+  const { x, y, width, height } = (await hitOf(page, "ring").boundingBox())!;
+  await page.mouse.dblclick(x + width, y + height);
+  await window("Symbol").waitFor();
+  await page.keyboard.press("Escape");
+  expect(await framing.count()).toBe(0);
+
+  // In Frame mode everything is for the picture.
+  const { p } = await toWindow(page);
+  await page.mouse.dblclick(...p(60, 250));
+  await framing.waitFor();
+  await hitOf(page, "t").dblclick();
+  expect(await page.getByRole("dialog").count()).toBe(0);
+  expect(await framing.count()).toBe(1);
 });
 
 it("the selection follows a dragged picture and ends with what is gone", async () => {
@@ -270,19 +308,43 @@ it("the selection follows a dragged picture and ends with what is gone", async (
   await page.keyboard.type("B");
   await page.keyboard.press("Enter");
   await page.keyboard.press("ControlOrMeta+z");
-  expect(await page.getByText("Get started").count()).toBe(0);
   await panels(page).first().click();
   await page.keyboard.press("Delete");
   expect(await panels(page).count()).toBe(0);
 });
 
-it("a tool shows its own settings and ignores what is selected", async () => {
+it("one click closes the symbol gallery and places the pressed shape", async () => {
+  const page = await open([]);
+  const { p } = await toWindow(page);
+  const symbols = page.locator(
+    '[data-testid^="anno-hit-"]:not([data-testid*="letter"])',
+  );
+  const tool = page.getByRole("button", { name: "Symbol ▾", exact: true });
+  const gallery = page.getByRole("dialog", { name: "Choose a symbol" });
+  await tool.click();
+  await gallery.waitFor();
+  await page.mouse.click(...p(100, 500));
+  await gallery.waitFor({ state: "detached" });
+  expect(await symbols.count()).toBe(1);
+  expect(await tool.getAttribute("aria-pressed")).toBe("false");
+
+  // Enter opens it, and its keyup is over the shape that has the focus now.
+  await page.getByTestId("anno-tool-text").focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await gallery.locator("[aria-pressed=true]:focus").waitFor();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await gallery.waitFor({ state: "detached" });
+  expect(await tool.getAttribute("aria-pressed")).toBe("true");
+  await page.mouse.click(...p(300, 500));
+  await expect.poll(() => symbols.count()).toBe(2);
+});
+
+it("a tool ignores what is selected", async () => {
   const page = await open([label("t", 100, 100)]);
-  const size = page.getByLabel(/^Size/).first();
   await hitOf(page, "t").click();
   await page.getByTestId("anno-tool-text").click();
-  await size.fill("40");
-  await size.press("Tab");
   // The × deletes the label and places nothing.
   await page.getByTestId("anno-delete-chip").click();
   expect(await isShown(page, "t")).toBe(false);
@@ -294,7 +356,6 @@ it("a tool shows its own settings and ignores what is selected", async () => {
   await panels(page).first().click();
   const { x, y } = (await handle.boundingBox())!;
   await page.getByTestId("anno-tool-text").click();
-  expect(await size.inputValue()).toBe("40");
   await page.mouse.click(x + 8, y + 4);
   await textField(page).waitFor();
   await page.keyboard.press("Escape");

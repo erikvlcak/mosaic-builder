@@ -1,117 +1,76 @@
-import type { FillMode, StrokeStyle } from "../../model/annotations";
+import { STROKE_WIDTH_LIMITS } from "../../model/annotations";
+import type { SymbolStyle } from "../../model/global-style";
+import { CheckField, HALO_TITLE } from "./inputs/CheckField";
 import { ColorField } from "./inputs/ColorField";
 import { NumberField } from "./inputs/NumberField";
 import { SelectField } from "./inputs/SelectField";
+import { FILL_MODES, STROKE_STYLES } from "./inputs/symbol-options";
 
-export interface SymbolStyleValue {
-  fillMode: FillMode;
-  strokeStyle: StrokeStyle;
-  strokeWidthPx: number;
-  color: string;
-  halo?: boolean;
-}
+export type SymbolStyleValue = Omit<SymbolStyle, "newSizePx">;
 
 interface Props {
   value: SymbolStyleValue;
-  /** Whether the active shape supports filling. False → Filled toggle is disabled. */
-  canFill: boolean;
   onChange: (patch: Partial<SymbolStyleValue>) => void;
-  /** Optional blur handler for committing transient inputs (color, stroke width). */
-  onCommit?: () => void;
+  /**
+   * Before and after a change that is complete at once, so that an edit still
+   * open doesn't join its undo step. A color and a width are complete only when
+   * their field is left, which is for whoever shows the controls to see.
+   */
+  onCommit: () => void;
 }
-
-/** An outline of 0 would leave nothing of the symbol to see or to click. */
-const MIN_STROKE_WIDTH = 0.5;
-
-const STROKE_STYLES: { value: StrokeStyle; label: string }[] = [
-  { value: "solid", label: "Solid" },
-  { value: "dashed", label: "Dashed" },
-  { value: "dotted", label: "Dotted" },
-];
 
 export function SymbolStyleControls({
   value,
-  canFill,
   onChange,
   onCommit,
 }: Props): JSX.Element {
-  const isOutlined = value.fillMode === "outlined" || !canFill;
+  const changeAtOnce = (patch: Partial<SymbolStyleValue>): void => {
+    onCommit();
+    onChange(patch);
+    onCommit();
+  };
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div>
-        <div style={{ fontSize: 11, fontWeight: 600, marginBottom: 4 }}>
-          Fill
-        </div>
-        <div className="seg" role="group" aria-label="Fill mode">
-          <button
-            type="button"
-            className="btn"
-            aria-pressed={!isOutlined}
-            disabled={!canFill}
-            data-testid="symbol-fill-mode-filled"
-            onClick={() => {
-              onChange({ fillMode: "filled" });
-              onCommit?.();
-            }}
-          >
-            Filled
-          </button>
-          <button
-            type="button"
-            className="btn"
-            aria-pressed={isOutlined}
-            data-testid="symbol-fill-mode-outlined"
-            onClick={() => {
-              onChange({ fillMode: "outlined" });
-              onCommit?.();
-            }}
-          >
-            Outlined
-          </button>
+    <>
+      <div className="field">
+        <span className="field-label">Fill</span>
+        <div className="seg" role="group" aria-label="Fill">
+          {FILL_MODES.map(({ value: fillMode, label }) => (
+            <button
+              key={fillMode}
+              type="button"
+              className="btn"
+              aria-pressed={value.fillMode === fillMode}
+              onClick={() => changeAtOnce({ fillMode })}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
-
       <SelectField
         label="Stroke style"
-        data-testid="symbol-stroke-style"
         value={value.strokeStyle}
         options={STROKE_STYLES}
-        disabled={!isOutlined}
-        onChange={(strokeStyle) => {
-          onChange({ strokeStyle });
-          onCommit?.();
-        }}
+        onChange={(strokeStyle) => changeAtOnce({ strokeStyle })}
       />
-
       <NumberField
-        label="Stroke width (px)"
+        label="Stroke width"
+        unit="px"
         value={value.strokeWidthPx}
-        min={MIN_STROKE_WIDTH}
-        max={32}
-        disabled={!isOutlined}
-        data-testid="symbol-stroke-width"
+        {...STROKE_WIDTH_LIMITS}
         onChange={(strokeWidthPx) => onChange({ strokeWidthPx })}
-        {...(onCommit !== undefined ? { onBlur: onCommit } : {})}
       />
-
       <ColorField
         label="Color"
         value={value.color}
         onChange={(color) => onChange({ color })}
-        {...(onCommit !== undefined ? { onBlur: onCommit } : {})}
       />
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          aria-label="Halo"
-          checked={value.halo === true}
-          onChange={(e) => {
-            onChange({ halo: e.currentTarget.checked });
-            onCommit?.();
-          }}
-        />
-        Halo (outline for contrast)
-      </label>
-    </div>
+      <CheckField
+        label="Halo"
+        title={HALO_TITLE}
+        checked={value.halo}
+        onChange={(halo) => changeAtOnce({ halo })}
+      />
+    </>
   );
 }

@@ -35,6 +35,11 @@ interface Props {
    * image becomes calibrated.
    */
   onCalibrated?: (imageId: string) => void;
+  /**
+   * Only for a calibration that a new scale bar asked for: the bar can do
+   * without a scale (one place for settings, design D17).
+   */
+  onUsePixels?: () => void;
 }
 
 const MICROMETERS_PER_INCH = 25_400;
@@ -97,6 +102,7 @@ export function CalibrationModal({
   onClose,
   dispatch,
   onCalibrated,
+  onUsePixels,
 }: Props): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewRef = useRef<HTMLDivElement | null>(null);
@@ -402,6 +408,20 @@ export function CalibrationModal({
           gap: 6,
         }}
       >
+        {onUsePixels !== undefined && (
+          <button
+            type="button"
+            className="btn"
+            // Away from the one that saves what was measured.
+            style={{ marginRight: "auto" }}
+            onClick={() => {
+              onUsePixels();
+              onClose();
+            }}
+          >
+            Use pixels instead
+          </button>
+        )}
         <button
           type="button"
           className="btn"

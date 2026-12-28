@@ -1,16 +1,23 @@
+import type { Dispatch } from "react";
 import type { ScaleBarAnnotation } from "../../model/annotations";
-import { updateAnnotation } from "../../model/figure-actions";
+import {
+  bulkUpdateAnnos,
+  updateAnnotation,
+  type FigureAction,
+} from "../../model/figure-actions";
+import type { FigureState } from "../../model/figure-state";
 import { withUnit } from "../../render/scalebar";
-import { unitsFor } from "../Properties/ScalebarAnnoForm";
-import { CornerField } from "../Properties/inputs/CornerField";
+import { LENGTH_UNITS, unitsFor } from "../Annotations/length-units";
 import { NumberField } from "../Properties/inputs/NumberField";
 import { SelectField } from "../Properties/inputs/SelectField";
-import { DeleteItem } from "./AnnotationMenus";
+import { AllOfKindItems, DeleteItem } from "./AnnotationMenus";
 import { useMenu } from "./ContextMenu";
 import type { MenuEnv } from "./DocumentMenu";
 import { MenuDivider, MenuFields, MenuItem } from "./menu-items";
+import { commonValue } from "./OwnStyleFields";
+import { OwnStyleItems } from "./OwnStyleItems";
 
-/** A scale bar's menu (right-click menu, design D16). */
+/** A scale bar's menu (one place for settings, design D8). */
 export function ScaleBarMenu({
   anno,
   env,
@@ -18,43 +25,13 @@ export function ScaleBarMenu({
   anno: ScaleBarAnnotation;
   env: MenuEnv;
 }): JSX.Element {
-  const menu = useMenu();
   const { state, dispatch } = env;
-  const patch = (p: Partial<ScaleBarAnnotation>): void =>
-    dispatch(updateAnnotation(anno.id, p));
-  // Where the bar is drawn: one without a corner follows the figure's.
-  const corner = anno.cornerOverride ?? state.globalStyle.scalebar.corner;
+  const ids = [anno.id];
   const imageId = state.panels.find((p) => p.id === anno.panelId)?.imageId;
-  const image = state.pool.find((item) => item.id === imageId);
   return (
     <>
-      <MenuFields>
-        <NumberField
-          label="Length"
-          value={anno.lengthValue}
-          min={0.001}
-          step={1}
-          onChange={(lengthValue) => patch({ lengthValue })}
-        />
-        <SelectField
-          label="Unit"
-          value={anno.lengthUnit}
-          options={unitsFor(image, anno.lengthUnit)}
-          onChange={(lengthUnit) =>
-            menu.run(() => patch(withUnit(anno, lengthUnit)))
-          }
-        />
-        <CornerField
-          label="Corner"
-          value={corner}
-          onChange={(cornerOverride) => {
-            // The bar may only follow the figure's corner. Giving it that one
-            // as its own would be an undo step that shows nothing.
-            if (cornerOverride === corner) return;
-            menu.run(() => patch({ cornerOverride }));
-          }}
-        />
-      </MenuFields>
+      <LengthFields annos={[anno]} state={state} dispatch={dispatch} />
+      <OwnStyleItems kind="scalebar" id={anno.id} env={env} />
       <MenuDivider />
       <MenuItem
         label="Recalibrate…"
@@ -63,12 +40,61 @@ export function ScaleBarMenu({
           if (imageId !== undefined) env.onCalibrate(imageId);
         }}
       />
-      <DeleteItem label="Delete" ids={[anno.id]} env={env} />
-      <MenuDivider />
-      <MenuItem
-        label="Style for all scale bars…"
-        onSelect={() => env.onOpenStyle("scalebar")}
-      />
+      <DeleteItem label="Delete" ids={ids} env={env} />
+      <AllOfKindItems kind="scalebar" ids={ids} env={env} />
     </>
+  );
+}
+
+/** What scale bars have besides their style. */
+export function LengthFields({
+  annos,
+  state,
+  dispatch,
+}: {
+  annos: readonly ScaleBarAnnotation[];
+  state: FigureState;
+  dispatch: Dispatch<FigureAction>;
+}): JSX.Element {
+  const menu = useMenu();
+  const unitsOf = (anno: ScaleBarAnnotation) => {
+    const imageId = state.panels.find((p) => p.id === anno.panelId)?.imageId;
+    const image = state.pool.find((item) => item.id === imageId);
+    return unitsFor(image, anno.lengthUnit);
+  };
+  return (
+    <MenuFields>
+      <NumberField
+        label="Length"
+        value={commonValue(annos.map((a) => a.lengthValue))}
+        placeholder="Mixed"
+        min={0.001}
+        step={1}
+        onChange={(lengthValue) =>
+          dispatch(
+            bulkUpdateAnnos(
+              annos.map(({ id }) => id),
+              { lengthValue },
+            ),
+          )
+        }
+      />
+      <SelectField
+        label="Unit"
+        value={commonValue(annos.map((a) => a.lengthUnit))}
+        // Only what all of them can have.
+        options={LENGTH_UNITS.filter((unit) =>
+          annos.every((a) => unitsOf(a).includes(unit)),
+        )}
+        onChange={(lengthUnit) =>
+          menu.run(() => {
+            // Each keeps its own length, as a number of the new unit.
+            for (const a of annos) {
+              dispatch(updateAnnotation(a.id, withUnit(a, lengthUnit)));
+            }
+          })
+        }
+      />
+    </MenuFields>
   );
 }

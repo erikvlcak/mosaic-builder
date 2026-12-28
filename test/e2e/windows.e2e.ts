@@ -29,15 +29,16 @@ it("gives the keys to the window, and Undo to the field being typed in", async (
   await chooseFromMenu("File", "Open…");
   const panel = page.locator("[data-panel-id][data-interactive=panel]");
   await panel.waitFor();
-  const button = (name: string) =>
-    page.getByRole("button", { name, exact: true });
+  async function choose(name: string): Promise<void> {
+    await panel.click({ button: "right", position: { x: 20, y: 60 } });
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  }
   const crop = page.getByRole("dialog", { name: "Crop image" });
   const calibration = page.getByRole("dialog", { name: "Calibrate scale" });
   const dirty = page.getByTestId("doc-dirty");
 
   // From the right-click menu nothing has the focus afterwards.
-  await panel.click({ button: "right", position: { x: 20, y: 20 } });
-  await page.getByRole("menuitem", { name: "Crop…" }).click();
+  await choose("Crop…");
   await crop.waitFor();
   for (const key of ["r", "Backspace", "ArrowRight", "0"]) {
     await page.keyboard.press(key);
@@ -46,7 +47,7 @@ it("gives the keys to the window, and Undo to the field being typed in", async (
   await crop.waitFor({ state: "detached" });
   expect(await dirty.count()).toBe(0);
 
-  await button("Crop…").click();
+  await choose("Crop…");
   await crop.getByLabel("Aspect").selectOption("16:9");
   await crop.getByLabel("Aspect").evaluate((el) => {
     (el as HTMLElement).blur();
@@ -57,7 +58,7 @@ it("gives the keys to the window, and Undo to the field being typed in", async (
   await page.getByTestId("crop-badge-0-0").waitFor();
   expect(await page.getByTestId("frame-chrome").count()).toBe(0);
 
-  await page.getByRole("button", { name: /^Calibrate|^Recalibrate/ }).click();
+  await choose("Calibrate scale…");
   const picture = page.getByTestId("calibration-canvas");
   await picture.click({ position: { x: 20, y: 20 } });
   await picture.click({ position: { x: 120, y: 20 } });

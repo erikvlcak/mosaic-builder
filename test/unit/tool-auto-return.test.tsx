@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Placement tools are one-shot stamps: after placing, the tool returns to
- * Select (via onToolAutoReturn). Shift+click places and keeps the tool
- * armed for another. This is what makes the Cmd-hold "temporary select"
- * mode unnecessary.
+ * Placement tools are one-shot stamps: placing ends the tool (via
+ * onToolAutoReturn). Shift+click places and keeps the tool armed for another.
+ * This is what makes the Cmd-hold "temporary select" mode unnecessary.
  */
 
 import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
@@ -12,9 +11,7 @@ import { AnnotationInteractionLayer } from "../../src/renderer/components/Annota
 import type { Figure } from "../../src/renderer/model/types";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 import type { Tool } from "../../src/renderer/components/Toolbar/AnnotationToolbar";
-import { initialDefaultSymbolStyle } from "../../src/renderer/model/default-symbol-style";
-import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
-import { initialDefaultScalebarStyle } from "../../src/renderer/model/default-scalebar-style";
+import { ANY_LENGTH } from "../helpers/figures";
 
 beforeAll(() => {
   if (typeof window !== "undefined" && !("PointerEvent" in window)) {
@@ -54,10 +51,9 @@ function setup(tool: Tool) {
   render(
     <AnnotationInteractionLayer
       activeTool={tool}
-      defaultSymbolStyle={initialDefaultSymbolStyle()}
-      defaultTextStyle={initialDefaultTextStyle()}
-      defaultScalebarStyle={initialDefaultScalebarStyle()}
-      onDefaultScalebarStyleChange={() => {}}
+      symbolId="arrow-filled-right"
+      nextBarLength={ANY_LENGTH}
+      onNextBarLengthChange={() => {}}
       figure={FIG}
       panelRectsById={new Map()}
       imagesById={new Map()}
@@ -75,8 +71,8 @@ function setup(tool: Tool) {
   return { dispatch, onToolAutoReturn };
 }
 
-describe("placement tools auto-return to Select", () => {
-  it("symbol: click places and returns the tool", () => {
+describe("placing ends the tool", () => {
+  it("symbol: click places and ends the tool", () => {
     const { dispatch, onToolAutoReturn } = setup("symbol");
     fireEvent.pointerDown(screen.getByTestId("annotation-layer"), {
       button: 0,
@@ -99,7 +95,7 @@ describe("placement tools auto-return to Select", () => {
     expect(onToolAutoReturn).not.toHaveBeenCalled();
   });
 
-  it("text: committing the typed caption returns the tool", () => {
+  it("text: committing the typed caption ends the tool", () => {
     const { dispatch, onToolAutoReturn } = setup("text");
     fireEvent.pointerDown(screen.getByTestId("annotation-layer"), {
       button: 0,

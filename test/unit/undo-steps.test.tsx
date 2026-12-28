@@ -1,30 +1,17 @@
 // @vitest-environment jsdom
-import type { Dispatch } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { LetterAnnoForm } from "../../src/renderer/components/Properties/LetterAnnoForm";
-import { MultiAnnoForm } from "../../src/renderer/components/Properties/MultiAnnoForm";
-import { ScalebarAnnoForm } from "../../src/renderer/components/Properties/ScalebarAnnoForm";
-import { SymbolAnnoForm } from "../../src/renderer/components/Properties/SymbolAnnoForm";
-import { TextAnnoForm } from "../../src/renderer/components/Properties/TextAnnoForm";
-import {
-  useFieldCommit,
-  type FieldCommit,
-} from "../../src/renderer/hooks/useFieldCommit";
+import { act, fireEvent, screen } from "@testing-library/react";
+import type { MosaicApi } from "../../src/preload/api";
+import type { MenuTarget } from "../../src/renderer/interaction/intents";
 import type {
-  ScaleBarAnnotation,
+  Annotation,
   SymbolAnnotation,
-  TextAnnotation,
 } from "../../src/renderer/model/annotations";
-import type { FigureAction } from "../../src/renderer/model/figure-actions";
-import {
-  initialFigureState,
-  type FigureState,
-} from "../../src/renderer/model/figure-state";
+import { initialFigureState } from "../../src/renderer/model/figure-state";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
-import { useHistoryReducer } from "../../src/renderer/state/use-history-reducer";
-import { openInApp, stubBrowser } from "../helpers/app";
+import { openInApp, settingsOf, settled, stubBrowser } from "../helpers/app";
 import { image, label } from "../helpers/figures";
+import { menu, renderMenu } from "../helpers/menus";
 
 const SYMBOL: SymbolAnnotation = {
   id: "s1",
@@ -35,10 +22,7 @@ const SYMBOL: SymbolAnnotation = {
   y: 450,
   sizePx: 40,
   rotationDeg: 0,
-  color: "#000000",
-  strokeWidthPx: 2,
-  fillMode: "outlined",
-  strokeStyle: "solid",
+  style: { fillMode: "outlined" },
 };
 
 const undo = () =>
@@ -47,95 +31,52 @@ const button = (name: string) => screen.getByRole("button", { name });
 const field = (name: string) =>
   screen.getByLabelText<HTMLInputElement>(name, { selector: "input,select" });
 const enter = (name: string, value: string) =>
-  fireEvent.change(field(name), { target: { value } });
+  fireEvent.input(field(name), { target: { value } });
 const pressed = (name: string) => button(name).getAttribute("aria-pressed");
 
-describe("a sidebar change that is complete at once is its own undo step", () => {
-  type Form = (
-    state: FigureState,
-    dispatch: Dispatch<FigureAction>,
-    commit: FieldCommit,
-  ) => JSX.Element;
+describe("a change in an element's window that is complete at once is its own undo step", () => {
+  const image1 = image("img1");
+  const blank = initialFigureState();
+  const [first, ...others] = blank.panels;
 
-  function Sidebar({ start, form }: { start: FigureState; form: Form }) {
-    const [state, dispatch, history] = useHistoryReducer(start);
-    const commit = useFieldCommit(history.commit, 400, history.commitPause);
-    return (
-      <>
-        <button type="button" onClick={history.undo}>
-          Undo
-        </button>
-        <button type="button" onClick={history.redo}>
-          Redo
-        </button>
-        {(start.annotations.length === 0 || state.annotations.length > 0) &&
-          form(state, dispatch, commit)}
-      </>
-    );
-  }
-
-  function show(annotations: FigureState["annotations"], form: Form): void {
-    const start = { ...initialFigureState(), annotations };
-    render(<Sidebar start={start} form={form} />);
+  function show(target: MenuTarget, annotations: Annotation[]): void {
+    const calibration = {
+      unit: "um",
+      pixelsPerUnit: 1,
+      source: "manual",
+    } as const;
+    renderMenu({
+      target,
+      start: {
+        ...blank,
+        pool: [{ ...image1, calibration }],
+        panels: [
+          { ...first!, imageId: image1.id, transform: DEFAULT_TRANSFORM },
+          ...others,
+        ],
+        annotations,
+      },
+      env: { hasPicture: () => true },
+      onState: () => {},
+    });
   }
 
   const showLabel = () =>
-    show([label("t1", 0, 0)], (s, dispatch, commit) => (
-      <TextAnnoForm
-        anno={s.annotations[0] as TextAnnotation}
-        dispatch={dispatch}
-        commit={commit}
-      />
-    ));
-
+    show({ kind: "text", annotationId: "t1" }, [label("t1", 0, 0)]);
   const showSymbol = () =>
-    show([SYMBOL], (s, dispatch, commit) => (
-      <SymbolAnnoForm
-        anno={s.annotations[0] as SymbolAnnotation}
-        dispatch={dispatch}
-        commit={commit}
-      />
-    ));
-
-  function showScaleBar(): void {
-    const bar: ScaleBarAnnotation = {
-      id: "b1",
-      kind: "scalebar",
-      z: 1,
-      panelId: "p1",
-      lengthValue: 100,
-      lengthUnit: "um",
-    };
-    show([bar], (s, dispatch, commit) => (
-      <ScalebarAnnoForm
-        anno={s.annotations[0] as ScaleBarAnnotation}
-        dispatch={dispatch}
-        commit={commit}
-      />
-    ));
-  }
-
-  const showLetter = () =>
-    show([], (s, dispatch, commit) => (
-      <LetterAnnoForm
-        panelId={s.panels[0]!.id}
-        override={s.letterOverrides[s.panels[0]!.id]}
-        derivedText="A"
-        globalLetters={s.globalStyle.letters}
-        dispatch={dispatch}
-        commit={commit}
-      />
-    ));
-
-  const showLabels = () =>
-    show([label("t1", 0, 0), label("t2", 50, 50)], (s, dispatch, commit) => (
-      <MultiAnnoForm
-        selectedAnnos={s.annotations}
-        dispatch={dispatch}
-        commit={commit}
-        onBulkRemove={() => {}}
-      />
-    ));
+    show({ kind: "symbol", annotationId: "s1" }, [SYMBOL]);
+  const showScaleBar = () =>
+    show({ kind: "scalebar", annotationId: "b1" }, [
+      {
+        id: "b1",
+        kind: "scalebar",
+        z: 1,
+        panelId: first!.id,
+        lengthValue: 100,
+        lengthUnit: "um",
+      },
+    ]);
+  const showLetter = () => show({ kind: "letter", panelId: first!.id }, []);
 
   /** Drags through two colors, as the picker reports them. */
   function pickRed(): void {
@@ -158,10 +99,28 @@ describe("a sidebar change that is complete at once is its own undo step", () =>
     expect(pressed("Bold")).toBe("false");
   });
 
+  it("removing a label's background stays when its color is undone", () => {
+    showLabel();
+    enter("Background hex", "#00ff00");
+    fireEvent.click(button("Background transparent"));
+    pickRed();
+    undo();
+    expect(field("Color").value).toBe("#000000");
+    expect(pressed("Background transparent")).toBe("true");
+    undo();
+    expect(field("Background hex").value).toBe("#00ff00");
+    undo();
+    expect(pressed("Background transparent")).toBe("true");
+  });
+
   const text = () =>
     screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Text" });
-  const write = (value: string) =>
+  function write(value: string): void {
+    act(() => text().focus());
     fireEvent.input(text(), { target: { value } });
+  }
+  /** For another field of the window. */
+  const leaveText = () => act(() => field("Color").focus());
 
   it("a label left without words is gone, in the step that emptied it", () => {
     vi.useFakeTimers();
@@ -171,13 +130,13 @@ describe("a sidebar change that is complete at once is its own undo step", () =>
     // A pause in the typing: the caret is still in the field.
     act(() => void vi.advanceTimersByTime(1000));
     expect(text().value).toBe(" ");
-    fireEvent.blur(text());
-    expect(screen.queryByLabelText("Text")).toBeNull();
+    leaveText();
+    expect(menu()).toBeNull();
     undo();
     expect(text().value).toBe("hello");
     expect(pressed("Bold")).toBe("true");
     fireEvent.click(button("Redo"));
-    expect(screen.queryByLabelText("Text")).toBeNull();
+    expect(menu()).toBeNull();
   });
 
   it("a label can be emptied and written anew, in one step", () => {
@@ -186,7 +145,7 @@ describe("a sidebar change that is complete at once is its own undo step", () =>
     write("");
     act(() => void vi.advanceTimersByTime(1000));
     write("bye");
-    fireEvent.blur(text());
+    leaveText();
     expect(text().value).toBe("bye");
     undo();
     expect(text().value).toBe("hello");
@@ -194,8 +153,10 @@ describe("a sidebar change that is complete at once is its own undo step", () =>
 
   /** The whole window loses the focus: the caret stays in the field. */
   function switchApp(): void {
-    text().focus();
     const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    act(() => {
+      text().dispatchEvent(new Event("change", { bubbles: true }));
+    });
     fireEvent.blur(text());
     hasFocus.mockRestore();
   }
@@ -206,7 +167,7 @@ describe("a sidebar change that is complete at once is its own undo step", () =>
     switchApp();
     expect(text().value).toBe("");
     write("bye");
-    fireEvent.blur(text());
+    leaveText();
     undo();
     expect(text().value).toBe("hello");
   });
@@ -215,49 +176,37 @@ describe("a sidebar change that is complete at once is its own undo step", () =>
     showLabel();
     write("");
     switchApp();
-    fireEvent.blur(text());
-    expect(screen.queryByLabelText("Text")).toBeNull();
+    leaveText();
+    expect(menu()).toBeNull();
     undo();
     expect(text().value).toBe("hello");
   });
 
-  it("switching to another app makes what was typed a step", () => {
-    showLabel();
-    write("bye");
-    switchApp();
-    write("bye now");
-    fireEvent.blur(text());
-    undo();
-    expect(text().value).toBe("bye");
-  });
-
-  it("removing a label's background stays when its color is undone", () => {
-    showLabel();
-    enter("Background", "#00ff00");
-    fireEvent.blur(field("Background"));
-    fireEvent.click(button("Background transparent"));
+  it("a symbol's fill stays when its color is undone", () => {
+    showSymbol();
+    fireEvent.click(button("Filled"));
     pickRed();
     undo();
     expect(field("Color").value).toBe("#000000");
-    expect(pressed("Background transparent")).toBe("true");
+    expect(pressed("Filled")).toBe("true");
     undo();
-    expect(field("Background").value).toBe("#00ff00");
+    expect(pressed("Outlined")).toBe("true");
   });
 
   it("a symbol's shape stays when its color is undone", () => {
     showSymbol();
-    fireEvent.click(button("Circle"));
+    fireEvent.click(button("Star"));
     pickRed();
     undo();
     expect(field("Color").value).toBe("#000000");
-    expect(pressed("Circle")).toBe("true");
+    expect(pressed("Star")).toBe("true");
     undo();
     expect(pressed("Square")).toBe("true");
   });
 
   it("a scale bar's unit and corner are undone one at a time, after its length", () => {
     showScaleBar();
-    enter("Unit", "mm");
+    fireEvent.change(field("Unit"), { target: { value: "mm" } });
     fireEvent.click(button("Top-left"));
     enter("Length", "20");
     undo();
@@ -271,72 +220,103 @@ describe("a sidebar change that is complete at once is its own undo step", () =>
     expect(field("Unit").value).toBe("um");
   });
 
-  it("Bold on a letter stays when its color is undone", () => {
-    showLetter();
-    const before = pressed("Bold");
-    fireEvent.click(button("Bold"));
-    const after = pressed("Bold");
-    expect(after).not.toBe(before);
-    const color = field("Color").value;
-    pickRed();
+  it("stepping through a scale bar's length is one step, whatever its pace", () => {
+    vi.useFakeTimers();
+    showScaleBar();
+    act(() => field("Length").focus());
+    for (const value of ["101", "102", "103"]) {
+      enter("Length", value);
+      act(() => {
+        // The arrows of the field send one with every step.
+        field("Length").dispatchEvent(new Event("change", { bubbles: true }));
+        vi.advanceTimersByTime(1000);
+      });
+    }
+    act(() => field("Unit").focus());
+    fireEvent.click(button("Top-left"));
     undo();
-    expect(field("Color").value).toBe(color);
-    expect(pressed("Bold")).toBe(after);
+    expect(field("Length").value).toBe("103");
     undo();
-    expect(pressed("Bold")).toBe(before);
+    expect(field("Length").value).toBe("100");
   });
 
-  it("typing a letter's text is one step, and so is Reset to global", () => {
+  it("Bold on a letter stays when its color is undone", () => {
     showLetter();
-    enter("Text", "X");
-    enter("Text", "X1");
-    fireEvent.blur(field("Text"));
-    fireEvent.click(button("Reset to global"));
+    fireEvent.click(button("Bold"));
     pickRed();
     undo();
-    expect(field("Text").value).toBe("");
+    expect(field("Color").value).toBe("#ffffff");
+    expect(pressed("Bold")).toBe("false");
     undo();
-    expect(field("Text").value).toBe("X1");
-    undo();
-    expect(field("Text").value).toBe("");
+    expect(pressed("Bold")).toBe("true");
   });
 
   it("Bold and Italic for several labels stay when their color is undone", () => {
-    showLabels();
-    const isOn = (name: string) =>
-      button(name).getAttribute("aria-pressed") === "true";
+    show({ kind: "annotations", annotationIds: ["t1", "t2"] }, [
+      label("t1", 0, 0),
+      label("t2", 0, 50),
+    ]);
+    const both = () => [pressed("Bold"), pressed("Italic")];
     fireEvent.click(button("Bold"));
     fireEvent.click(button("Italic"));
     pickRed();
     undo();
     expect(field("Color").value).toBe("#000000");
-    expect([isOn("Bold"), isOn("Italic")]).toEqual([true, true]);
+    expect(both()).toEqual(["true", "true"]);
     undo();
-    expect([isOn("Bold"), isOn("Italic")]).toEqual([true, false]);
+    expect(both()).toEqual(["true", "false"]);
     undo();
-    expect(isOn("Bold")).toBe(false);
+    expect(both()).toEqual(["false", "false"]);
+  });
+
+  it("typing a letter's text is one step, and so is its Reset", () => {
+    showLetter();
+    pickRed();
+    fireEvent.click(button("Reset this letter"));
+    enter("Text", "X");
+    enter("Text", "X1");
+    undo();
+    expect(field("Text").value).toBe("");
+    expect(field("Color").value).toBe("#ffffff");
+    undo();
+    expect(field("Color").value).toBe("#ff0000");
+    undo();
+    expect(field("Color").value).toBe("#ffffff");
   });
 });
 
-describe("a gutter edit or a drag on the canvas is one undo step", () => {
+describe("a visit to Figure settings or a drag on the canvas is one undo step", () => {
   stubBrowser();
+  const saveProject = vi.fn<MosaicApi["saveProject"]>();
   beforeEach(async () => {
+    saveProject.mockReset().mockResolvedValue({
+      ok: true,
+      filePath: "/figs/a.mosaic",
+      version: "v2",
+    });
     const blank = initialFigureState();
-    await openInApp({
+    const state = {
       ...blank,
       pool: [image("img1")],
       panels: blank.panels.map((p, i) =>
         i === 0 ? { ...p, imageId: "img1", transform: DEFAULT_TRANSFORM } : p,
       ),
       annotations: [label("t1", 100, 100), label("t2", 100, 200), SYMBOL],
-    });
+    };
+    await openInApp(state, { saveProject });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   const at = (testId: string) => {
     const { left, top, width, height } = screen.getByTestId(testId).style;
     return { left, top, width, height };
   };
-  const toggleOuterGutter = () => fireEvent.click(field("Outer gutter"));
+  const gutter = (name: string) =>
+    settingsOf("Gutter").getByLabelText<HTMLInputElement>(name);
+  const toggleOuterGutter = () => fireEvent.click(gutter("Outer gutter"));
 
   type Point = [x: number, y: number];
   type End = "pointerUp" | "pointerCancel";
@@ -357,28 +337,95 @@ describe("a gutter edit or a drag on the canvas is one undo step", () => {
     fireEvent[end](el, point(to));
   }
 
-  it("dragging through gutter colors is one step", () => {
-    enter("Gutter color", "#111111");
-    enter("Gutter color", "#222222");
-    enter("Gutter color", "#333333");
-    fireEvent.blur(field("Gutter color"));
-    toggleOuterGutter();
-    undo();
-    expect(field("Gutter color").value).toBe("#333333");
-    undo();
-    expect(field("Gutter color").value).toBe("#ffffff");
+  // Neither takes the focus out of the field, whose visit is still open: the
+  // color picker of a Mac can stay open beside the window.
+  describe.each<[string, string, string, () => void, () => unknown]>([
+    [
+      "a run of arrow keys",
+      "Color",
+      "#ff0000",
+      () => {
+        fireEvent.keyDown(window, { key: "ArrowRight" });
+        fireEvent.keyDown(window, { key: "ArrowRight" });
+      },
+      () => at("anno-hit-t1"),
+    ],
+    [
+      "a drag",
+      "Width",
+      "24",
+      () => drag("track-handle-col-0", [400, 100], [300, 100], "pointerUp"),
+      () => at("panel-0-0"),
+    ],
+  ])("%s and an open visit", (_, name, value, act_, place) => {
+    const select = () => {
+      fireEvent.pointerDown(screen.getByTestId("anno-hit-t1"), { button: 0 });
+      fireEvent.pointerUp(screen.getByTestId("anno-hit-t1"));
+    };
+
+    it("are a step each, whichever comes first", () => {
+      select();
+      const was = gutter(name).value;
+      fireEvent.input(gutter(name), { target: { value } });
+      const start = place();
+      act_();
+      expect(place()).not.toEqual(start);
+      undo();
+      expect(place()).toEqual(start);
+      expect(gutter(name).value).toBe(value);
+      undo();
+      expect(gutter(name).value).toBe(was);
+
+      act_();
+      const moved = place();
+      fireEvent.input(gutter(name), { target: { value } });
+      undo();
+      expect(gutter(name).value).toBe(was);
+      expect(place()).toEqual(moved);
+    });
   });
 
-  it("typing a gutter width is one step", () => {
-    enter("Gutter (pixels)", "2");
-    enter("Gutter (pixels)", "24");
-    fireEvent.blur(field("Gutter (pixels)"));
-    toggleOuterGutter();
-    undo();
-    expect(field("Gutter (pixels)").value).toBe("24");
-    undo();
-    expect(field("Gutter (pixels)").value).toBe("12");
-  });
+  it.each<[string, () => void, () => void, () => unknown]>([
+    [
+      "arrow keys",
+      () => {
+        fireEvent.pointerDown(screen.getByTestId("anno-hit-t1"), { button: 0 });
+        fireEvent.pointerUp(screen.getByTestId("anno-hit-t1"));
+      },
+      () => fireEvent.keyDown(window, { key: "ArrowRight" }),
+      () => at("anno-hit-t1"),
+    ],
+    [
+      "the wheel in Frame mode",
+      () => fireEvent.doubleClick(screen.getByTestId("panel-0-0")),
+      () =>
+        fireEvent.wheel(screen.getByTestId("panel-0-0"), {
+          deltaY: -200,
+          ctrlKey: true,
+        }),
+      () => screen.getByTestId("frame-zoom-readout").textContent,
+    ],
+  ])(
+    "the pause that ends a run of %s leaves a visit begun since open",
+    (_, begin, run, place) => {
+      vi.useFakeTimers();
+      begin();
+      const start = place();
+      run();
+      const moved = place();
+      expect(moved).not.toEqual(start);
+      const color = gutter("Color");
+      const was = color.value;
+      fireEvent.input(color, { target: { value: "#ff0000" } });
+      act(() => void vi.advanceTimersByTime(1000));
+      fireEvent.input(color, { target: { value: "#00ff00" } });
+      undo();
+      expect(color.value).toBe(was);
+      expect(place()).toEqual(moved);
+      undo();
+      expect(place()).toEqual(start);
+    },
+  );
 
   it.each([
     ["between columns", "track-handle-col-0", [400, 100], [300, 100]],
@@ -409,7 +456,6 @@ describe("a gutter edit or a drag on the canvas is one undo step", () => {
       expect(parseFloat(moved.left) - parseFloat(start.left)).toBeCloseTo(50);
       expect(parseFloat(moved.top) - parseFloat(start.top)).toBeCloseTo(30);
       fireEvent.click(screen.getByTestId("panel-0-0"));
-      // The sidebar still shows the label, so rotate with the shortcut.
       fireEvent.keyDown(window, { key: "r" });
       undo();
       expect(at("anno-hit-t1")).toEqual(moved);
@@ -442,29 +488,33 @@ describe("a gutter edit or a drag on the canvas is one undo step", () => {
   // The symbol is centered on (600, 450); its corner handle is dragged away
   // from there, and its rotate handle from above it to its right.
   it.each([
-    ["resizing", "anno-symbol-handle-br", "Size (px)", [620, 470], [650, 500]],
+    ["resizing", "anno-symbol-handle-br", "sizePx", [620, 470], [650, 500]],
     [
       "rotating",
       "anno-symbol-handle-rotate",
-      "Rotation (deg)",
+      "rotationDeg",
       [600, 400],
       [650, 450],
     ],
-  ] as [string, string, string, Point, Point][])(
+  ] as [string, string, "sizePx" | "rotationDeg", Point, Point][])(
     "%s a symbol is a step of its own, however the drag ends",
-    (_, handle, name, from, to) => {
+    async (_, handle, key, from, to) => {
+      const inFile = async (): Promise<number> => {
+        fireEvent.click(screen.getByTestId("save-project"));
+        await settled();
+        const { annotations } = saveProject.mock.lastCall![0].file.state;
+        return (annotations.at(-1) as SymbolAnnotation)[key];
+      };
+      const start = SYMBOL[key];
       for (const end of ENDS) {
         fireEvent.pointerDown(screen.getByTestId("anno-hit-s1"), { button: 0 });
         fireEvent.pointerUp(screen.getByTestId("anno-hit-s1"));
-        const start = field(name).value;
         drag(handle, from, to, end);
-        const dragged = field(name).value;
-        expect(dragged).not.toBe(start);
         toggleOuterGutter();
         undo();
-        expect(field(name).value).toBe(dragged);
+        expect(await inFile()).not.toBe(start);
         undo();
-        expect(field(name).value).toBe(start);
+        expect(await inFile()).toBe(start);
       }
     },
   );

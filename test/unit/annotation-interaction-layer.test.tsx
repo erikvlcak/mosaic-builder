@@ -12,6 +12,7 @@
 import { describe, it, expect, vi, beforeAll } from "vitest";
 import {
   act,
+  cleanup,
   render,
   screen,
   fireEvent,
@@ -23,7 +24,11 @@ import {
   type AnnotationLayerHandle,
 } from "../../src/renderer/components/Annotations/AnnotationInteractionLayer";
 import type { Figure } from "../../src/renderer/model/types";
-import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
+import {
+  DEFAULT_GLOBAL_STYLE,
+  type TextStyle,
+} from "../../src/renderer/model/global-style";
+import type { OwnScaleBarStyle } from "../../src/renderer/model/own-style";
 import type {
   ScaleBarAnnotation,
   SymbolAnnotation,
@@ -40,16 +45,9 @@ import { uniformLayoutFor } from "../../src/renderer/model/grid-layout";
 import { menuHitsAt } from "../../src/renderer/interaction/figure-hit";
 import { computePanelRects } from "../../src/renderer/render/coords";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
-import { initialDefaultSymbolStyle } from "../../src/renderer/model/default-symbol-style";
-import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
 import { ScaleBarPopover } from "../../src/renderer/components/Annotations/ScaleBarPopover";
-import { LENGTH_UNITS } from "../../src/renderer/components/Properties/ScalebarAnnoForm";
-import { image } from "../helpers/figures";
-import { initialDefaultScalebarStyle } from "../../src/renderer/model/default-scalebar-style";
-
-const DEFAULT_PICKER = initialDefaultSymbolStyle();
-const DEFAULT_TEXT_PICKER = initialDefaultTextStyle();
-const DEFAULT_SCALEBAR_PICKER = initialDefaultScalebarStyle();
+import { LENGTH_UNITS } from "../../src/renderer/components/Annotations/length-units";
+import { ANY_LENGTH, hitFigure, image, label } from "../helpers/figures";
 
 // jsdom doesn't ship a PointerEvent constructor. Without one, testing-library's
 // fireEvent.pointerDown dispatches a MouseEvent with type "pointerdown" — which
@@ -113,26 +111,23 @@ function symAnno(
     y: 25,
     sizePx: 30,
     rotationDeg: 0,
-    color: "#FF0000",
-    strokeWidthPx: 1,
-    fillMode: "outlined",
-    strokeStyle: "solid",
     ...overrides,
+    style: { color: "#FF0000", strokeWidthPx: 1, fillMode: "outlined" },
   };
 }
 
-function setup({ defaultTextStyle = DEFAULT_TEXT_PICKER } = {}): {
+function setup({ textStyle }: { textStyle?: Partial<TextStyle> } = {}): {
   dispatch: ReturnType<typeof vi.fn>;
 } {
   const dispatch = vi.fn();
+  const text = { ...DEFAULT_GLOBAL_STYLE.text, ...textStyle };
   render(
     <AnnotationInteractionLayer
       activeTool="text"
-      defaultSymbolStyle={DEFAULT_PICKER}
-      defaultTextStyle={defaultTextStyle}
-      defaultScalebarStyle={DEFAULT_SCALEBAR_PICKER}
-      onDefaultScalebarStyleChange={() => {}}
-      figure={FIG}
+      symbolId="arrow-filled-right"
+      nextBarLength={ANY_LENGTH}
+      onNextBarLengthChange={() => {}}
+      figure={{ ...FIG, globalStyle: { ...DEFAULT_GLOBAL_STYLE, text } }}
       panelRectsById={new Map()}
       imagesById={new Map()}
       cssW={200}
@@ -208,34 +203,33 @@ describe("AnnotationInteractionLayer: text creation", () => {
   });
 
   it("types a pale text on a dark ground", () => {
-    setup({ defaultTextStyle: { ...DEFAULT_TEXT_PICKER, color: "#FFFFFF" } });
+    setup({ textStyle: { color: "#FFFFFF" } });
     const layer = screen.getByTestId("annotation-layer");
     fireEvent.pointerDown(layer, { button: 0, clientX: 80, clientY: 60 });
     const input = screen.getByTestId("anno-text-input");
     expect(input.getAttribute("data-ground")).toBe("dark");
   });
 
-  it("carries the default text style's halo flag onto the created annotation", () => {
-    const { dispatch } = setup();
+  it("adds a text without a style of its own", () => {
+    const { dispatch } = setup({ textStyle: { color: "#FFFFFF" } });
     const layer = screen.getByTestId("annotation-layer");
     fireEvent.pointerDown(layer, { button: 0, clientX: 80, clientY: 60 });
     const input = screen.getByTestId("anno-text-input");
     fireEvent.change(input, { target: { value: "legend" } });
     fireEvent.keyDown(input, { key: "Enter" });
     const add = dispatch.mock.calls
-      .map(([a]) => a as { type: string; annotation?: { halo?: boolean } })
+      .map(([a]) => a as { type: string; annotation?: TextAnnotation })
       .find((a) => a.type === "ADD_ANNOTATION");
-    // DEFAULT_TEXT_PICKER = initialDefaultTextStyle() ships halo on.
-    expect(add?.annotation?.halo).toBe(true);
+    expect(add?.annotation?.text).toBe("legend");
+    expect(add?.annotation).not.toHaveProperty("style");
   });
 
   it("switching tools mid-type commits the pending text instead of dropping it (4.1)", () => {
     const dispatch = vi.fn();
     const props = {
-      defaultSymbolStyle: DEFAULT_PICKER,
-      defaultTextStyle: DEFAULT_TEXT_PICKER,
-      defaultScalebarStyle: DEFAULT_SCALEBAR_PICKER,
-      onDefaultScalebarStyleChange: () => {},
+      symbolId: "arrow-filled-right",
+      nextBarLength: ANY_LENGTH,
+      onNextBarLengthChange: () => {},
       figure: FIG,
       panelRectsById: new Map(),
       imagesById: new Map(),
@@ -269,7 +263,7 @@ describe("AnnotationInteractionLayer: text creation", () => {
 
 describe("AnnotationInteractionLayer: symbol creation + handles", () => {
   function setupSymbolTool(
-    customPicker?: typeof DEFAULT_PICKER,
+    symbolId = "arrow-filled-right",
     opts?: {
       panelRectsById?: Map<string, PanelRect>;
       imagesById?: Map<string, ImagePoolItem>;
@@ -284,10 +278,9 @@ describe("AnnotationInteractionLayer: symbol creation + handles", () => {
     render(
       <AnnotationInteractionLayer
         activeTool="symbol"
-        defaultSymbolStyle={customPicker ?? DEFAULT_PICKER}
-        defaultTextStyle={DEFAULT_TEXT_PICKER}
-        defaultScalebarStyle={DEFAULT_SCALEBAR_PICKER}
-        onDefaultScalebarStyleChange={() => {}}
+        symbolId={symbolId}
+        nextBarLength={ANY_LENGTH}
+        onNextBarLengthChange={() => {}}
         figure={opts?.figureOverride ?? FIG}
         panelRectsById={opts?.panelRectsById ?? new Map()}
         imagesById={opts?.imagesById ?? new Map()}
@@ -317,10 +310,9 @@ describe("AnnotationInteractionLayer: symbol creation + handles", () => {
     render(
       <AnnotationInteractionLayer
         activeTool="select"
-        defaultSymbolStyle={DEFAULT_PICKER}
-        defaultTextStyle={DEFAULT_TEXT_PICKER}
-        defaultScalebarStyle={DEFAULT_SCALEBAR_PICKER}
-        onDefaultScalebarStyleChange={() => {}}
+        symbolId="arrow-filled-right"
+        nextBarLength={ANY_LENGTH}
+        onNextBarLengthChange={() => {}}
         figure={figureWithSymbol}
         panelRectsById={new Map()}
         imagesById={new Map()}
@@ -337,14 +329,8 @@ describe("AnnotationInteractionLayer: symbol creation + handles", () => {
     return { dispatch, onSelect };
   }
 
-  it("clicking the layer in symbol mode dispatches ADD_ANNOTATION with the picker's defaultSymbolStyle", () => {
-    const { dispatch } = setupSymbolTool({
-      symbolId: "shape-circle",
-      fillMode: "outlined",
-      strokeStyle: "dashed",
-      strokeWidthPx: 5,
-      color: "#00FF00",
-    });
+  it("clicking the layer in symbol mode adds the tool's shape, without a style of its own", () => {
+    const { dispatch } = setupSymbolTool("shape-circle");
     const layer = screen.getByTestId("annotation-layer");
     fireEvent.pointerDown(layer, { button: 0, clientX: 100, clientY: 80 });
     const adds = dispatch.mock.calls
@@ -354,10 +340,7 @@ describe("AnnotationInteractionLayer: symbol creation + handles", () => {
     const ann = adds[0]!.annotation!;
     expect(ann.kind).toBe("symbol");
     expect(ann.symbolId).toBe("shape-circle");
-    expect(ann.fillMode).toBe("outlined");
-    expect(ann.strokeStyle).toBe("dashed");
-    expect(ann.strokeWidthPx).toBe(5);
-    expect(ann.color).toBe("#00FF00");
+    expect(ann).not.toHaveProperty("style");
   });
 
   it("symbol placement does NOT auto-select the new annotation (placement mode persists)", () => {
@@ -436,10 +419,7 @@ describe("AnnotationInteractionLayer: symbol creation + handles", () => {
       y: 100,
       sizePx: 60,
       rotationDeg: 0,
-      color: "#FF0000",
-      strokeWidthPx: 2,
-      fillMode: "filled",
-      strokeStyle: "solid",
+      style: { color: "#FF0000" },
     };
     setupSelectedSymbol(sym);
     expect(screen.getByTestId("anno-symbol-handle-tl")).toBeDefined();
@@ -459,10 +439,7 @@ describe("AnnotationInteractionLayer: symbol creation + handles", () => {
       y: 100,
       sizePx: 60,
       rotationDeg: 0,
-      color: "#FF0000",
-      strokeWidthPx: 2,
-      fillMode: "filled",
-      strokeStyle: "solid",
+      style: { color: "#FF0000" },
     };
     const { dispatch } = setupSelectedSymbol(sym);
     const handle = screen.getByTestId("anno-symbol-handle-br");
@@ -492,10 +469,7 @@ describe("AnnotationInteractionLayer: symbol creation + handles", () => {
       y: 100,
       sizePx: 60,
       rotationDeg: 0,
-      color: "#FF0000",
-      strokeWidthPx: 2,
-      fillMode: "filled",
-      strokeStyle: "solid",
+      style: { color: "#FF0000" },
     };
     const { dispatch } = setupSelectedSymbol(sym);
     const handle = screen.getByTestId("anno-symbol-handle-rotate");
@@ -523,10 +497,7 @@ describe("AnnotationInteractionLayer: symbol creation + handles", () => {
       y: 100,
       sizePx: 60,
       rotationDeg: 45,
-      color: "#FF0000",
-      strokeWidthPx: 2,
-      fillMode: "filled",
-      strokeStyle: "solid",
+      style: { color: "#FF0000" },
     };
     const { dispatch } = setupSelectedSymbol(sym);
     const handle = screen.getByTestId("anno-symbol-handle-rotate");
@@ -568,10 +539,9 @@ describe("AnnotationInteractionLayer: multi-select gestures", () => {
     render(
       <AnnotationInteractionLayer
         activeTool="select"
-        defaultSymbolStyle={DEFAULT_PICKER}
-        defaultTextStyle={DEFAULT_TEXT_PICKER}
-        defaultScalebarStyle={DEFAULT_SCALEBAR_PICKER}
-        onDefaultScalebarStyleChange={() => {}}
+        symbolId="arrow-filled-right"
+        nextBarLength={ANY_LENGTH}
+        onNextBarLengthChange={() => {}}
         figure={opts?.figure ?? FIG_TWO_SYMBOLS}
         panelRectsById={new Map()}
         imagesById={new Map()}
@@ -764,10 +734,9 @@ describe("AnnotationInteractionLayer: letter selection (spec 08)", () => {
     render(
       <AnnotationInteractionLayer
         activeTool="select"
-        defaultSymbolStyle={DEFAULT_PICKER}
-        defaultTextStyle={DEFAULT_TEXT_PICKER}
-        defaultScalebarStyle={DEFAULT_SCALEBAR_PICKER}
-        onDefaultScalebarStyleChange={() => {}}
+        symbolId="arrow-filled-right"
+        nextBarLength={ANY_LENGTH}
+        onNextBarLengthChange={() => {}}
         figure={FIG_WITH_LETTER}
         panelRectsById={new Map([["p1", panelRect]])}
         imagesById={new Map()}
@@ -813,6 +782,75 @@ describe("AnnotationInteractionLayer: letter selection (spec 08)", () => {
   });
 });
 
+describe("AnnotationInteractionLayer: a double-click on a label", () => {
+  const BLANK = initialFigureState();
+  const PANEL = BLANK.panels[0]!.id;
+  const STATE: FigureState = {
+    ...BLANK,
+    pool: [
+      {
+        ...image("img"),
+        calibration: { unit: "um", pixelsPerUnit: 1, source: "manual" },
+      },
+    ],
+    panels: [
+      { ...BLANK.panels[0]!, imageId: "img", transform: DEFAULT_TRANSFORM },
+    ],
+    annotations: [
+      label("text", 100, 100),
+      symAnno("ring", { x: 200, y: 200 }),
+      {
+        id: "bar",
+        kind: "scalebar",
+        z: 2,
+        panelId: PANEL,
+        lengthValue: 20,
+        lengthUnit: "um",
+      },
+    ],
+  };
+
+  it.each([
+    ["text", "anno-hit-text", "text"],
+    ["symbol", "anno-hit-ring", "ring"],
+    ["scale bar", "anno-hit-bar", "bar"],
+    ["letter", `anno-hit-letter:${PANEL}`, `letter:${PANEL}`],
+    // They lie on the corners of the symbol.
+    ["symbol's corner", "anno-symbol-handle-br", "ring"],
+    ["symbol's rotation handle", "anno-symbol-handle-rotate", "ring"],
+  ])("opens the %s, and not the picture below", (_, testId, id) => {
+    const onOpenLabel = vi.fn();
+    const onPanelDoubleClick = vi.fn();
+    const { figure, panelRectsById, imagesById } = hitFigure(STATE);
+    render(
+      <AnnotationInteractionLayer
+        activeTool="select"
+        symbolId="arrow-filled-right"
+        nextBarLength={ANY_LENGTH}
+        onNextBarLengthChange={() => {}}
+        figure={figure}
+        panelRectsById={panelRectsById}
+        imagesById={new Map(imagesById)}
+        cssW={800}
+        cssH={600}
+        figurePxW={800}
+        figurePxH={600}
+        selectedAnnotationIds={new Set(["ring"])}
+        onSelectionChange={() => {}}
+        dispatch={vi.fn()}
+        onOpenLabel={onOpenLabel}
+        onPanelDoubleClick={onPanelDoubleClick}
+      />,
+    );
+    fireEvent.doubleClick(screen.getByTestId(testId), {
+      clientX: 110,
+      clientY: 110,
+    });
+    expect(onOpenLabel.mock.calls).toEqual([[id]]);
+    expect(onPanelDoubleClick).not.toHaveBeenCalled();
+  });
+});
+
 describe("AnnotationInteractionLayer: the areas of a left-click", () => {
   const IMAGE: ImagePoolItem = {
     id: "img",
@@ -831,11 +869,6 @@ describe("AnnotationInteractionLayer: the areas of a left-click", () => {
     x: 30,
     y: 30,
     text: "abc",
-    font: "Arial",
-    sizePt: 12,
-    bold: false,
-    italic: false,
-    color: "#000000",
   };
   const BAR: ScaleBarAnnotation = {
     id: "bar",
@@ -883,10 +916,9 @@ describe("AnnotationInteractionLayer: the areas of a left-click", () => {
       render(
         <AnnotationInteractionLayer
           activeTool="select"
-          defaultSymbolStyle={DEFAULT_PICKER}
-          defaultTextStyle={DEFAULT_TEXT_PICKER}
-          defaultScalebarStyle={DEFAULT_SCALEBAR_PICKER}
-          onDefaultScalebarStyleChange={() => {}}
+          symbolId="arrow-filled-right"
+          nextBarLength={ANY_LENGTH}
+          onNextBarLengthChange={() => {}}
           figure={figure}
           panelRectsById={panelRectsById}
           imagesById={imagesById}
@@ -969,10 +1001,9 @@ describe("AnnotationInteractionLayer: alignment guidelines (spec 14)", () => {
     render(
       <AnnotationInteractionLayer
         activeTool="select"
-        defaultSymbolStyle={DEFAULT_PICKER}
-        defaultTextStyle={DEFAULT_TEXT_PICKER}
-        defaultScalebarStyle={DEFAULT_SCALEBAR_PICKER}
-        onDefaultScalebarStyleChange={() => {}}
+        symbolId="arrow-filled-right"
+        nextBarLength={ANY_LENGTH}
+        onNextBarLengthChange={() => {}}
         figure={FIG_TWO_FOR_SNAP}
         panelRectsById={new Map()}
         imagesById={new Map()}
@@ -1091,10 +1122,9 @@ describe("AnnotationInteractionLayer: scale bar on uncalibrated panel", () => {
     render(
       <AnnotationInteractionLayer
         activeTool="scalebar"
-        defaultSymbolStyle={DEFAULT_PICKER}
-        defaultTextStyle={DEFAULT_TEXT_PICKER}
-        defaultScalebarStyle={DEFAULT_SCALEBAR_PICKER}
-        onDefaultScalebarStyleChange={() => {}}
+        symbolId="arrow-filled-right"
+        nextBarLength={ANY_LENGTH}
+        onNextBarLengthChange={() => {}}
         figure={figureWithImage}
         panelRectsById={panelRectsById}
         imagesById={uncalibrated}
@@ -1134,16 +1164,15 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
     const dispatch = vi.fn();
     const onSelectionChange = vi.fn();
     const onToolAutoReturn = vi.fn();
-    const onDefaultScalebarStyleChange = vi.fn();
+    const onNextBarLengthChange = vi.fn();
     const onPanelDoubleClick = vi.fn();
     render(
       <AnnotationInteractionLayer
         ref={layer}
         activeTool={activeTool}
-        defaultSymbolStyle={DEFAULT_PICKER}
-        defaultTextStyle={DEFAULT_TEXT_PICKER}
-        defaultScalebarStyle={DEFAULT_SCALEBAR_PICKER}
-        onDefaultScalebarStyleChange={onDefaultScalebarStyleChange}
+        symbolId="arrow-filled-right"
+        nextBarLength={ANY_LENGTH}
+        onNextBarLengthChange={onNextBarLengthChange}
         figure={{
           ...FIG,
           annotations,
@@ -1193,7 +1222,7 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
       dispatch,
       onSelectionChange,
       onToolAutoReturn,
-      onDefaultScalebarStyleChange,
+      onNextBarLengthChange,
       onPanelDoubleClick,
     };
   }
@@ -1254,7 +1283,6 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
           kind: "scalebar",
           panelId: "p-1",
           imageId: "img-1",
-          cornerOverride: "br",
           ...more,
         }) as ScaleBarAnnotation,
       },
@@ -1262,7 +1290,7 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
   ];
 
   it("the scale tool's Add places a bar of the typed length on the image", () => {
-    const { dispatch, onToolAutoReturn, onDefaultScalebarStyleChange } =
+    const { dispatch, onToolAutoReturn, onNextBarLengthChange } =
       renderLayer("scalebar");
     openBarPopover();
     fireEvent.change(screen.getByTestId("anno-scalebar-length"), {
@@ -1275,14 +1303,14 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
     );
     expect(onToolAutoReturn).toHaveBeenCalledOnce();
     // The next bar starts with this length.
-    expect(onDefaultScalebarStyleChange).toHaveBeenCalledWith({
-      ...DEFAULT_SCALEBAR_PICKER,
+    expect(onNextBarLengthChange).toHaveBeenCalledWith({
+      lengthUnit: "um",
       lengthValue: 35,
     });
   });
 
   it("the scale tool offers a length that fits, and doesn't take it for a choice", () => {
-    const { dispatch, onDefaultScalebarStyleChange } = renderLayer("scalebar");
+    const { dispatch, onNextBarLengthChange } = renderLayer("scalebar");
     openBarPopover();
     // The picture is 100 µm wide.
     expect(
@@ -1292,7 +1320,7 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
     expect(dispatch.mock.calls).toEqual(
       addedBar({ lengthValue: 20, lengthUnit: "um" }),
     );
-    expect(onDefaultScalebarStyleChange).not.toHaveBeenCalled();
+    expect(onNextBarLengthChange).not.toHaveBeenCalled();
   });
 
   it("a typed length that is too long is kept: the panel then says so", () => {
@@ -1316,6 +1344,19 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
     ["across", -200, -200, "tl"],
     ["within its corner", -50, -50, null],
   ])("a scale bar goes to the nearest corner: %s", (_way, dx, dy, corner) => {
+    // Whether the corner is its own or the figure's.
+    for (const style of [undefined, { corner: "br" as const }]) {
+      dragBar(style, dx, dy, corner);
+      cleanup();
+    }
+  });
+
+  function dragBar(
+    style: OwnScaleBarStyle | undefined,
+    dx: number,
+    dy: number,
+    corner: string | null,
+  ): void {
     const { dispatch } = renderLayer("select", [
       {
         id: "bar",
@@ -1325,7 +1366,7 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
         resolvedPanelId: "p-1",
         lengthValue: 20,
         lengthUnit: "um",
-        cornerOverride: "br",
+        ...(style === undefined ? {} : { style }),
       },
     ]);
     const area = screen.getByTestId("anno-hit-bar");
@@ -1343,14 +1384,14 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
         : [
             [
               {
-                type: "UPDATE_ANNOTATION",
-                annotationId: "bar",
-                patch: { cornerOverride: corner },
+                type: "SET_OWN_STYLE",
+                ids: ["bar"],
+                patch: { corner },
               },
             ],
           ],
     );
-  });
+  }
 
   describe("the scale tool's window", () => {
     const length = () => screen.getByLabelText<HTMLInputElement>("Length");
@@ -1386,10 +1427,10 @@ describe("AnnotationInteractionLayer: annotations on a calibrated image", () => 
     });
 
     it("on an image without a scale offers px, when that is the tool's unit", () => {
-      const px = { ...DEFAULT_SCALEBAR_PICKER, lengthUnit: "px" as const };
+      const px = { ...ANY_LENGTH, lengthUnit: "px" as const };
       const onRequestCalibration = vi.fn();
       const { dispatch } = renderLayer("scalebar", [], {
-        defaultScalebarStyle: px,
+        nextBarLength: px,
         onRequestCalibration,
         imagesById: new Map([["img-1", image("img-1")]]),
       });

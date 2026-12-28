@@ -9,7 +9,6 @@ import {
   removeFromSelection,
   toggleInSelection,
   setSelection,
-  unionSelection,
 } from "../../src/renderer/state/anno-selection";
 
 describe("anno-selection helpers", () => {
@@ -80,15 +79,5 @@ describe("anno-selection helpers", () => {
     expect(s.size).toBe(2);
     expect(s.has("a")).toBe(true);
     expect(s.has("b")).toBe(true);
-  });
-
-  it("unionSelection: adds all missing ids, returns same set when no-op", () => {
-    const before: ReadonlySet<string> = new Set(["a"]);
-    const after = unionSelection(before, ["a", "b"]);
-    expect(after).not.toBe(before);
-    expect(after.has("a")).toBe(true);
-    expect(after.has("b")).toBe(true);
-    expect(unionSelection(before, ["a"])).toBe(before);
-    expect(unionSelection(before, [])).toBe(before);
   });
 });

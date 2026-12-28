@@ -12,10 +12,7 @@ import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import type { Calibration } from "../../src/renderer/model/pool";
 import type { PanelTransform } from "../../src/renderer/model/panels";
 import type { ScaleBarAnnotation } from "../../src/renderer/model/annotations";
-import {
-  DEFAULT_GLOBAL_STYLE,
-  type Corner,
-} from "../../src/renderer/model/global-style";
+import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 
 // 100x100 panel, 100x100 image → Contain baseScale = 1.0; with zoom=1, S=1.
 const T: PanelTransform = { ...DEFAULT_TRANSFORM };
@@ -294,18 +291,6 @@ describe("placeScaleBar", () => {
         rect,
         label: { text: "50 µm", ...label },
       };
-      const other: Corner = corner === "br" ? "tl" : "br";
-      const own = { ...BAR, cornerOverride: corner };
-      expect(
-        placeScaleBar(
-          own,
-          { ...STYLE, corner: other },
-          PANEL,
-          T,
-          IMAGE,
-          measure,
-        ),
-      ).toEqual(placed);
       expect(
         placeScaleBar(BAR, { ...STYLE, corner }, PANEL, T, IMAGE, measure),
       ).toEqual(placed);
@@ -406,8 +391,9 @@ describe("placeScaleBar", () => {
   ] as const)(
     "keeps the label of a short bar in the picture, %s",
     (corner, x) => {
-      const bar = { ...BAR, lengthValue: 1, cornerOverride: corner };
-      const label = placeScaleBar(bar, STYLE, PANEL, T, IMAGE, measure)!.label!;
+      const bar = { ...BAR, lengthValue: 1 };
+      const look = { ...STYLE, corner };
+      const label = placeScaleBar(bar, look, PANEL, T, IMAGE, measure)!.label!;
       // Half of its 24 px, and 2 px to the edge of the picture.
       expect(label.x).toBe(x);
     },
