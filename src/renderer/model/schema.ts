@@ -29,6 +29,7 @@ import {
   type SymbolStyle,
   type TextStyle,
 } from "./global-style";
+import type { NewFigureSettings } from "./new-figure-settings";
 import { OWN_FIELDS, type StyledKind } from "./own-style";
 import { messageOf } from "./message-of";
 
@@ -101,6 +102,15 @@ const isOneOf =
   (...values: string[]) =>
   (x: unknown): boolean =>
     isStr(x) && values.includes(x);
+
+const isLetterPattern = isOneOf(
+  "uppercase",
+  "lowercase",
+  "numeric",
+  "uppercase-paren",
+  "uppercase-bracket",
+  "rowcol-mixed",
+);
 
 type StyleField =
   | keyof LetterStyle
@@ -401,13 +411,8 @@ export function validateMosaicFile(x: unknown): Result<MosaicFile> {
     return err("state.rows: 1..10");
   if (!isInt(st.cols) || st.cols < 1 || st.cols > 10)
     return err("state.cols: 1..10");
-  if (!isInt(st.gutterPx) || st.gutterPx < 0)
-    return err("state.gutterPx: non-negative int");
-  if (!isHex(st.gutterColor)) return err("state.gutterColor");
-  // Absent in files from before the toggle: the loader takes true.
-  if (st.outerGutter !== undefined && typeof st.outerGutter !== "boolean") {
-    return err("state.outerGutter: expected boolean");
-  }
+  const settings = validateFigureSettings(st, "state");
+  if (!settings.ok) return settings;
 
   const pool = validatePool(st.pool, "state.pool");
   if (!pool.ok) return pool;
@@ -415,8 +420,6 @@ export function validateMosaicFile(x: unknown): Result<MosaicFile> {
   if (!panels.ok) return panels;
   const ann = validateAnnotations(st.annotations, "state.annotations");
   if (!ann.ok) return ann;
-  const gs = validateGlobalStyle(st.globalStyle, "state.globalStyle");
-  if (!gs.ok) return gs;
 
   if (!isObj(st.letterOverrides))
     return err("state.letterOverrides: expected object");
@@ -437,16 +440,6 @@ export function validateMosaicFile(x: unknown): Result<MosaicFile> {
     );
     if (!style.ok) return style;
   }
-  if (
-    st.letterPattern !== "uppercase" &&
-    st.letterPattern !== "lowercase" &&
-    st.letterPattern !== "numeric" &&
-    st.letterPattern !== "uppercase-paren" &&
-    st.letterPattern !== "uppercase-bracket" &&
-    st.letterPattern !== "rowcol-mixed"
-  ) {
-    return err("state.letterPattern: invalid");
-  }
   const layout = validateLayout(st.layout, "state.layout", st.rows, st.cols);
   if (!layout.ok) return layout;
   if (x.folders !== undefined) {
@@ -455,6 +448,28 @@ export function validateMosaicFile(x: unknown): Result<MosaicFile> {
   }
 
   return { ok: true, value: x as unknown as MosaicFile };
+}
+
+/**
+ * What is about the figure as a whole. The settings that are stored for new
+ * figures go through it too, so that no figure starts with one that its file
+ * couldn't hold.
+ */
+export function validateFigureSettings(
+  x: unknown,
+  path: string,
+): Result<NewFigureSettings> {
+  if (!isObj(x)) return err(`${path}: expected object`);
+  if (!isInt(x.gutterPx) || x.gutterPx < 0)
+    return err(`${path}.gutterPx: non-negative int`);
+  if (!isHex(x.gutterColor)) return err(`${path}.gutterColor`);
+  if (!isBool(x.outerGutter))
+    return err(`${path}.outerGutter: expected boolean`);
+  const style = validateGlobalStyle(x.globalStyle, `${path}.globalStyle`);
+  if (!style.ok) return style;
+  if (!isLetterPattern(x.letterPattern))
+    return err(`${path}.letterPattern: invalid`);
+  return { ok: true, value: x as unknown as NewFigureSettings };
 }
 
 function validateFolders(x: unknown, path: string): Result<MosaicFolder[]> {

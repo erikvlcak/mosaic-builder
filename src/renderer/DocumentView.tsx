@@ -125,6 +125,10 @@ import { useMergeSelection } from "./hooks/useMergeSelection";
 import { useDropPreview } from "./hooks/useDropPreview";
 import { useFieldCommit } from "./hooks/useFieldCommit";
 import type { FigureSettingsView } from "./hooks/useFigureSettings";
+import {
+  readNewFigureSettings,
+  saveNewFigureSettings,
+} from "./new-figure-storage";
 import { useFileDrops } from "./hooks/useFileDrops";
 import { useFilePlacement } from "./hooks/useFilePlacement";
 import {
@@ -243,8 +247,12 @@ export const DocumentView = memo(function DocumentView({
   pathsOfOthers,
   picturesInUse,
 }: DocumentViewProps): JSX.Element {
+  // Once: what is saved for new figures later is not for this one.
+  const [createdState] = useState(() =>
+    initialFigureState(readNewFigureSettings()),
+  );
   const [state, dispatch, history] = useHistoryReducer(
-    initialFigureState(),
+    createdState,
     initialFolders.open,
   );
   // Unsaved-changes tracking. `cleanState` marks the last clean point (tab
@@ -473,22 +481,21 @@ export const DocumentView = memo(function DocumentView({
     openFields.hasUnsaved ||
     (projectPath !== null && !sameFolders(openFolders, savedFolders));
   // "Untouched" (no path, never edited) lets Open load into this tab.
-  const createdStateRef = useRef(state);
   const untouched =
     initialLoad === null &&
     projectPath === null &&
     !openFields.hasUnsaved &&
     !isPlacing &&
-    state === createdStateRef.current;
+    state === createdState;
   const docName = tabTitle({ untitledN, path: projectPath });
   useEffect(() => {
     // A project opened into a new tab loads while the tab mounts, and
     // StrictMode then runs this once more before the loaded state renders.
-    if (!markCleanNextRef.current || state === createdStateRef.current) return;
+    if (!markCleanNextRef.current || state === createdState) return;
     markCleanNextRef.current = false;
     cleanRef.current = state;
     setCleanState(state);
-  }, [state]);
+  }, [state, createdState]);
   // As `onUndo` and `onRedo` below: a window and an open field take them too.
   const isTyping = isModalOpen || openFields.hasOpen;
   const canUndo = isTyping || history.canUndo;
@@ -916,6 +923,20 @@ export const DocumentView = memo(function DocumentView({
   const onRedo = (): void => {
     if (isModalOpen) changeTyping("redo");
     else if (!cancelDrag() && !openFields.redo()) history.redo();
+  };
+
+  const onUseForNewFigures = (): void => {
+    pushToast(
+      saveNewFigureSettings(history.current())
+        ? {
+            kind: "success",
+            message: "New figures will start with these settings.",
+          }
+        : {
+            kind: "error",
+            message: "The settings for new figures could not be saved.",
+          },
+    );
   };
 
   const ignore = (): void => {};
@@ -1997,6 +2018,17 @@ export const DocumentView = memo(function DocumentView({
                     figureSettings.setOpen(false);
                     settingsButtonRef.current?.focus();
                   }}
+                  footer={
+                    <div className="figure-settings-footer">
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={onUseForNewFigures}
+                      >
+                        Use for new figures
+                      </button>
+                    </div>
+                  }
                 />
               )}
             </div>

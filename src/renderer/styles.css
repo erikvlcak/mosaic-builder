@@ -956,6 +956,11 @@ select.input {
   min-height: 0;
   overflow-y: auto;
 }
+/* As wide as the button of the section above it. */
+.figure-settings-footer {
+  display: grid;
+  padding: 12px;
+}
 .settings-section {
   border-bottom: 1px solid var(--c-divider);
 }

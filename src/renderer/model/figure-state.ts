@@ -3,6 +3,7 @@ import type { Panel } from "./panels";
 import type { Annotation } from "./annotations";
 import { type GlobalAnnoStyle, DEFAULT_GLOBAL_STYLE } from "./global-style";
 import { type GridLayout, uniformLayoutFor } from "./grid-layout";
+import type { NewFigureSettings } from "./new-figure-settings";
 import type { OwnLetterStyle } from "./own-style";
 
 /**
@@ -123,7 +124,10 @@ function defaultPanels(rows: number, cols: number): Panel[] {
   return out;
 }
 
-export function initialFigureState(): FigureState {
+/** With `settings` in place of the app's own ones, when the user saved some. */
+export function initialFigureState(
+  settings: NewFigureSettings | null = null,
+): FigureState {
   return {
     pool: [],
     panels: defaultPanels(2, 2),
@@ -137,6 +141,7 @@ export function initialFigureState(): FigureState {
     letterOverrides: {},
     letterPattern: "uppercase",
     layout: uniformLayoutFor(2, 2),
+    ...settings,
   };
 }
 

@@ -369,6 +369,16 @@ describe("the styles in a project", () => {
     );
   });
 
+  it("refuses a figure that says nothing about its outer gutter, or a word", () => {
+    const { outerGutter: _, ...state } = MIN_VALID.state;
+    const message = "state.outerGutter: expected boolean";
+    expect(validateMosaicFile({ ...MIN_VALID, state })).toEqual({
+      ok: false,
+      error: message,
+    });
+    expect(errorOf({ outerGutter: "yes" })).toBe(message);
+  });
+
   it("refuses a figure without a style for one of the four kinds", () => {
     const { text: _, ...globalStyle } = DEFAULT_GLOBAL_STYLE;
     expect(errorOf({ globalStyle })).toBe(
