@@ -26,7 +26,7 @@ it("finishes a label by a click, and leaves the click and Undo to what they are 
 
   await page.getByTestId("anno-tool-text").click();
   await layer.click({ position: { x: 60, y: 60 } });
-  await field.waitFor();
+  await field.and(page.locator(":focus")).waitFor();
   await page.keyboard.type("Contrl");
   const before = await placeOf(field);
   await chooseFromMenu("Edit", "Undo");
@@ -50,7 +50,7 @@ it("finishes a label by a click, and leaves the click and Undo to what they are 
   // A click with the Text tool's label open selects what it hits.
   await page.getByTestId("anno-tool-text").click();
   await layer.click({ position: { x: 200, y: 60 } });
-  await field.waitFor();
+  await field.and(page.locator(":focus")).waitFor();
   await page.keyboard.type("Drug A");
   await labels.first().click();
   await expect.poll(() => labels.count()).toBe(2);

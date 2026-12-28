@@ -91,7 +91,7 @@ it("stay on their picture, and are hidden while their spot is out of view", asyn
 
   await page.getByTestId("anno-tool-text").click();
   await layer.click({ position: point(16, 150) });
-  await page.getByTestId("anno-text-input").waitFor();
+  await page.locator("[data-testid=anno-text-input]:focus").waitFor();
   await page.keyboard.type("Mitochondria, stained");
   await page.keyboard.press("Enter");
   await expect.poll(() => labels.count()).toBe(1);
