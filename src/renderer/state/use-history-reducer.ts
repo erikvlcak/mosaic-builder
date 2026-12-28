@@ -114,8 +114,7 @@ type CombinedAction =
   | { kind: "undo" }
   | { kind: "revert" }
   | { kind: "redo" }
-  /** In a pause, the typing goes on: a label without words waits for new ones. */
-  | { kind: "commit"; isPause?: boolean }
+  | { kind: "commit" }
   | { kind: "endRun" }
   | { kind: "openFolders"; open: readonly string[] }
   | { kind: "everyState"; change: (s: FigureState) => FigureState };
@@ -226,9 +225,6 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
       return { ...c, state, history, lastCommitted: below };
     }
     case "commit":
-      if (ca.isPause && withoutEmptied(c.lastCommitted, c.state) !== c.state) {
-        return c;
-      }
       return sealed(c);
     case "endRun":
       return c.isVisit ? c : sealed(c);
@@ -350,9 +346,10 @@ export function useHistoryReducer(
     return withoutEmptied(lastCommitted, state);
   }, []);
   const forFile = useCallback((): FigureState => {
-    dispatchCombined({ kind: "commit", isPause: true });
-    return finished();
-  }, [dispatchCombined, finished]);
+    const file = finished();
+    // A label without words waits for new ones, and its edit stays open.
+    return file === latestRef.current.state ? commit() : file;
+  }, [commit, finished]);
   const insert = useCallback(
     (action: FigureAction): void => {
       dispatchCombined({ kind: "insert", action });

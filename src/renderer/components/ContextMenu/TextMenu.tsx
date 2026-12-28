@@ -1,5 +1,5 @@
 import type { TextAnnotation } from "../../model/annotations";
-import { resetOwnStyles, updateAnnotation } from "../../model/figure-actions";
+import { updateAnnotation } from "../../model/figure-actions";
 import { TextField } from "../Properties/inputs/TextField";
 import {
   AllOfKindItems,
@@ -7,8 +7,8 @@ import {
   DuplicateItem,
   type AnnotationEnv,
 } from "./AnnotationMenus";
-import { MenuDivider, MenuFields, MenuItem } from "./menu-items";
-import { FIELDS_OF, OwnStyleFields, styledElements } from "./OwnStyleFields";
+import { MenuDivider, MenuFields } from "./menu-items";
+import { OwnStyleItems } from "./OwnStyleItems";
 
 /** A label's menu (one place for settings, design D8). */
 export function TextMenu({
@@ -18,7 +18,7 @@ export function TextMenu({
   anno: TextAnnotation;
   env: AnnotationEnv;
 }): JSX.Element {
-  const { state, dispatch } = env;
+  const { dispatch } = env;
   const ids = [anno.id];
   return (
     <>
@@ -30,16 +30,7 @@ export function TextMenu({
           onChange={(text) => dispatch(updateAnnotation(anno.id, { text }))}
         />
       </MenuFields>
-      <OwnStyleFields
-        elements={styledElements(state, ids)}
-        fields={FIELDS_OF.text}
-        dispatch={dispatch}
-      />
-      <MenuItem
-        label="Reset this text"
-        disabled={anno.style === undefined}
-        onSelect={() => dispatch(resetOwnStyles(ids))}
-      />
+      <OwnStyleItems kind="text" id={anno.id} env={env} />
       <MenuDivider />
       <DuplicateItem ids={ids} env={env} />
       <DeleteItem label="Delete" ids={ids} env={env} />

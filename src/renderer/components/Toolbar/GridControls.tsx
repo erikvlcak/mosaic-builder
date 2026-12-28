@@ -20,35 +20,31 @@ export function GridControls({
   return (
     <div
       data-testid="grid-controls"
-      style={{ display: "flex", gap: 10, alignItems: "center" }}
+      style={{ display: "flex", gap: 4, alignItems: "center" }}
+      title="Grid size — rows × columns (1–10 each)"
     >
       {/* "Rows 2 Cols 2" spends ~70px of ribbon on words a "×" says better:
           two number fields flanking a multiplication sign read as a grid
           without labels. The aria-labels carry the naming for screen readers,
           which is where it actually matters. */}
+      <TrackCountInput
+        label="Rows"
+        count={rows}
+        onChange={onChangeRows}
+        testId="grid-rows-input"
+      />
       <span
-        style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
-        title="Grid size — rows × columns (1–10 each)"
+        aria-hidden="true"
+        style={{ fontSize: 11, color: "var(--c-text-faint)" }}
       >
-        <TrackCountInput
-          label="Rows"
-          count={rows}
-          onChange={onChangeRows}
-          testId="grid-rows-input"
-        />
-        <span
-          aria-hidden="true"
-          style={{ fontSize: 11, color: "var(--c-text-faint)" }}
-        >
-          ×
-        </span>
-        <TrackCountInput
-          label="Columns"
-          count={cols}
-          onChange={onChangeCols}
-          testId="grid-cols-input"
-        />
+        ×
       </span>
+      <TrackCountInput
+        label="Columns"
+        count={cols}
+        onChange={onChangeCols}
+        testId="grid-cols-input"
+      />
     </div>
   );
 }

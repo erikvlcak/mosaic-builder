@@ -1,7 +1,15 @@
-import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 import { isFocusFromKeys } from "../../interaction/key-owner";
+import { dropSecondClick, type Spot } from "../../interaction/second-click";
 import type { SymbolStyle } from "../../model/global-style";
-import { controlForKey } from "../ContextMenu/menu-keys";
+import { useDocumentActive } from "../../tabs/DocumentActiveContext";
+import { controlForKey, firstControl } from "../ContextMenu/menu-keys";
 import { Popover } from "../Popover/Popover";
 import { SymbolGrid } from "../Properties/SymbolGrid";
 
@@ -29,13 +37,21 @@ export function SymbolGallery({
   // After a click the user goes on with the figure, and not with the gallery.
   useEffect(() => {
     if (!open || !isFocusFromKeys()) return;
-    shapesRef.current
-      ?.querySelector<HTMLElement>('[aria-pressed="true"]')
-      ?.focus();
+    if (shapesRef.current) firstControl(shapesRef.current)?.focus();
   }, [open]);
+
+  // The gallery lies over the figure, where the tool is armed from the first
+  // click on.
+  const isInFront = useDocumentActive();
+  const clickedAt = useRef<Spot | null>(null);
+  const [pickedAt, setPickedAt] = useState<Spot | null>(null);
+  useEffect(() => {
+    if (isInFront && pickedAt !== null) return dropSecondClick(pickedAt);
+  }, [isInFront, pickedAt]);
 
   function pick(id: string): void {
     onPick(id);
+    setPickedAt(clickedAt.current);
     anchorRef.current?.focus();
     onClose();
   }
@@ -58,7 +74,15 @@ export function SymbolGallery({
       onClose={onClose}
       label="Choose a symbol"
     >
-      <div ref={shapesRef} className="menu-fields" onKeyDown={onKeyDown}>
+      <div
+        ref={shapesRef}
+        className="menu-fields"
+        onKeyDown={onKeyDown}
+        onClickCapture={({ detail, clientX: x, clientY: y }) => {
+          // A key clicks too, without a count.
+          clickedAt.current = detail > 0 ? { x, y } : null;
+        }}
+      >
         <SymbolGrid
           value={symbolId}
           currentColor={symbolStyle.color}

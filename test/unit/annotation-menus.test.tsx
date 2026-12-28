@@ -17,9 +17,11 @@ import {
   control,
   isGray,
   item,
+  labelsWith,
   menu,
   openMenuOf,
   renderMenu,
+  selectLabels,
 } from "../helpers/menus";
 
 // Read once on import, for the glyph of the Delete key.
@@ -337,21 +339,11 @@ describe("Duplicate and Delete in the app", () => {
   beforeEach(() => openInApp(STATE));
 
   const hit = (id: string) => screen.getByTestId(`anno-hit-${id}`);
-  const ids = (prefix: string) =>
-    screen
-      .queryAllByTestId(new RegExp(`^${prefix}-(?!letter)`))
-      .map((el) => el.dataset.testid!.slice(prefix.length + 1));
-  const labels = () => ids("anno-hit");
-  const selected = () => ids("anno-selection-chrome");
+  const labels = () =>
+    labelsWith("anno-hit").filter((id) => !id.startsWith("letter"));
+  const selected = () => labelsWith("anno-selection-chrome");
   const press = (key: string, shiftKey = false) =>
     fireEvent.keyDown(window, { key, shiftKey, metaKey: key === "z" });
-
-  function select(...labelIds: string[]): void {
-    labelIds.forEach((id, i) => {
-      fireEvent.pointerDown(hit(id), { shiftKey: i > 0 });
-      fireEvent.pointerUp(hit(id));
-    });
-  }
   const openMenu = (id: string) => openMenuOf(`anno-hit-${id}`);
 
   it("Duplicate copies the label as just typed, and selects the copy", () => {
@@ -376,7 +368,7 @@ describe("Duplicate and Delete in the app", () => {
     const panel = screen.getByTestId("panel-0-1");
     chooseForPanel(panel, "Hide panel");
     press("z");
-    select("t1", "t3");
+    selectLabels("t1", "t3");
     press("z", true);
     expect(labels()).toEqual(["t1", "t2"]);
     openMenu("t1");
@@ -387,7 +379,7 @@ describe("Duplicate and Delete in the app", () => {
   });
 
   it("Delete all removes them in one step, apart from their color", () => {
-    select("t1", "t2");
+    selectLabels("t1", "t2");
     openMenu("t2");
     pick("#00bb00");
     fireEvent.click(item("Delete all"));
@@ -401,7 +393,7 @@ describe("Duplicate and Delete in the app", () => {
   });
 
   it("Delete removes the label the menu is about", () => {
-    select("t2");
+    selectLabels("t2");
     openMenu("t1");
     fireEvent.click(item("Delete"));
     expect(labels()).toEqual(["t2", "t3"]);

@@ -1,8 +1,12 @@
-import { useRef, type Dispatch, type ReactNode } from "react";
+import type { Dispatch, ReactNode } from "react";
 import { useFieldVisits } from "../../hooks/useFieldVisits";
 import type { FigureSettingsView } from "../../hooks/useFigureSettings";
-import { SYMBOL_SIZE_LIMITS, TEXT_SIZE_LIMITS } from "../../model/annotations";
-import { isTransparentHex } from "../../model/color";
+import {
+  LABEL_SIZE_LIMITS,
+  SYMBOL_SIZE_LIMITS,
+  TEXT_SIZE_LIMITS,
+  THICKNESS_LIMITS,
+} from "../../model/annotations";
 import {
   resetOwnStyles,
   resetToUniformGridAction,
@@ -17,6 +21,7 @@ import type { FigureState, LetterPattern } from "../../model/figure-state";
 import type { GlobalAnnoStyle, TextStyle } from "../../model/global-style";
 import { hasEqualTracks } from "../../model/grid-layout";
 import { idsWithOwnStyle, type StyledKind } from "../../model/own-style";
+import { KIND_NAMES } from "../kind-names";
 import { BoldItalicButtons } from "../Properties/inputs/BoldItalicButtons";
 import { CheckField, HALO_TITLE } from "../Properties/inputs/CheckField";
 import { ColorField } from "../Properties/inputs/ColorField";
@@ -49,13 +54,6 @@ const PATTERN_OPTIONS: ReadonlyArray<{ value: LetterPattern; label: string }> =
 
 const PADDING_LIMITS = { min: 0, max: 48 };
 
-const NAMES: Record<StyledKind, [one: string, several: string]> = {
-  letter: ["letter", "letters"],
-  text: ["text", "texts"],
-  symbol: ["symbol", "symbols"],
-  scalebar: ["scale bar", "scale bars"],
-};
-
 /** How one kind looks, and the two ways to change it. */
 interface Look<S> {
   look: S;
@@ -77,19 +75,11 @@ export function FigureSettings({
   onClose,
   footer,
 }: Props): JSX.Element {
-  // The style is set as a whole, and several events can come between two
-  // renders: the second one must not take back the first.
-  const style = useRef(state.globalStyle);
-  style.current = state.globalStyle;
-
   function lookOf<K extends keyof GlobalAnnoStyle>(
     kind: K,
   ): Look<GlobalAnnoStyle[K]> {
-    const set = (patch: Partial<GlobalAnnoStyle[K]>): void => {
-      const look = { ...style.current[kind], ...patch };
-      style.current = { ...style.current, [kind]: look };
-      dispatch(setGlobalStyle(style.current));
-    };
+    const set = (patch: Partial<GlobalAnnoStyle[K]>): void =>
+      dispatch(setGlobalStyle({ [kind]: patch }));
     return {
       look: state.globalStyle[kind],
       set,
@@ -106,7 +96,7 @@ export function FigureSettings({
   ): { note: string; onReset: () => void } | null {
     const ids = idsWithOwnStyle(state, kind);
     if (ids.length === 0) return null;
-    const [one, several] = NAMES[kind];
+    const [one, several] = KIND_NAMES[kind];
     return {
       note:
         ids.length === 1
@@ -158,7 +148,7 @@ export function FigureSettings({
             options={PATTERN_OPTIONS}
             onChange={(pattern) => dispatch(setLetterPattern(pattern))}
           />
-          <WordsFields {...letters} group="Letter style" onCommit={onCommit} />
+          <WordsFields {...letters} group="Letter style" />
           <CornerField
             label="Corner"
             value={letters.look.corner}
@@ -178,7 +168,7 @@ export function FigureSettings({
           view={view}
           own={ownStyles("text")}
         >
-          <WordsFields {...text} group="Text style" onCommit={onCommit} />
+          <WordsFields {...text} group="Text style" />
         </SettingsSection>
         <SettingsSection
           id="symbols"
@@ -215,16 +205,14 @@ export function FigureSettings({
             label="Label size"
             unit="pt"
             value={bars.look.sizePt}
-            min={4}
-            max={48}
+            {...LABEL_SIZE_LIMITS}
             onChange={(sizePt) => bars.set({ sizePt })}
           />
           <NumberField
             label="Thickness"
             unit="px"
             value={bars.look.thicknessPx}
-            min={1}
-            max={32}
+            {...THICKNESS_LIMITS}
             onChange={(thicknessPx) => bars.set({ thicknessPx })}
           />
           <ColorField
@@ -299,11 +287,9 @@ function WordsFields({
   set,
   setAtOnce,
   group,
-  onCommit,
 }: Look<TextStyle> & {
   /** Names Bold and Italic for assistive technology. */
   group: string;
-  onCommit: () => void;
 }): JSX.Element {
   return (
     <>
@@ -335,11 +321,8 @@ function WordsFields({
         label="Background"
         value={look.bgColor}
         allowAlpha
-        onChange={(bgColor) => {
-          set({ bgColor });
-          // Its None button is a toggle. Typed, it ends the same visit.
-          if (isTransparentHex(bgColor)) onCommit();
-        }}
+        onChange={(bgColor) => set({ bgColor })}
+        onToggleNone={(bgColor) => setAtOnce({ bgColor })}
       />
       <CheckField
         label="Halo"

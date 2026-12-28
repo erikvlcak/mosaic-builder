@@ -4,6 +4,12 @@
  * (one place for settings, design D9).
  */
 
+import {
+  DEFAULT_FILL_MODE,
+  DEFAULT_STROKE_STYLE,
+  DEFAULT_SYMBOL_COLOR,
+  DEFAULT_SYMBOL_STROKE,
+} from "../symbols/library";
 import type { FillMode, StrokeStyle } from "./annotations";
 import { TRANSPARENT_HEX } from "./color";
 
@@ -83,6 +89,14 @@ export interface GlobalAnnoStyle {
   scalebar: ScaleBarStyle;
 }
 
+/**
+ * Only what changes: several events can come between two renders, and the
+ * second one must not take back the first.
+ */
+export type GlobalStylePatch = {
+  [K in keyof GlobalAnnoStyle]?: Partial<GlobalAnnoStyle[K]>;
+};
+
 export const DEFAULT_GLOBAL_STYLE: GlobalAnnoStyle = Object.freeze({
   letters: Object.freeze({
     enabled: true,
@@ -109,10 +123,10 @@ export const DEFAULT_GLOBAL_STYLE: GlobalAnnoStyle = Object.freeze({
     halo: true,
   }),
   symbols: Object.freeze({
-    fillMode: "filled",
-    strokeStyle: "solid",
-    strokeWidthPx: 2,
-    color: "#000000",
+    fillMode: DEFAULT_FILL_MODE,
+    strokeStyle: DEFAULT_STROKE_STYLE,
+    strokeWidthPx: DEFAULT_SYMBOL_STROKE,
+    color: DEFAULT_SYMBOL_COLOR,
     halo: true,
     newSizePx: 60,
   }),

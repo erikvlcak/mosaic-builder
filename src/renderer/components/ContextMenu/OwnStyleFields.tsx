@@ -6,9 +6,10 @@ import {
   type ReactNode,
 } from "react";
 import {
+  LABEL_SIZE_LIMITS,
+  STROKE_WIDTH_LIMITS,
   TEXT_SIZE_LIMITS,
-  type FillMode,
-  type StrokeStyle,
+  THICKNESS_LIMITS,
 } from "../../model/annotations";
 import { setOwnStyle, type FigureAction } from "../../model/figure-actions";
 import type { FigureState } from "../../model/figure-state";
@@ -28,6 +29,7 @@ import { ColorField } from "../Properties/inputs/ColorField";
 import { CornerField } from "../Properties/inputs/CornerField";
 import { FONT_SELECT_OPTIONS } from "../Properties/inputs/font-options";
 import { SelectField } from "../Properties/inputs/SelectField";
+import { FILL_MODES, STROKE_STYLES } from "../Properties/inputs/symbol-options";
 import { useMenu } from "./ContextMenu";
 import {
   MenuButton,
@@ -90,20 +92,6 @@ export function styledElements(
   return [...letters, ...others];
 }
 
-const FILL_MODES: readonly [FillMode, string][] = [
-  ["filled", "Filled"],
-  ["outlined", "Outlined"],
-];
-const STROKE_STYLES: readonly [StrokeStyle, string][] = [
-  ["solid", "Solid"],
-  ["dashed", "Dashed"],
-  ["dotted", "Dotted"],
-];
-const LABEL_SIZE_LIMITS = { min: 4, max: 48 };
-const THICKNESS_LIMITS = { min: 1, max: 32 };
-/** An outline of 0 would leave nothing of the symbol to see or to click. */
-const STROKE_WIDTH_LIMITS = { min: 0.5, max: 32 };
-
 /** The value that all have, or null. A color is the same in small letters. */
 export function commonValue<T>(values: readonly T[]): NonNullable<T> | null {
   const [first, ...others] = values;
@@ -130,7 +118,7 @@ interface Props {
 /**
  * The style of one element, or what several of them have in common (one place
  * for settings, design D8 and D9). A setting that is an element's own has a
- * Reset beside it (D10).
+ * Reset beside it (one place for settings, design D10).
  */
 export function OwnStyleFields({
   elements,
@@ -290,7 +278,8 @@ export function OwnStyleFields({
             <CornerField
               label="Corner"
               value={shown(field)}
-              // Also the one that is shown: the bar then keeps it (D11).
+              // Also the one that is shown: the bar then keeps it (one place
+              // for settings, design D11).
               onChange={(corner) => menu.run(() => set({ corner }))}
             />
           </MenuFields>,
@@ -316,7 +305,7 @@ export function OwnStyleFields({
           "Fill",
           [field],
           <MenuRow label="Fill" isMixed={mode === null}>
-            {FILL_MODES.map(([value, label]) => (
+            {FILL_MODES.map(({ value, label }) => (
               <MenuButton
                 key={value}
                 label={label}
@@ -333,7 +322,7 @@ export function OwnStyleFields({
           "Stroke style",
           [field],
           <MenuRow label="Stroke style" isMixed={shown(field) === null}>
-            {STROKE_STYLES.map(([value, label]) => (
+            {STROKE_STYLES.map(({ value, label }) => (
               <MenuButton
                 key={value}
                 label={label}

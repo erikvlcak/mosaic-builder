@@ -60,6 +60,7 @@ import {
 import { sameFolders, type FolderSet } from "./model/folders";
 import { otherImages } from "./model/other-images";
 import { messageOf } from "./model/message-of";
+import { LETTER_PREFIX } from "./model/own-style";
 import { isEmptyPanel, type Panel } from "./model/panels";
 import { foldersTo, pathKey, samePath } from "./model/paths";
 import { hiddenLabelsByPanel } from "./model/relocate-anno";
@@ -897,7 +898,7 @@ export const DocumentView = memo(function DocumentView({
     if (selectedAnnotationIds.size === 0) return false;
     // Letters can't be removed, and stay selected when they are alone.
     const ids = [...selectedAnnotationIds].filter(
-      (id) => !id.startsWith("letter:"),
+      (id) => !id.startsWith(LETTER_PREFIX),
     );
     if (ids.length > 0) removeAnnotations(ids);
     return true;

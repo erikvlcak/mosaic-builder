@@ -2,7 +2,6 @@ import type { Dispatch } from "react";
 import type { ScaleBarAnnotation } from "../../model/annotations";
 import {
   bulkUpdateAnnos,
-  resetOwnStyles,
   updateAnnotation,
   type FigureAction,
 } from "../../model/figure-actions";
@@ -15,12 +14,8 @@ import { AllOfKindItems, DeleteItem } from "./AnnotationMenus";
 import { useMenu } from "./ContextMenu";
 import type { MenuEnv } from "./DocumentMenu";
 import { MenuDivider, MenuFields, MenuItem } from "./menu-items";
-import {
-  commonValue,
-  FIELDS_OF,
-  OwnStyleFields,
-  styledElements,
-} from "./OwnStyleFields";
+import { commonValue } from "./OwnStyleFields";
+import { OwnStyleItems } from "./OwnStyleItems";
 
 /** A scale bar's menu (one place for settings, design D8). */
 export function ScaleBarMenu({
@@ -36,16 +31,7 @@ export function ScaleBarMenu({
   return (
     <>
       <LengthFields annos={[anno]} state={state} dispatch={dispatch} />
-      <OwnStyleFields
-        elements={styledElements(state, ids)}
-        fields={FIELDS_OF.scalebar}
-        dispatch={dispatch}
-      />
-      <MenuItem
-        label="Reset this scale bar"
-        disabled={anno.style === undefined}
-        onSelect={() => dispatch(resetOwnStyles(ids))}
-      />
+      <OwnStyleItems kind="scalebar" id={anno.id} env={env} />
       <MenuDivider />
       <MenuItem
         label="Recalibrate…"

@@ -1,18 +1,18 @@
 import { useState } from "react";
 import {
   figureReducer,
-  resetOwnStyles,
   scaleSizes,
   setOwnStyle,
 } from "../../model/figure-actions";
 import { sizesOf, type StyledKind } from "../../model/own-style";
+import { KIND_NAMES } from "../kind-names";
 import {
   AllOfKindItems,
   DeleteItem,
   DuplicateItem,
   type AnnotationEnv,
 } from "./AnnotationMenus";
-import { MenuDivider, MenuItem, MenuStepper } from "./menu-items";
+import { MenuDivider, MenuStepper } from "./menu-items";
 import {
   FIELDS_OF,
   OwnStyleFields,
@@ -20,15 +20,10 @@ import {
   type OwnStyleField,
   type StyledElement,
 } from "./OwnStyleFields";
+import { ResetStyleItem } from "./OwnStyleItems";
 import { LengthFields } from "./ScaleBarMenu";
 import { SymbolFields } from "./SymbolMenu";
 
-const THESE: Record<StyledKind, string> = {
-  letter: "letters",
-  text: "texts",
-  symbol: "symbols",
-  scalebar: "scale bars",
-};
 const SHARED_FIELDS: readonly OwnStyleField[] = ["color", "halo"];
 
 /**
@@ -86,10 +81,10 @@ export function SeveralMenu({
         fields={fields.slice(scaleAt)}
         dispatch={dispatch}
       />
-      <MenuItem
-        label={`Reset these ${kind === null ? "annotations" : THESE[kind]}`}
-        disabled={elements.every(({ own }) => Object.keys(own).length === 0)}
-        onSelect={() => dispatch(resetOwnStyles(ids))}
+      <ResetStyleItem
+        label={`Reset these ${kind === null ? "annotations" : KIND_NAMES[kind][1]}`}
+        elements={elements}
+        dispatch={dispatch}
       />
       <MenuDivider />
       {/* A scale bar belongs to its image, and a letter to its panel. */}

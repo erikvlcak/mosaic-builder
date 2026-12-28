@@ -3,13 +3,10 @@ import {
   SYMBOL_SIZE_LIMITS,
   type SymbolAnnotation,
 } from "../../model/annotations";
-import {
-  bulkUpdateAnnos,
-  resetOwnStyles,
-  type FigureAction,
-} from "../../model/figure-actions";
+import { bulkUpdateAnnos, type FigureAction } from "../../model/figure-actions";
 import type { FigureState } from "../../model/figure-state";
 import { symbolLook } from "../../model/own-style";
+import { MixedNote } from "../Properties/inputs/MixedNote";
 import { SymbolGrid } from "../Properties/SymbolGrid";
 import {
   AllOfKindItems,
@@ -18,13 +15,9 @@ import {
   type AnnotationEnv,
 } from "./AnnotationMenus";
 import { useMenu } from "./ContextMenu";
-import { MenuDivider, MenuFields, MenuItem, MenuStepper } from "./menu-items";
-import {
-  commonValue,
-  FIELDS_OF,
-  OwnStyleFields,
-  styledElements,
-} from "./OwnStyleFields";
+import { MenuDivider, MenuFields, MenuStepper } from "./menu-items";
+import { commonValue } from "./OwnStyleFields";
+import { OwnStyleItems } from "./OwnStyleItems";
 
 /** A symbol's menu (one place for settings, design D8). */
 export function SymbolMenu({
@@ -39,16 +32,7 @@ export function SymbolMenu({
   return (
     <>
       <SymbolFields annos={[anno]} state={state} dispatch={dispatch} />
-      <OwnStyleFields
-        elements={styledElements(state, ids)}
-        fields={FIELDS_OF.symbol}
-        dispatch={dispatch}
-      />
-      <MenuItem
-        label="Reset this symbol"
-        disabled={anno.style === undefined}
-        onSelect={() => dispatch(resetOwnStyles(ids))}
-      />
+      <OwnStyleItems kind="symbol" id={anno.id} env={env} />
       <MenuDivider />
       <DuplicateItem ids={ids} env={env} />
       <DeleteItem label="Delete" ids={ids} env={env} />
@@ -92,11 +76,7 @@ export function SymbolFields({
           // Always there, or the shapes would move when they are given one.
           <span className="field-label" style={{ display: "flex", gap: 8 }}>
             Symbol
-            {symbolId === null && (
-              <span id={mixedId} className="mixed-note">
-                Mixed
-              </span>
-            )}
+            {symbolId === null && <MixedNote id={mixedId} />}
           </span>
         )}
         <SymbolGrid

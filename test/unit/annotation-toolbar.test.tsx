@@ -7,7 +7,7 @@ import type { FigureState } from "../../src/renderer/model/figure-state";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 import { openInApp, settled, stubBrowser } from "../helpers/app";
 import { figureWithScaleBar, label } from "../helpers/figures";
-import { item, menu, openMenuOfPanel } from "../helpers/menus";
+import { item, labelsWith, menu, openMenuOfPanel } from "../helpers/menus";
 
 /** A picture at the top left, a text at the bottom left, and red symbols. */
 const FIGURE: FigureState = {
@@ -54,10 +54,7 @@ const pressedShapes = () =>
   gallery()
     .queryAllByRole("button", { pressed: true })
     .map((button) => button.getAttribute("aria-label"));
-const selectedLabels = () =>
-  screen
-    .queryAllByTestId(/^anno-selection-chrome-/)
-    .map((el) => el.dataset.testid!.replace("anno-selection-chrome-", ""));
+const selectedLabels = () => labelsWith("anno-selection-chrome");
 
 /** As a browser does it: the press moves the focus, and what it hit can go. */
 function press(el: Element, more = {}): void {
@@ -200,6 +197,44 @@ describe("the symbol gallery (one place for settings, design D16)", () => {
 
     press(tool("Symbol ▾"));
     expect(pressedShapes()).toEqual(["Circle"]);
+  });
+
+  describe("a double-click on a shape", () => {
+    const at = { button: 0, clientX: 600, clientY: 450 };
+    /** What a browser sends for the first or second click at one spot. */
+    function clickNr(detail: number, el: Element): void {
+      const init = { ...at, detail };
+      fireEvent.pointerDown(el, { ...init, detail: 0 });
+      fireEvent.mouseDown(el, init);
+      fireEvent.pointerUp(el, { ...init, detail: 0 });
+      fireEvent.click(el, init);
+      if (detail === 2) fireEvent.doubleClick(el, init);
+    }
+    const layer = () => screen.getByTestId("annotation-layer");
+    beforeEach(() => {
+      press(tool("Symbol ▾"));
+      clickNr(1, shape("Circle"));
+    });
+
+    it("places nothing, and the next click places the shape", async () => {
+      clickNr(2, layer());
+      expect(isGalleryOpen()).toBe(false);
+      expect(pressedTools()).toEqual(["Symbol ▾"]);
+      expect(await symbols()).toEqual([]);
+
+      clickNr(1, layer());
+      expect(pressedTools()).toEqual([]);
+      expect(await symbols()).toEqual([
+        expect.objectContaining({ symbolId: "shape-circle", x: 600, y: 450 }),
+      ]);
+    });
+
+    it("does nothing to a label below the gallery", () => {
+      clickNr(2, screen.getByTestId("anno-hit-words"));
+      expect(selectedLabels()).toEqual([]);
+      expect(menu()).toBeNull();
+      expect(pressedTools()).toEqual(["Symbol ▾"]);
+    });
   });
 
   it.each([

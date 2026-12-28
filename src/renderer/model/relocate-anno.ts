@@ -181,7 +181,12 @@ export function followImages(
     const moved =
       a.imageId === undefined
         ? withArrived(a, next.globalStyle, arrived)
-        : withImage(a, before.get(a.imageId), after.get(a.imageId));
+        : withImage(
+            a,
+            next.globalStyle,
+            before.get(a.imageId),
+            after.get(a.imageId),
+          );
     if (moved !== a) changed = true;
     return moved === null ? [] : [moved];
   });
@@ -220,7 +225,8 @@ function anchorOn(
 /**
  * A text that says something else, or is written larger, has its middle
  * somewhere else, also when the font of all text changed (one place for
- * settings, design D14). One whose spot is out of view keeps it.
+ * settings, design D14). One whose spot is out of view keeps it, so that it
+ * stays out of view and comes back at its place: see `swingOf`.
  */
 function followWords(prev: FigureState, next: FigureState): FigureState {
   const shared = next.globalStyle;
@@ -282,12 +288,14 @@ export function hiddenLabelsByPanel(
   s: FigureState,
 ): ReadonlyMap<string, number> {
   const out = labelsOutOfView(s);
+  const byImage = new Map<string | undefined, number>();
+  for (const { id, imageId } of s.annotations) {
+    if (out.has(id)) byImage.set(imageId, (byImage.get(imageId) ?? 0) + 1);
+  }
   const counts = new Map<string, number>();
   for (const { id, imageId } of s.panels) {
-    const hidden = s.annotations.filter(
-      (a) => a.imageId === imageId && out.has(a.id),
-    );
-    if (hidden.length > 0) counts.set(id, hidden.length);
+    const count = byImage.get(imageId);
+    if (count !== undefined) counts.set(id, count);
   }
   return counts;
 }
@@ -368,10 +376,12 @@ function pointAt(image: PlacedImage, u: number, v: number): Point {
 
 /**
  * The annotation of an image, which goes along by as much as its spot moves.
- * So nothing here depends on how large a text is. Null when the image is gone.
+ * So how large a text is matters only in `swingOf`. Null when the image is
+ * gone.
  */
 function withImage(
   a: Annotation,
+  shared: GlobalAnnoStyle,
   was: PlacedImage | undefined,
   is: PlacedImage | undefined,
 ): Annotation | null {
@@ -385,9 +395,53 @@ function withImage(
   const { imgU, imgV } = a.anchor;
   const from = pointAt(was, imgU, imgV);
   const to = pointAt(is, imgU, imgV);
-  const moved = movedBy(a, to.x - from.x, to.y - from.y);
+  const swing = swingOf(a, shared, from, was, is);
+  const moved = movedBy(a, to.x - from.x + swing.x, to.y - from.y + swing.y);
   const turned = moved.kind === "symbol" ? withPicture(moved, was, is) : moved;
   return turned.panelId === panelId ? turned : { ...turned, panelId };
+}
+
+const NO_SWING: Point = { x: 0, y: 0 };
+
+/**
+ * What a flip or a turn of its picture adds to the way of a text's spot. The
+ * spot is under the text's middle or its corner, except when `followWords`
+ * left it alone: the text was written in another way while its spot was out of
+ * view, or grew until neither point was on the picture. Its middle then goes
+ * around the spot with the picture, or the text would end as far beside it on
+ * the wrong side. A change that only moves or resizes the picture adds
+ * nothing, so that a zoom back out ends at the place that the text had.
+ */
+function swingOf(
+  a: Label,
+  shared: GlobalAnnoStyle,
+  spot: Point,
+  was: PlacedImage,
+  is: PlacedImage,
+): Point {
+  if (a.kind !== "text" || !isTurned(was, is)) return NO_SWING;
+  const isTied = tiePoints(a, shared).some(
+    ({ x, y }) => Math.hypot(x - spot.x, y - spot.y) < 0.01,
+  );
+  if (isTied) return NO_SWING;
+  const middle = middleOf(a, shared);
+  const toMiddle = { x: middle.x - spot.x, y: middle.y - spot.y };
+  const { rotation, flipH, flipV } = was.transform;
+  const transform = { ...is.transform, rotation, flipH, flipV };
+  const turned = changeOf({ ...is, transform }, is)?.offset(toMiddle);
+  if (turned === undefined) return NO_SWING;
+  return { x: turned.x - toMiddle.x, y: turned.y - toMiddle.y };
+}
+
+function isTurned(
+  { transform: was }: PlacedImage,
+  { transform: is }: PlacedImage,
+): boolean {
+  return (
+    was.rotation !== is.rotation ||
+    was.flipH !== is.flipH ||
+    was.flipV !== is.flipV
+  );
 }
 
 /** Takes an offset on the picture as it was drawn to the same one now. */

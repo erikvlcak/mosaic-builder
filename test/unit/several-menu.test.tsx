@@ -20,9 +20,11 @@ import {
   control,
   isGray,
   item,
+  labelsWith,
   menu,
   openMenuOf,
   renderMenu,
+  selectLabels,
 } from "../helpers/menus";
 
 // Read once on import, for the glyph of the Delete key.
@@ -464,27 +466,19 @@ describe("in the app", () => {
   beforeEach(() => openInApp(STATE));
 
   const hit = (id: string) => screen.getByTestId(`anno-hit-${id}`);
-  const ids = (prefix: string) =>
-    screen
-      .queryAllByTestId(new RegExp(`^${prefix}-`))
-      .map((el) => el.dataset.testid!.slice(prefix.length + 1))
+  const selected = () => labelsWith("anno-selection-chrome").sort();
+  const labels = () =>
+    labelsWith("anno-hit")
+      .filter((id) => !id.startsWith("letter"))
       .sort();
-  const selected = () => ids("anno-selection-chrome");
-  const labels = () => ids("anno-hit").filter((id) => !id.startsWith("letter"));
   const LETTERS = [A, B, C, D].map(({ id }) => `letter:${id}`).sort();
-  function select(...labelIds: string[]): void {
-    labelIds.forEach((id, i) => {
-      fireEvent.pointerDown(hit(id), { shiftKey: i > 0 });
-      fireEvent.pointerUp(hit(id));
-    });
-  }
   const openMenu = (id: string) => openMenuOf(`anno-hit-${id}`);
   const press = (key: string, more = {}) =>
     fireEvent.keyDown(window, { key, ...more });
 
   it("a new color goes to a letter, a text and a symbol, which stay selected", () => {
     const three = [LETTER_A, "s1", "t1"].sort();
-    select(...three);
+    selectLabels(...three);
     openMenu(LETTER_A);
     type("Color", "#00aa00");
     expect(selected()).toEqual(three);
@@ -497,21 +491,21 @@ describe("in the app", () => {
   });
 
   it("Duplicate and Delete all skip a letter", () => {
-    select(LETTER_A, "t1");
+    selectLabels(LETTER_A, "t1");
     openMenu(LETTER_A);
     fireEvent.click(item("Duplicate"));
     const [copy, ...others] = selected();
     expect(others).toEqual([]);
     expect(labels()).toEqual(["b1", "s1", "s2", "t1", "t2", copy].sort());
-    select(LETTER_A, "t1", copy!);
+    selectLabels(LETTER_A, "t1", copy!);
     openMenu("t1");
     fireEvent.click(item("Delete all"));
     expect(labels()).toEqual(["b1", "s1", "s2", "t2"]);
-    expect(ids("anno-hit")).toContain(LETTER_A);
+    expect(labelsWith("anno-hit")).toContain(LETTER_A);
   });
 
   it("neither is there for letters alone, nor Duplicate for a scale bar", () => {
-    select(LETTER_A, LETTER_B);
+    selectLabels(LETTER_A, LETTER_B);
     openMenu(LETTER_B);
     for (const name of ["Duplicate", "Delete all"]) {
       expect(isGray(item(name))).toBe(true);
@@ -519,7 +513,7 @@ describe("in the app", () => {
     }
     expect(selected()).toEqual([LETTER_A, LETTER_B].sort());
     fireEvent.keyDown(menu()!, { key: "Escape" });
-    select(LETTER_A, "b1");
+    selectLabels(LETTER_A, "b1");
     openMenu("b1");
     expect(isGray(item("Duplicate"))).toBe(true);
     expect(isGray(item("Delete all"))).toBe(false);
@@ -547,13 +541,13 @@ describe("in the app", () => {
 
   it("the keys of the figure skip the letters of a selection", () => {
     const place = (id: string) => [hit(id).style.left, hit(id).style.top];
-    select(LETTER_A, "t1");
+    selectLabels(LETTER_A, "t1");
     const [letter, label] = [place(LETTER_A), place("t1")];
     press("ArrowRight");
     expect(place(LETTER_A)).toEqual(letter);
     expect(place("t1")).not.toEqual(label);
     press("Delete");
     expect(labels()).toEqual(["b1", "s1", "s2", "t2"]);
-    expect(ids("anno-hit")).toContain(LETTER_A);
+    expect(labelsWith("anno-hit")).toContain(LETTER_A);
   });
 });

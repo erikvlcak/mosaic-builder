@@ -49,6 +49,21 @@ export function openMenuOf(testId: string): void {
   });
 }
 
+/** The labels in the app that have such an element, by its test id. */
+export const labelsWith = (testId: "anno-hit" | "anno-selection-chrome") =>
+  screen
+    .queryAllByTestId(new RegExp(`^${testId}-`))
+    .map((el) => el.dataset.testid!.slice(testId.length + 1));
+
+/** Clicks the first label in the app, and the others with Shift. */
+export function selectLabels(...ids: string[]): void {
+  ids.forEach((id, i) => {
+    const el = screen.getByTestId(`anno-hit-${id}`);
+    fireEvent.pointerDown(el, { shiftKey: i > 0 });
+    fireEvent.pointerUp(el);
+  });
+}
+
 /** Right-clicks a panel in the app, in its middle. */
 export function openMenuOfPanel(panel: HTMLElement): void {
   const [left, top, width, height] = (

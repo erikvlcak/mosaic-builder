@@ -44,7 +44,7 @@ import {
 } from "./annotations";
 import { withFile, type OriginalFile } from "./original-file";
 import { fileKey, isTreeFile, pathKey } from "./paths";
-import type { GlobalAnnoStyle } from "./global-style";
+import type { GlobalAnnoStyle, GlobalStylePatch } from "./global-style";
 import { clamp, keepFramed } from "./framing";
 import { followLabels } from "./relocate-anno";
 import { sameValue } from "./same-value";
@@ -115,7 +115,7 @@ export type FigureAction =
     }
   | { type: "SET_LETTER_TEXT"; panelId: string; text: string }
   | { type: "SET_LETTER_PATTERN"; pattern: LetterPattern }
-  | { type: "SET_GLOBAL_STYLE"; style: GlobalAnnoStyle }
+  | { type: "SET_GLOBAL_STYLE"; style: GlobalStylePatch }
   | {
       type: "SET_IMAGE_CALIBRATION";
       imageId: string;
@@ -303,7 +303,7 @@ export const setLetterPattern = (pattern: LetterPattern): FigureAction => ({
   type: "SET_LETTER_PATTERN",
   pattern,
 });
-export const setGlobalStyle = (style: GlobalAnnoStyle): FigureAction => ({
+export const setGlobalStyle = (style: GlobalStylePatch): FigureAction => ({
   type: "SET_GLOBAL_STYLE",
   style,
 });
@@ -952,7 +952,14 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
     }
 
     case "SET_GLOBAL_STYLE": {
-      const { letters, text, symbols, scalebar } = a.style;
+      const now = s.globalStyle;
+      const style: GlobalAnnoStyle = {
+        letters: { ...now.letters, ...a.style.letters },
+        text: { ...now.text, ...a.style.text },
+        symbols: { ...now.symbols, ...a.style.symbols },
+        scalebar: { ...now.scalebar, ...a.style.scalebar },
+      };
+      const { letters, text, symbols, scalebar } = style;
       const colors = [
         letters.color,
         letters.bgColor,
@@ -962,9 +969,7 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
         scalebar.color,
       ];
       if (!colors.every(isHexColor)) return s;
-      return sameValue(a.style, s.globalStyle)
-        ? s
-        : { ...s, globalStyle: a.style };
+      return sameValue(style, now) ? s : { ...s, globalStyle: style };
     }
 
     case "SET_IMAGE_CALIBRATION": {

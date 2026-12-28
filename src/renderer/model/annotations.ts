@@ -78,6 +78,11 @@ export interface TextAnnotation extends BaseAnnotation {
 /** Of `sizePt` and `sizePx`, for every field that sets one. */
 export const TEXT_SIZE_LIMITS = { min: 4, max: 144 };
 export const SYMBOL_SIZE_LIMITS = { min: 4, max: 2000 };
+/** Of a scale bar, also for every field that sets one. */
+export const LABEL_SIZE_LIMITS = { min: 4, max: 48 };
+export const THICKNESS_LIMITS = { min: 1, max: 32 };
+/** An outline of 0 would leave nothing of the symbol to see or to click. */
+export const STROKE_WIDTH_LIMITS = { min: 0.5, max: 32 };
 
 export interface SymbolAnnotation extends BaseAnnotation {
   kind: "symbol";

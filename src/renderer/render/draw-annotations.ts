@@ -40,7 +40,7 @@ import type { ImagePoolItem } from "../model/pool";
 import type { PanelRect } from "./coords";
 import type { DrawCtx } from "./draw-figure";
 import { placeScaleBar } from "./scalebar";
-import { fontString, lineHeight, textLines } from "../model/text-size";
+import { fontOf, fontString, lineHeight, textLines } from "../model/text-size";
 import { SYMBOL_LIBRARY_BY_ID } from "../symbols/library";
 
 export interface AnnotationDrawDeps {
@@ -159,12 +159,7 @@ function drawLetter(
 
   // M6: 1pt = 1px in the editor. Task 9 introduces the export-DPI multiplier.
   const sizePx = style.sizePt;
-  ctx.font = fontString({
-    bold: style.bold,
-    italic: style.italic,
-    sizePx,
-    family: style.font,
-  });
+  ctx.font = fontString(fontOf(style));
   // Use canvas-default alphabetic baseline; the corner-anchor math below
   // adds `sizePx` for top corners so the visible top sits at
   // `rect.y + paddingPx`. This matches the plan's spec test.
@@ -237,12 +232,7 @@ function drawText(
   const style = textLook(figure.globalStyle, t);
   // 1pt = 1px in M6.
   const sizePx = style.sizePt;
-  ctx.font = fontString({
-    bold: style.bold,
-    italic: style.italic,
-    sizePx,
-    family: style.font,
-  });
+  ctx.font = fontString(fontOf(style));
   // Spec: "Anchored at the text's top-left." So (x, y) is the visible top-left.
   ctx.textBaseline = "top";
   ctx.textAlign = "left";
@@ -367,7 +357,7 @@ function drawScaleBar(
   if (image === undefined) return;
 
   const style = scaleBarLook(figure.globalStyle, s);
-  ctx.font = `${style.sizePt}px ${style.font}`;
+  ctx.font = fontString(fontOf(style));
   const placed = placeScaleBar(
     s,
     style,
