@@ -9,7 +9,7 @@ import {
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import { openInApp, stubBrowser } from "../helpers/app";
 import { figureWithScaleBar, image, label } from "../helpers/figures";
-import { menu } from "../helpers/menus";
+import { chooseForPanel, menu } from "../helpers/menus";
 
 /** 2 × 2: a picture that can't be read, one that is loading, an empty and a hidden panel. */
 const FIGURE = ((): FigureState => {
@@ -79,6 +79,53 @@ describe("the figure for a screen reader (F-5.32)", () => {
       "Panel C, row 2, column 1: empty",
       "Panel, row 2, column 2: hidden",
     ]);
+  });
+
+  it("says how many labels of an image are out of view, as the image itself does", async () => {
+    const on = (imageId: string, imgU: number, x: number, y: number) => ({
+      ...label(`${imageId}-${imgU}`, x, y),
+      imageId,
+      anchor: { imgU, imgV: 0.5 },
+    });
+    await open({
+      ...FIGURE,
+      panels: FIGURE.panels.map((panel, i) =>
+        i === 0
+          ? {
+              ...panel,
+              transform: {
+                ...DEFAULT_TRANSFORM,
+                crop: { x: 0, y: 0, w: 0.5, h: 1 },
+              },
+            }
+          : panel,
+      ),
+      annotations: [
+        on("broken", 0.9, 350, 150),
+        on("cells", 0.01, 420, 150),
+        on("cells", 0.5, 600, 150),
+        on("cells", 0.99, 780, 150),
+      ],
+    });
+    const said = () =>
+      stops()
+        .slice(0, 2)
+        .map((stop) => stop.getAttribute("aria-label")!.split(": ")[1]);
+    const badges = () =>
+      screen.queryAllByText(/labels? hidden$/).map((el) => el.textContent);
+    expect(said()).toEqual([
+      "broken.png, can't be read, 1 label hidden",
+      "cells.png, loading",
+    ]);
+    expect(badges()).toEqual(["1 label hidden"]);
+
+    // Its left and right edge are out of the panel then.
+    chooseForPanel(screen.getByTestId("panel-0-1"), "Fill");
+    expect(said()[1]).toBe("cells.png, loading, 2 labels hidden");
+    expect(badges()).toEqual(["1 label hidden", "2 labels hidden"]);
+    fireEvent.click(screen.getByTestId("undo-btn"));
+    expect(said()[1]).toBe("cells.png, loading");
+    expect(badges()).toEqual(["1 label hidden"]);
   });
 });
 

@@ -109,11 +109,52 @@ it("stay on their picture, and are hidden while their spot is out of view", asyn
   // Filled, the panel shows the middle of the picture only.
   await setFit(page, white, "Fill");
   await expect.poll(() => labels.count()).toBe(0);
+  const badge = page.getByText("1 label hidden", { exact: true });
+  const box = (await badge.boundingBox())!;
+  // The layer of the labels lies over the image, and would keep the tooltip.
+  const tooltip = await page.evaluate(
+    ([x, y]) => (document.elementFromPoint(x, y) as HTMLElement).title,
+    [box.x + box.width / 2, box.y + box.height / 2] as const,
+  );
+  expect(tooltip).toMatch(/^1 label is hidden, because its spot/);
   const [none] = await exported("filled.png");
   expect(none).toBe(1);
 
   await page.getByTestId("undo-btn").click();
   await expect.poll(() => labels.count()).toBe(1);
+  expect(await badge.count()).toBe(0);
   await page.getByTestId("redo-btn").click();
   await expect.poll(() => labels.count()).toBe(0);
+});
+
+it("a double-click on a shape in the gallery only chooses it", async () => {
+  const page = await start();
+  page.setDefaultTimeout(5000);
+  const symbols = page.locator(
+    '[data-testid^="anno-hit-"]:not([data-testid*="letter"])',
+  );
+  const tool = page.getByRole("button", { name: "Symbol ▾", exact: true });
+  const gallery = page.getByRole("dialog", { name: "Choose a symbol" });
+  const circle = gallery.getByRole("button", { name: "Circle", exact: true });
+  await tool.click();
+  const { x, y, width, height } = (await circle.boundingBox())!;
+  const spot = [x + width / 2, y + height / 2] as const;
+
+  await page.mouse.dblclick(...spot);
+  await gallery.waitFor({ state: "detached" });
+  // The figure lies below the shape, or the second click would prove nothing.
+  const below = await page.evaluate(
+    ([left, top]) =>
+      document
+        .elementFromPoint(left, top)
+        ?.closest('[data-testid="annotation-layer"]') != null,
+    spot,
+  );
+  expect(below).toBe(true);
+  expect(await symbols.count()).toBe(0);
+  expect(await tool.getAttribute("aria-pressed")).toBe("true");
+
+  await page.mouse.click(...spot);
+  await expect.poll(() => symbols.count()).toBe(1);
+  expect(await tool.getAttribute("aria-pressed")).toBe("false");
 });

@@ -5,6 +5,7 @@ import type { MosaicApi } from "../../src/preload/api";
 import { unitsFor } from "../../src/renderer/components/Annotations/length-units";
 import type { ScaleBarAnnotation } from "../../src/renderer/model/annotations";
 import type { FigureState } from "../../src/renderer/model/figure-state";
+import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import {
   copyWith,
   openedImage,
@@ -13,7 +14,7 @@ import {
   stubBrowser,
 } from "../helpers/app";
 import { figureWithScaleBar } from "../helpers/figures";
-import { menu, openMenuOf } from "../helpers/menus";
+import { item, menu, openMenuOf, openMenuOfPanel } from "../helpers/menus";
 
 /** 160 µm wide, in the first of four panels. */
 const FIGURE = figureWithScaleBar("/figs/cells.png", 800, 600);
@@ -23,6 +24,20 @@ const withLength = (lengthValue: number): FigureState => ({
     { ...(FIGURE.annotations[0] as ScaleBarAnnotation), lengthValue },
   ],
 });
+
+/** The same file once more in the second panel, without a scale. */
+function withSecondPicture(state: FigureState): FigureState {
+  const { calibration: _, ...unscaled } = state.pool[0]!;
+  return {
+    ...state,
+    pool: [...state.pool, { ...unscaled, id: "other" }],
+    panels: state.panels.map((panel, i) =>
+      i === 1
+        ? { ...panel, imageId: "other", transform: DEFAULT_TRANSFORM }
+        : panel,
+    ),
+  };
+}
 
 const saved = vi.fn<MosaicApi["saveProject"]>();
 
@@ -59,13 +74,21 @@ const barArea = (): HTMLElement =>
     .getAllByTestId(/^anno-hit-/)
     .find((area) => !area.dataset.testid!.includes("letter"))!;
 
-function addScaleBarByMenu(): void {
-  fireEvent.contextMenu(screen.getByTestId("panel-0-0"), {
-    clientX: 200,
-    clientY: 150,
-  });
+function addScaleBarByMenu(panel = "panel-0-0"): void {
+  openMenuOfPanel(screen.getByTestId(panel));
   const add = within(menu()!).getByRole("group", { name: "Add" });
   fireEvent.click(within(add).getByText("Scale bar"));
+}
+
+function calibrate(): void {
+  const canvas = screen.getByTestId("calibration-canvas");
+  fireEvent.click(canvas, { clientX: 1, clientY: 1 });
+  fireEvent.click(canvas, { clientX: 15, clientY: 1 });
+  fireEvent.click(screen.getByTestId("calibration-save"));
+}
+
+function usePixels(): void {
+  fireEvent.click(screen.getByRole("button", { name: "Use pixels instead" }));
 }
 
 it("marks a panel whose scale bar is longer than its picture", async () => {
@@ -124,10 +147,7 @@ it("a calibration that was asked for a bar gives it a length that fits", async (
   await open({ ...FIGURE, pool: [unscaled], annotations: [] });
   await settled();
   addScaleBarByMenu();
-  const canvas = screen.getByTestId("calibration-canvas");
-  fireEvent.click(canvas, { clientX: 1, clientY: 1 });
-  fireEvent.click(canvas, { clientX: 15, clientY: 1 });
-  fireEvent.click(screen.getByTestId("calibration-save"));
+  calibrate();
   const [bar] = (await savedBars()) as ScaleBarAnnotation[];
   expect(bar).toMatchObject({
     kind: "scalebar",
@@ -154,12 +174,66 @@ it("the next bar is offered the length of the one before", async () => {
   expect(place().value).toBe("40");
 });
 
+it("“Use pixels instead” is for the one bar that asked for a scale", async () => {
+  const { calibration: _, ...unscaled } = FIGURE.pool[0]!;
+  await open(
+    withSecondPicture({ ...FIGURE, pool: [unscaled], annotations: [] }),
+  );
+  await settled();
+  addScaleBarByMenu();
+  fireEvent.change(screen.getByTestId("calibration-length"), {
+    target: { value: "7" },
+  });
+  usePixels();
+  expect(screen.queryByTestId("calibration-modal")).toBeNull();
+  // The picture is 800 px wide, and a new bar takes up to a third of it.
+  expect(await savedBars()).toEqual([
+    expect.objectContaining({
+      kind: "scalebar",
+      panelId: FIGURE.panels[0]!.id,
+      lengthValue: 200,
+      lengthUnit: "px",
+    }),
+  ]);
+  for (const picture of saved.mock.lastCall![0].file.state.pool) {
+    expect(picture).not.toHaveProperty("calibration");
+  }
+
+  addScaleBarByMenu("panel-0-1");
+  expect(screen.getByText("Use pixels instead")).toBeTruthy();
+  fireEvent.click(screen.getByTestId("calibration-cancel"));
+  expect(await savedBars()).toHaveLength(1);
+
+  fireEvent.click(screen.getByTestId("undo-btn"));
+  expect(await savedBars()).toEqual([]);
+});
+
+it("calibration from a menu doesn't offer pixels, also after a bar was given up", async () => {
+  await open(withSecondPicture(FIGURE));
+  await settled();
+  addScaleBarByMenu("panel-0-1");
+  fireEvent.click(screen.getByTestId("calibration-cancel"));
+
+  openMenuOfPanel(screen.getByTestId("panel-0-1"));
+  fireEvent.click(item("Calibrate scale…"));
+  expect(screen.getByTestId("calibration-modal")).toBeTruthy();
+  expect(screen.queryByText("Use pixels instead")).toBeNull();
+  fireEvent.click(screen.getByTestId("calibration-cancel"));
+
+  openMenuOf("anno-hit-bar");
+  fireEvent.click(item("Recalibrate…"));
+  expect(screen.getByTestId("calibration-modal")).toBeTruthy();
+  expect(screen.queryByText("Use pixels instead")).toBeNull();
+});
+
 it.each([
-  [false, "select"],
-  [true, "scalebar"],
+  ["a calibration", false, "select", calibrate],
+  ["a calibration", true, "scalebar", calibrate],
+  ["“Use pixels instead”", false, "select", usePixels],
+  ["“Use pixels instead”", true, "scalebar", usePixels],
 ])(
-  "with Shift %s, the tool after a calibration it asked for is %s",
-  async (shiftKey, tool) => {
+  "after %s that the tool asked for, with Shift %s, the tool is %s",
+  async (_way, shiftKey, tool, finish) => {
     const { calibration: _, ...unscaled } = FIGURE.pool[0]!;
     await open({ ...FIGURE, pool: [unscaled], annotations: [] });
     await settled();
@@ -170,10 +244,7 @@ it.each([
       clientX: 200,
       clientY: 150,
     });
-    const canvas = screen.getByTestId("calibration-canvas");
-    fireEvent.click(canvas, { clientX: 1, clientY: 1 });
-    fireEvent.click(canvas, { clientX: 15, clientY: 1 });
-    fireEvent.click(screen.getByTestId("calibration-save"));
+    finish();
     expect(await savedBars()).toHaveLength(1);
     expect(
       screen.getByTestId("anno-tool-scalebar").getAttribute("aria-pressed"),

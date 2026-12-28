@@ -63,7 +63,18 @@ it("the middle of an empty panel moves the view, and opens one picker", async ()
   // The zoom goes to the middle of the figure.
   await page.locator(".canvas-pane").evaluate((el) => el.scrollTo(0, 0));
   const [x, y] = await middleOf(page, "browse-zone-0-0");
+  const zone = page.getByTestId("browse-zone-0-0");
+  const look = () =>
+    zone.evaluate(async (el) => {
+      await Promise.all(el.getAnimations().map((a) => a.finished));
+      const { backgroundColor, borderColor, boxShadow, cursor } =
+        getComputedStyle(el);
+      return { backgroundColor, borderColor, boxShadow, cursor };
+    });
+  const atRest = await look();
   await page.mouse.move(x, y);
+  expect(await zone.evaluate((el) => el.matches(":hover"))).toBe(true);
+  expect(await look()).toEqual({ ...atRest, cursor: "pointer" });
   await page.mouse.down();
   await page.mouse.move(x - 60, y - 40, { steps: 5 });
   await page.mouse.up();

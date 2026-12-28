@@ -109,6 +109,24 @@ describe("CalibrationModal", () => {
     expect(screen.queryByTestId("calibration-offer")).toBeNull();
   });
 
+  it("offers pixels only where they are an answer, and stores no scale then", () => {
+    const calls: string[] = [];
+    const modal = (more: { onUsePixels?: () => void }) => (
+      <CalibrationModal
+        bitmap={{ width: 200, height: 100 } as unknown as ImageBitmap}
+        image={image("img1")}
+        onClose={() => calls.push("closed")}
+        dispatch={() => calls.push("stored")}
+        {...more}
+      />
+    );
+    const { rerender } = render(modal({}));
+    expect(screen.queryByText("Use pixels instead")).toBeNull();
+    rerender(modal({ onUsePixels: () => calls.push("pixels") }));
+    fireEvent.click(screen.getByRole("button", { name: "Use pixels instead" }));
+    expect(calls).toEqual(["pixels", "closed"]);
+  });
+
   describe("the points", () => {
     const dispatch = vi.fn();
     const modal = (

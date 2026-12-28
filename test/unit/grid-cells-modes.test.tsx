@@ -75,6 +75,8 @@ function renderGrid(opts: {
   /** Default false matches SpaceHeldContext's un-provided default. */
   spaceHeld?: boolean;
   onPanelShiftClick?: (panelId: string) => void;
+  /** Of the first panel. */
+  hiddenLabels?: number;
 }): {
   state: FigureState;
   onPanelClick: ReturnType<typeof vi.fn>;
@@ -103,6 +105,13 @@ function renderGrid(opts: {
         panelInteraction={opts.interaction}
         onPanelClick={onPanelClick}
         onPanelDoubleClick={onPanelDoubleClick}
+        hiddenLabels={
+          new Map(
+            opts.hiddenLabels === undefined
+              ? []
+              : [[state.panels[0]!.id, opts.hiddenLabels]],
+          )
+        }
         onHoleClick={vi.fn()}
         onPanelBrowseClick={onPanelBrowseClick}
       />
@@ -110,6 +119,39 @@ function renderGrid(opts: {
   );
   return { state, onPanelClick, onPanelDoubleClick, onPanelBrowseClick };
 }
+
+describe("GridCells — labels out of view", () => {
+  it.each([
+    [
+      1,
+      "1 label hidden",
+      "1 label is hidden, because its spot of the picture is cropped away or out of view.",
+    ],
+    [
+      2,
+      "2 labels hidden",
+      "2 labels are hidden, because their spots of the picture are cropped away or out of view.",
+    ],
+  ])("%i of them are said on the image, with why", (count, text, title) => {
+    renderGrid({ interaction: null, hiddenLabels: count });
+    const badge = screen.getByText(text);
+    expect(badge.title).toBe(title);
+    expect(screen.getByTestId("panel-0-0").contains(badge)).toBe(true);
+    expect(screen.getAllByText(/labels? hidden$/)).toEqual([badge]);
+  });
+
+  it("are no control: a press there is one on the image", () => {
+    const { state, onPanelClick, onPanelDoubleClick } = renderGrid({
+      interaction: null,
+      hiddenLabels: 1,
+    });
+    const badge = screen.getByText("1 label hidden");
+    fireEvent.click(badge);
+    expect(onPanelClick).toHaveBeenCalledWith(state.panels[0]!.id);
+    fireEvent.doubleClick(badge);
+    expect(onPanelDoubleClick).toHaveBeenCalledWith(state.panels[0]!.id);
+  });
+});
 
 describe("GridCells — selected vs editing modes", () => {
   it("single-click on image panel calls onPanelClick", () => {
@@ -183,6 +225,7 @@ describe("GridCells — selected vs editing modes", () => {
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
+        hiddenLabels={new Map()}
         onHoleClick={vi.fn()}
       />,
     );
@@ -220,6 +263,7 @@ describe("GridCells — selected vs editing modes", () => {
         panelInteraction={{ mode: "selected", panelId: p.id }}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
+        hiddenLabels={new Map()}
         onHoleClick={vi.fn()}
       />,
     );
@@ -250,6 +294,7 @@ describe("GridCells — selected vs editing modes", () => {
         panelInteraction={{ mode: "editing", panelId: p.id }}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
+        hiddenLabels={new Map()}
         onHoleClick={vi.fn()}
       />,
     );
@@ -281,6 +326,7 @@ describe("GridCells — selected vs editing modes", () => {
         panelInteraction={null}
         onPanelClick={onPanelClick}
         onPanelDoubleClick={onPanelDoubleClick}
+        hiddenLabels={new Map()}
         onHoleClick={vi.fn()}
       />,
     );
@@ -316,6 +362,7 @@ describe("GridCells — selected vs editing modes", () => {
         panelInteraction={{ mode: "selected", panelId: emptyPanel.id }}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
+        hiddenLabels={new Map()}
         onHoleClick={vi.fn()}
       />,
     );
@@ -348,6 +395,7 @@ describe("GridCells — hidden panels and holes (spec 02)", () => {
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
+        hiddenLabels={new Map()}
         onHoleClick={vi.fn()}
       />,
     );
@@ -379,6 +427,7 @@ describe("GridCells — hidden panels and holes (spec 02)", () => {
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
+        hiddenLabels={new Map()}
         onHoleClick={vi.fn()}
       />,
     );
@@ -406,6 +455,7 @@ describe("GridCells — hidden panels and holes (spec 02)", () => {
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
+        hiddenLabels={new Map()}
         onHoleClick={onHoleClick}
       />,
     );
@@ -434,6 +484,7 @@ describe("GridCells — track-resize handles (spec 11)", () => {
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
+        hiddenLabels={new Map()}
         onHoleClick={vi.fn()}
         onTrackWeightChange={vi.fn()}
       />,
@@ -468,6 +519,7 @@ describe("GridCells — track-resize handles (spec 11)", () => {
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
+        hiddenLabels={new Map()}
         onHoleClick={vi.fn()}
         onTrackWeightChange={vi.fn()}
       />,
@@ -495,6 +547,7 @@ describe("GridCells — track-resize handles (spec 11)", () => {
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
+        hiddenLabels={new Map()}
         onHoleClick={vi.fn()}
         onTrackWeightChange={onTrackWeightChange}
       />,
@@ -573,6 +626,7 @@ describe("GridCells — cells, gaps and strips of an uneven grid", () => {
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
+        hiddenLabels={new Map()}
         onHoleClick={vi.fn()}
         onTrackWeightChange={onTrackWeightChange}
       />,
@@ -781,6 +835,7 @@ describe("GridCells — empty-panel browse zone", () => {
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
+        hiddenLabels={new Map()}
         onHoleClick={vi.fn()}
         onPanelBrowseClick={vi.fn()}
       />,
@@ -818,6 +873,7 @@ describe("GridCells — empty-panel browse zone", () => {
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
+        hiddenLabels={new Map()}
         onHoleClick={vi.fn()}
         onPanelBrowseClick={vi.fn()}
       />,
@@ -853,6 +909,7 @@ describe("GridCells — empty-panel browse zone", () => {
         panelInteraction={null}
         onPanelClick={vi.fn()}
         onPanelDoubleClick={vi.fn()}
+        hiddenLabels={new Map()}
         onHoleClick={vi.fn()}
         onPanelBrowseClick={vi.fn()}
       />,

@@ -62,6 +62,7 @@ import { otherImages } from "./model/other-images";
 import { messageOf } from "./model/message-of";
 import { isEmptyPanel, type Panel } from "./model/panels";
 import { foldersTo, pathKey, samePath } from "./model/paths";
+import { hiddenLabelsByPanel } from "./model/relocate-anno";
 import {
   imagesOf,
   panelsShowing,
@@ -1015,6 +1016,8 @@ export const DocumentView = memo(function DocumentView({
     [hit],
   );
 
+  const hiddenLabels = useMemo(() => hiddenLabelsByPanel(state), [state]);
+
   const onOriginalsMissing = useCallback((images: readonly ImagePoolItem[]) => {
     setMissingImages(
       images.map(({ id, filename, filePath }) => ({
@@ -1357,13 +1360,13 @@ export const DocumentView = memo(function DocumentView({
   );
 
   const addScaleBar = useCallback(
-    (panelId: string) => {
+    (panelId: string, wanted: NewBarLength = nextBarLength) => {
       // The state of this moment: the calibration that asked for the bar may
       // not have been drawn yet.
       const now = currentState();
       const bar = newScaleBar(
         panelId,
-        nextBarLength,
+        wanted,
         hitFigureOf(
           deriveFigure(now, { canvas: FIGURE_CANVAS }),
           new Map(now.pool.map((item) => [item.id, item])),
@@ -1376,14 +1379,18 @@ export const DocumentView = memo(function DocumentView({
     [currentState, nextBarLength, dispatch, history],
   );
 
-  // Calibration succeeded — if it was opened to add a scale bar, place the
-  // bar the user originally asked for into the stashed panel.
-  const onScalebarCalibrated = useCallback(() => {
-    if (pendingScalebar === null) return;
-    setPendingScalebar(null);
-    addScaleBar(pendingScalebar.panelId);
-    if (!pendingScalebar.keepArmed) onToolAutoReturn();
-  }, [pendingScalebar, addScaleBar, onToolAutoReturn]);
+  // Calibration succeeded, or the bar does without — if it was opened to add a
+  // scale bar, place the bar the user originally asked for into the stashed
+  // panel.
+  const placePendingScalebar = useCallback(
+    (wanted?: NewBarLength) => {
+      if (pendingScalebar === null) return;
+      setPendingScalebar(null);
+      addScaleBar(pendingScalebar.panelId, wanted);
+      if (!pendingScalebar.keepArmed) onToolAutoReturn();
+    },
+    [pendingScalebar, addScaleBar, onToolAutoReturn],
+  );
 
   const menuOnlyCommands = menuCommands({
     state,
@@ -1890,6 +1897,7 @@ export const DocumentView = memo(function DocumentView({
                       state={state}
                       hit={hit}
                       imageStatus={imageStatus}
+                      hiddenLabels={hiddenLabels}
                       figurePxW={FIGURE_PX_W}
                       figurePxH={FIGURE_PX_H}
                       cssW={zoom.cssW}
@@ -1925,6 +1933,7 @@ export const DocumentView = memo(function DocumentView({
                       onPanelScaleBadgeClick={openCalibration}
                       barsTooLong={tooLongByPanel}
                       onPanelBarBadgeClick={selectAnnotation}
+                      hiddenLabels={hiddenLabels}
                       onPanelBrowseClick={onPanelBrowseClick}
                       onTrackWeightChange={onTrackWeightChange}
                       onTrackWeightDone={history.commit}
@@ -2084,7 +2093,16 @@ export const DocumentView = memo(function DocumentView({
                     // placement so a later unrelated calibration won't place a bar.
                     setPendingScalebar(null);
                   }}
-                  onCalibrated={onScalebarCalibrated}
+                  onCalibrated={() => placePendingScalebar()}
+                  {...(pendingScalebar !== null && {
+                    // For this bar alone: the next one is offered what the
+                    // last one had, and asks for a scale again.
+                    onUsePixels: () =>
+                      placePendingScalebar({
+                        lengthValue: null,
+                        lengthUnit: "px",
+                      }),
+                  })}
                   dispatch={dispatch}
                 />
               )}

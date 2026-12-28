@@ -41,12 +41,6 @@
   --c-focus-stroke: #1f7a4d;
   --c-hover-stroke: #6e8bff;
 
-  /* Browse-zone hover sits ON TOP of the canvas-painted empty-panel caption,
-     so it must stay translucent — `--c-accent-soft` is opaque in this theme
-     and would blot the caption out. */
-  --c-browse-fill: rgba(46, 91, 255, 0.05);
-  --c-browse-stroke: rgba(46, 91, 255, 0.32);
-
   --c-on-accent: #ffffff;
   --c-toast-info-text: #1a327f;
   --c-toast-success-text: #134b30;
@@ -110,9 +104,6 @@
     --c-focus-stroke: #4ec98a;
     --c-hover-stroke: #7089ff;
 
-    --c-browse-fill: rgba(145, 170, 255, 0.07);
-    --c-browse-stroke: rgba(145, 170, 255, 0.28);
-
     --c-on-accent: #ffffff;
     --c-toast-info-text: #c7d3ff;
     --c-toast-success-text: #b7ecce;
@@ -165,9 +156,6 @@
   --c-select-stroke: #5b7dff;
   --c-focus-stroke: #4ec98a;
   --c-hover-stroke: #7089ff;
-
-  --c-browse-fill: rgba(145, 170, 255, 0.07);
-  --c-browse-stroke: rgba(145, 170, 255, 0.28);
 
   --c-on-accent: #ffffff;
   --c-toast-info-text: #c7d3ff;
@@ -1827,26 +1815,30 @@ select.input {
   outline: 2px solid var(--c-accent);
   outline-offset: 1px;
 }
+/* As plain as the crop badge: a label is out of view because the user cropped
+   or framed the picture so. */
+.grid-panel-hidden-labels {
+  padding: 3px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  color: var(--c-text);
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm);
+  pointer-events: auto;
+}
 
-/* Invisible until hovered: the canvas-painted caption is the visible
-   affordance, this is its hit target. */
+/* Invisible, also under the pointer: the canvas-painted caption says what a
+   click does, this is its hit target (one place for settings, design D20). */
 .panel-browse-zone {
   padding: 0;
   background: transparent;
-  /* Dashed at rest too, so hover only animates color — a solid→dashed swap
-     would flicker. Dashed reads as "drop/insert target", matching the
-     grid-hole and empty-panel placeholder strokes. */
-  border: 1px dashed transparent;
+  border: 0;
   border-radius: var(--r-md);
   cursor: pointer;
   pointer-events: auto;
-  transition:
-    background 80ms ease,
-    border-color 80ms ease;
-}
-.panel-browse-zone:hover {
-  background: var(--c-browse-fill);
-  border-color: var(--c-browse-stroke);
 }
 .panel-browse-zone:focus-visible {
   outline: 2px solid var(--c-accent);

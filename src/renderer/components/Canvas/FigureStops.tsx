@@ -28,6 +28,8 @@ interface Props {
   state: FigureState;
   hit: HitFigure;
   imageStatus: ReadonlyMap<string, ImageLoadStatus>;
+  /** Panel id → how many labels of its image are out of view. */
+  hiddenLabels: ReadonlyMap<string, number>;
   figurePxW: number;
   figurePxH: number;
   cssW: number;
@@ -74,6 +76,7 @@ export const FigureStops = memo(function FigureStops({
   state,
   hit,
   imageStatus,
+  hiddenLabels,
   figurePxW,
   figurePxH,
   cssW,
@@ -96,8 +99,13 @@ export const FigureStops = memo(function FigureStops({
   const stops = useMemo(() => stopsOf(state), [state]);
   const names = useMemo(
     () =>
-      new Map(stops.map((s) => [s.key, nameOf(s, state, hit, imageStatus)])),
-    [stops, state, hit, imageStatus],
+      new Map(
+        stops.map((s) => [
+          s.key,
+          nameOf(s, state, hit, imageStatus, hiddenLabels),
+        ]),
+      ),
+    [stops, state, hit, imageStatus, hiddenLabels],
   );
   // None while letters are off, though the figure still has them.
   const letters = new Map(letterRects(hit).map((rect) => [rect.id, rect]));
@@ -258,6 +266,7 @@ function nameOf(
   { pool }: FigureState,
   { figure }: HitFigure,
   imageStatus: ReadonlyMap<string, ImageLoadStatus>,
+  hiddenLabels: ReadonlyMap<string, number>,
 ): string {
   const where = `row ${row + 1}, column ${col + 1}`;
   if (panel === null) return `Deleted panel, ${where}`;
@@ -267,28 +276,34 @@ function nameOf(
       )
     : undefined;
   const name = letter?.kind === "letter" ? `Panel ${letter.text}` : "Panel";
-  return `${name}, ${where}: ${contentOf(panel, pool, imageStatus)}`;
+  return `${name}, ${where}: ${contentOf(panel, pool, imageStatus, hiddenLabels)}`;
 }
 
-/** In words what `drawFigure` paints on the panel. */
+/** In words what `drawFigure` paints on the panel, and what it leaves out. */
 function contentOf(
-  { imageId, hidden }: Panel,
+  { id, imageId, hidden }: Panel,
   pool: FigureState["pool"],
   imageStatus: ReadonlyMap<string, ImageLoadStatus>,
+  hiddenLabels: ReadonlyMap<string, number>,
 ): string {
   if (hidden === true) return "hidden";
   if (imageId === undefined) return "empty";
   const filename = pool.find((item) => item.id === imageId)?.filename;
   if (filename === undefined) return "missing";
+  const count = hiddenLabels.get(id);
+  const labels =
+    count === undefined
+      ? ""
+      : `, ${count} ${count === 1 ? "label" : "labels"} hidden`;
   switch (imageStatus.get(imageId)) {
     case "loading":
-      return `${filename}, loading`;
+      return `${filename}, loading${labels}`;
     case "unreadable":
-      return `${filename}, can't be read`;
+      return `${filename}, can't be read${labels}`;
     case "missing":
-      return `${filename}, missing`;
+      return `${filename}, missing${labels}`;
     case undefined:
-      return filename;
+      return `${filename}${labels}`;
   }
 }
 

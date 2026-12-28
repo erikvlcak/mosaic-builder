@@ -232,6 +232,7 @@ function followWords(prev: FigureState, next: FigureState): FigureState {
   }
   const old = new Map(prev.annotations.map((a) => [a.id, a]));
   let images: Map<string, PlacedImage> | undefined;
+  let hidden: ReadonlySet<string> | undefined;
   let changed = false;
   const annotations = next.annotations.map((a): Annotation => {
     const was = old.get(a.id);
@@ -239,6 +240,8 @@ function followWords(prev: FigureState, next: FigureState): FigureState {
     if (a.imageId === undefined || a.anchor !== was.anchor) return a;
     const wasLook = textLook(prev.globalStyle, was);
     if (a.text === was.text && sameFont(textLook(shared, a), wasLook)) return a;
+    hidden ??= labelsOutOfView(prev);
+    if (hidden.has(a.id)) return a;
     images ??= placedImages(next);
     const image = images.get(a.imageId);
     const anchor = image === undefined ? null : anchorOn(a, shared, image);
@@ -272,6 +275,21 @@ export function labelsOutOfView(s: FigureState): ReadonlySet<string> {
     if (image !== undefined && !isInView(a.anchor, image)) out.add(a.id);
   }
   return out;
+}
+
+/** How many of them each panel would show on its image, by panel id. */
+export function hiddenLabelsByPanel(
+  s: FigureState,
+): ReadonlyMap<string, number> {
+  const out = labelsOutOfView(s);
+  const counts = new Map<string, number>();
+  for (const { id, imageId } of s.panels) {
+    const hidden = s.annotations.filter(
+      (a) => a.imageId === imageId && out.has(a.id),
+    );
+    if (hidden.length > 0) counts.set(id, hidden.length);
+  }
+  return counts;
 }
 
 function isInView(anchor: ImageAnchor, image: PlacedImage): boolean {

@@ -51,7 +51,7 @@ it("stops the export until the bar fits", async () => {
   expect(await readdir(at(""))).toContain("fig.png");
 });
 
-it("measures a scale on the zoomed picture, then places the bar with Enter", async () => {
+it("places a bar in pixels, or measures a scale on the zoomed picture and places it with Enter", async () => {
   const [left, right] = [1850, 2150];
   await sharp({
     create: { width: 4000, height: 3000, channels: 3, background: "#777777" },
@@ -102,6 +102,24 @@ it("measures a scale on the zoomed picture, then places the bar with Enter", asy
     })
     .toBe(1);
 
+  const bars = page.locator(
+    "[data-testid^=anno-hit-]:not([data-testid*=letter])",
+  );
+  await page.getByRole("button", { name: "Use pixels instead" }).click();
+  await calibration.waitFor({ state: "detached" });
+  // The picture is 4000 px wide, and a new bar takes up to a third of it.
+  await page.getByRole("button", { name: "Scale bar, 1000 px" }).waitFor();
+  expect(
+    await page.getByTestId("anno-tool-scalebar").getAttribute("aria-pressed"),
+  ).toBe("false");
+  await page.getByTestId("undo-btn").click();
+  await bars.waitFor({ state: "detached" });
+
+  // The picture still has no scale, so the next bar asks again.
+  await page.getByTestId("anno-tool-scalebar").click();
+  await clickNearCorner();
+  await calibration.waitFor();
+
   const picture = page.getByTestId("calibration-canvas");
   // The window opens with an animation, which scales it.
   await calibration.evaluate(async (el) => {
@@ -133,9 +151,7 @@ it("measures a scale on the zoomed picture, then places the bar with Enter", asy
   await page.getByTestId("calibration-length").fill("30");
   await page.keyboard.press("Enter");
   await calibration.waitFor({ state: "detached" });
-  await page
-    .locator("[data-testid^=anno-hit-]:not([data-testid*=letter])")
-    .waitFor();
+  await bars.waitFor();
 
   await page.getByTestId("anno-tool-scalebar").click();
   await clickNearCorner();
