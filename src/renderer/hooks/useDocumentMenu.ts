@@ -20,6 +20,7 @@ import { isMenuPress } from "../interaction/hit-test";
 import type { MenuHits, MenuTarget } from "../interaction/intents";
 import {
   hitsOfSelection,
+  labelTarget,
   selectedUserAnnoIds,
   selectionFor,
   targetExists,
@@ -47,6 +48,8 @@ export interface OpenMenu {
    * would move away from the pointer on its "+".
    */
   beside?: Box;
+  /** Whether the user goes on in its first field, and not with the menu. */
+  focusFirst?: boolean;
 }
 
 interface Args {
@@ -75,6 +78,11 @@ export function useDocumentMenu(args: Args): {
   menu: OpenMenu | null;
   /** Opens a menu for an object that isn't on the canvas. */
   openAt: (target: MenuTarget, x: number, y: number) => void;
+  /**
+   * For a double-click or Enter on an annotation or a letter (one place for
+   * settings, design D3). It is about that one, also in a multiple selection.
+   */
+  openLabel: (id: string) => void;
   close: () => void;
   onContextMenu: (e: MouseEvent) => void;
 } {
@@ -140,6 +148,23 @@ export function useDocumentMenu(args: Args): {
     [open, resolveAndSelect],
   );
 
+  const openLabel = useCallback(
+    (id: string): void => {
+      const { state, framedPanelId, selection, onSelect } = s.current;
+      const target = labelTarget(id, state);
+      // Frame mode is about the framed image alone.
+      if (target === null || framedPanelId !== null) return;
+      onSelect(selectionFor(target, state, selection));
+      open({
+        target,
+        ...keyboardAnchor(s.current, target),
+        ...besideBox(target, s.current),
+        focusFirst: true,
+      });
+    },
+    [open],
+  );
+
   const { keysEnabled } = args;
   useEffect(() => {
     if (!keysEnabled) return;
@@ -159,7 +184,7 @@ export function useDocumentMenu(args: Args): {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [keysEnabled, open, resolveAndSelect]);
 
-  return { menu, openAt, close, onContextMenu };
+  return { menu, openAt, openLabel, close, onContextMenu };
 }
 
 /**

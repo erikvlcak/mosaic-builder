@@ -14,7 +14,14 @@ export interface HintContext {
   /** The text of a new label. */
   typingLabel: boolean;
   toolArmed: boolean;
-  selection: "none" | "placed-panel" | "empty-panel" | "hidden-panel";
+  /** A label is a text, a symbol or a scale bar. */
+  selection:
+    | "none"
+    | "label"
+    | "letter"
+    | "placed-panel"
+    | "empty-panel"
+    | "hidden-panel";
   /** Of the selected picture. Without a selection, of any in the figure. */
   framing: Framing;
 }
@@ -51,6 +58,12 @@ export function hintFor(
   }
   if (ctx.frameMode) {
     return `Drag to position · ${zoomChord} to zoom · Arrows nudge · 0 reset · Right-click for actions · Esc done`;
+  }
+  if (ctx.selection === "label") {
+    return "Drag to move · Double-click or right-click for its settings · Arrows nudge · Delete removes · Shift-click to select several";
+  }
+  if (ctx.selection === "letter") {
+    return "Double-click or right-click for its settings · Shift-click to select several";
   }
   if (ctx.selection === "placed-panel") {
     return `Drag image to another panel to move or swap · ${FRAMING_HINTS[ctx.framing]}Right-click for actions · Delete removes · Shift-click panels to merge`;

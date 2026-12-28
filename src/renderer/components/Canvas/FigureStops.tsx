@@ -9,13 +9,13 @@ import {
 import type { ImageLoadStatus } from "../../image/working-copy-store";
 import {
   annotationRect,
-  isUserAnno,
+  letterRects,
   type HitFigure,
-  type UserAnno,
 } from "../../interaction/figure-hit";
 import { isFocusFromKeys, isTabbing } from "../../interaction/key-owner";
 import { cellKey, type FigureState } from "../../model/figure-state";
 import { byPlace, cellsWithoutPanel, type Panel } from "../../model/panels";
+import type { ResolvedAnnotation } from "../../model/types";
 import {
   computeCellRects,
   computePanelRectMap,
@@ -42,8 +42,10 @@ interface Props {
   /** Enter on it: frames its picture, or asks for one. */
   onOpenPanel: (panelId: string) => void;
   onRestorePanel: (row: number, col: number) => void;
-  onSelectLabel: (annotationId: string) => void;
-  onEditLabel: () => void;
+  /** An annotation, or a letter as `letter:<panel id>`. */
+  onSelectLabel: (id: string) => void;
+  /** Enter on it. */
+  onOpenLabel: (id: string) => void;
 }
 
 /** A panel, or the place of a deleted one. */
@@ -84,7 +86,7 @@ export const FigureStops = memo(function FigureStops({
   onOpenPanel,
   onRestorePanel,
   onSelectLabel,
-  onEditLabel,
+  onOpenLabel,
 }: Props): JSX.Element {
   const elements = useRef(new Map<string, HTMLElement>());
   const [focused, setFocused] = useState<string | null>(null);
@@ -97,7 +99,11 @@ export const FigureStops = memo(function FigureStops({
       new Map(stops.map((s) => [s.key, nameOf(s, state, hit, imageStatus)])),
     [stops, state, hit, imageStatus],
   );
-  const labels = hit.figure.annotations.filter(isUserAnno);
+  // None while letters are off, though the figure still has them.
+  const letters = new Map(letterRects(hit).map((rect) => [rect.id, rect]));
+  const labels = hit.figure.annotations.filter(
+    (a) => a.kind !== "letter" || letters.has(a.id),
+  );
   const panelRects = computePanelRectMap(
     state,
     state.panels,
@@ -194,7 +200,11 @@ export const FigureStops = memo(function FigureStops({
           aria-label={labelName(label)}
           aria-pressed={selectedAnnotationIds.has(label.id)}
           tabIndex={0}
-          style={place(annotationRect(label, hit))}
+          style={place(
+            label.kind === "letter"
+              ? letters.get(label.id)
+              : annotationRect(label, hit),
+          )}
           onFocus={() => {
             if (isTabbing()) onSelectLabel(label.id);
           }}
@@ -203,7 +213,7 @@ export const FigureStops = memo(function FigureStops({
             // Or it is a line break in the field that gets the focus.
             e.preventDefault();
             e.stopPropagation();
-            if (label.kind === "text") onEditLabel();
+            onOpenLabel(label.id);
           }}
         />
       ))}
@@ -282,8 +292,10 @@ function contentOf(
   }
 }
 
-function labelName(label: UserAnno): string {
+function labelName(label: ResolvedAnnotation): string {
   switch (label.kind) {
+    case "letter":
+      return `Letter “${label.text}”`;
     case "text":
       return `Text “${label.text}”`;
     case "symbol": {

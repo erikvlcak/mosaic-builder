@@ -1,4 +1,4 @@
-import { useMemo, type Dispatch, type ReactNode, type Ref } from "react";
+import { useMemo, type Dispatch, type ReactNode } from "react";
 import type { FigureState } from "../../model/figure-state";
 import type { Framing } from "../../model/panel-interaction";
 import type { FigureAction } from "../../model/figure-actions";
@@ -15,7 +15,6 @@ import { labelForPattern } from "../../render/letters";
 import type { Tool } from "../Toolbar/AnnotationToolbar";
 import { AnnotationOverview } from "./AnnotationOverview";
 import { AnnotationPropertiesForm } from "./AnnotationPropertiesForm";
-import type { LabelTextField } from "./inputs/TextField";
 import { LetterAnnoForm } from "./LetterAnnoForm";
 import { MultiAnnoForm } from "./MultiAnnoForm";
 import { PanelPropertiesForm } from "./PanelPropertiesForm";
@@ -72,8 +71,6 @@ interface Props {
   onAddImages?: () => void;
   /** Opens STYLE ▸ Letters from the Letter form's link. */
   onEditGlobalLetterStyle?: () => void;
-  /** The text field of the selected label, for a double-click on it. */
-  labelTextRef?: Ref<LabelTextField>;
 }
 
 const ANNO_TITLES: Record<Annotation["kind"], string> = {
@@ -115,7 +112,6 @@ export function PropertiesPanel({
   onOpenFolder,
   onAddImages,
   onEditGlobalLetterStyle,
-  labelTextRef,
 }: Props): JSX.Element {
   const outOfView = useMemo(() => labelsOutOfView(state), [state]);
   let title: string;
@@ -298,7 +294,6 @@ export function PropertiesPanel({
           override={override}
           derivedText={derivedText}
           globalLetters={state.globalStyle.letters}
-          textRef={labelTextRef}
           dispatch={dispatch}
           commit={commit}
           {...(onEditGlobalLetterStyle !== undefined
@@ -316,7 +311,6 @@ export function PropertiesPanel({
           dispatch={dispatch}
           commit={commit}
           image={imageOfPanel(state, selectedAnno.panelId)}
-          textRef={labelTextRef}
         />
         {overviewOfMore()}
       </>

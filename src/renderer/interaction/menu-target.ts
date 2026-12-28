@@ -161,6 +161,19 @@ export function targetExists(target: MenuTarget, state: FigureState): boolean {
   }
 }
 
+/** The menu's target for one annotation or letter, or null when it is gone. */
+export function labelTarget(id: string, state: FigureState): MenuTarget | null {
+  if (id.startsWith(LETTER_PREFIX)) {
+    const panelId = id.slice(LETTER_PREFIX.length);
+    const letter: MenuTarget = { kind: "letter", panelId };
+    return targetExists(letter, state) ? letter : null;
+  }
+  const annotation = state.annotations.find((a) => a.id === id);
+  return annotation === undefined
+    ? null
+    : { kind: annotation.kind, annotationId: id };
+}
+
 /** The rect around the object in figure px, or null when it has no place. */
 export function targetRect(
   target: MenuTarget,

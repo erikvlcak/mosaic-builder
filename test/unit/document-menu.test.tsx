@@ -26,7 +26,7 @@ import {
   stubBrowser,
 } from "../helpers/app";
 import { hitFigure, image, label } from "../helpers/figures";
-import { item } from "../helpers/menus";
+import { item, menu as anyMenu } from "../helpers/menus";
 
 // Read once on import: only a Mac takes Ctrl+click for a right-click.
 vi.hoisted(() =>
@@ -295,6 +295,131 @@ describe("a right-click on the canvas", () => {
     expect(screen.getByTestId("export-pdf-btn")).toBeTruthy();
     menuClick(panel("0-0"), IMAGE);
     expect(screen.queryByTestId("export-pdf-btn")).toBeNull();
+  });
+});
+
+describe("a double-click on a label", () => {
+  const LETTER = `letter:${A.id}`;
+  const FIGURE: FigureState = {
+    ...STATE,
+    pool: [
+      {
+        ...image("img1"),
+        calibration: { unit: "um", pixelsPerUnit: 1, source: "manual" },
+      },
+    ],
+    annotations: [
+      ...STATE.annotations,
+      {
+        id: "ring",
+        kind: "symbol",
+        z: 6,
+        x: 250,
+        y: 200,
+        symbolId: "shape-circle",
+        sizePx: 40,
+        rotationDeg: 0,
+        color: "#000000",
+        strokeWidthPx: 1,
+        fillMode: "outlined",
+        strokeStyle: "solid",
+      },
+      {
+        id: "bar",
+        kind: "scalebar",
+        z: 7,
+        panelId: A.id,
+        lengthValue: 20,
+        lengthUnit: "um",
+      },
+    ],
+  };
+  beforeEach(() => openInApp(FIGURE, { openImages }));
+
+  /** All that a browser sends for one. */
+  function doubleClick(id: string): void {
+    const el = screen.getByTestId(`anno-hit-${id}`);
+    const { left, top } = el.style;
+    const at = {
+      button: 0,
+      clientX: parseFloat(left) + 2,
+      clientY: parseFloat(top) + 2,
+    };
+    for (let i = 0; i < 2; i++) {
+      fireEvent.pointerDown(el, at);
+      fireEvent.pointerUp(el, at);
+      fireEvent.click(el, at);
+    }
+    fireEvent.doubleClick(el, at);
+  }
+  const opened = () => anyMenu()?.getAttribute("aria-label");
+  const focused = () => document.activeElement?.getAttribute("aria-label");
+
+  it.each([
+    ["t1", "Text", "Text"],
+    [LETTER, "Letter", "Text"],
+    ["ring", "Symbol", "Color"],
+    ["bar", "Scale bar", "Length"],
+  ])("opens the window of %s in its first field", (id, name, field) => {
+    doubleClick(id);
+    expect(opened()).toBe(name);
+    expect(selected()).toEqual([id]);
+    expect(anyMenu()!.contains(document.activeElement)).toBe(true);
+    expect(focused()).toBe(field);
+    expect(isFraming()).toBe(false);
+  });
+
+  it("stands beside it, like that of a right-click", () => {
+    const place = () => {
+      const { left, top } = anyMenu()!.style;
+      return [left, top];
+    };
+    doubleClick("t1");
+    const { left, width } = screen.getByTestId("anno-hit-t1").style;
+    expect(parseFloat(place()[0]!)).toBeGreaterThanOrEqual(
+      parseFloat(left) + parseFloat(width),
+    );
+  });
+
+  it("is for that one alone, also when several are selected", () => {
+    selectLabels();
+    expect(selected()).toEqual(["t1", "t2"]);
+    doubleClick("t2");
+    expect(opened()).toBe("Text");
+    expect(selected()).toEqual(["t2"]);
+  });
+
+  it("does nothing in Frame mode, where a right-click is for the image", () => {
+    fireEvent.doubleClick(panel("0-0"));
+    for (const id of ["t1", LETTER]) {
+      doubleClick(id);
+      expect(opened()).toBeUndefined();
+      expect(isFraming()).toBe(true);
+      expect(selected()).toEqual(["0-0"]);
+    }
+    menuClick(screen.getByTestId("anno-hit-t1"), LABEL_1);
+    expect(opened()).toBe("Image");
+  });
+
+  it("opens nothing in a background tab", () => {
+    const hit = screen.getByTestId("anno-hit-t1");
+    fireEvent.click(screen.getByLabelText("New tab"));
+    fireEvent.doubleClick(hit);
+    expect(anyMenu()).toBeNull();
+  });
+
+  it("is named by the hint bar once the label is selected", () => {
+    const hint = () => screen.getByTestId("hint-bar").textContent;
+    const click = (id: string, shiftKey = false) => {
+      fireEvent.pointerDown(screen.getByTestId(`anno-hit-${id}`), { shiftKey });
+      fireEvent.pointerUp(screen.getByTestId(`anno-hit-${id}`));
+    };
+    // The panel stays selected behind a label.
+    fireEvent.click(panel("0-0"));
+    click(LETTER);
+    expect(hint()).toMatch(/^Double-click or right-click for its settings/);
+    click("t1", true);
+    expect(hint()).toMatch(/^Drag to move · Double-click or right-click/);
   });
 });
 

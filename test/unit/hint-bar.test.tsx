@@ -77,6 +77,18 @@ describe("hintFor — one hint per interaction state (spec Part 3 table)", () =>
       pc: "Drag an image from the left panel here · Right-click to show or delete the panel",
     },
     {
+      name: "a text, a symbol or a scale bar selected",
+      ctx: { ...BASE, selection: "label" },
+      mac: "Drag to move · Double-click or right-click for its settings · Arrows nudge · Delete removes · Shift-click to select several",
+      pc: "Drag to move · Double-click or right-click for its settings · Arrows nudge · Delete removes · Shift-click to select several",
+    },
+    {
+      name: "a letter selected",
+      ctx: { ...BASE, selection: "letter" },
+      mac: "Double-click or right-click for its settings · Shift-click to select several",
+      pc: "Double-click or right-click for its settings · Shift-click to select several",
+    },
+    {
       name: "frame mode",
       ctx: { ...BASE, frameMode: true },
       mac: "Drag to position · ⌘Scroll to zoom · Arrows nudge · 0 reset · Right-click for actions · Esc done",

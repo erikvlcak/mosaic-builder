@@ -41,7 +41,11 @@ it("stops the export until the bar fits", async () => {
   expect(await readdir(at(""))).not.toContain("fig.png");
 
   await page.getByRole("button", { name: "Scale bar too long" }).click();
-  await page.getByLabel("Length").fill("20");
+  await page.getByTestId("anno-hit-bar").dblclick();
+  await page.getByRole("dialog", { name: "Scale bar" }).waitFor();
+  // The length is selected, so typing replaces it.
+  await page.keyboard.type("20");
+  await page.keyboard.press("Enter");
   await chooseFromMenu("File", "Export as PNG…");
   await page.getByText(/^Saved fig\.png/).waitFor();
   expect(await readdir(at(""))).toContain("fig.png");

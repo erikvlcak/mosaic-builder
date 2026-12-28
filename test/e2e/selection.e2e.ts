@@ -242,15 +242,44 @@ it("the first click beside a framed picture selects, and tools place on it", asy
   expect(await page.getByTestId("frame-chrome").count()).toBe(1);
 });
 
-it("a double-click on a text edits it and leaves the picture alone", async () => {
+it("a double-click on a label opens its window and leaves the picture alone", async () => {
   const page = await open([label("t", 100, 100), circle("ring", 200, 200, 60)]);
+  const framing = page.getByTestId("frame-chrome");
+  const window = (name: string) => page.getByRole("dialog", { name });
+  const words = (name: string) =>
+    window(name).getByLabel("Text", { exact: true });
+
   await hitOf(page, "t").dblclick();
-  await page.keyboard.press("End");
+  await window("Text").waitFor();
   await page.keyboard.type("!");
-  const field = page.getByLabel("Text", { exact: true });
-  expect(await field.inputValue()).toBe("hello!");
+  expect(await words("Text").inputValue()).toBe("hello!");
+  await page.keyboard.press("Enter");
+  await window("Text").waitFor({ state: "detached" });
+
+  await page.locator('[data-testid^="anno-hit-letter:"]').first().dblclick();
+  await window("Letter").waitFor();
+  await page.keyboard.type("Q");
+  expect(await words("Letter").inputValue()).toBe("Q");
+  await page.keyboard.press("Escape");
+
   await hitOf(page, "ring").dblclick();
-  expect(await page.getByTestId("frame-chrome").count()).toBe(0);
+  await window("Symbol").waitFor();
+  await page.keyboard.press("Escape");
+  await window("Symbol").waitFor({ state: "detached" });
+  // Its corner is a handle once it is selected.
+  const { x, y, width, height } = (await hitOf(page, "ring").boundingBox())!;
+  await page.mouse.dblclick(x + width, y + height);
+  await window("Symbol").waitFor();
+  await page.keyboard.press("Escape");
+  expect(await framing.count()).toBe(0);
+
+  // In Frame mode everything is for the picture.
+  const { p } = await toWindow(page);
+  await page.mouse.dblclick(...p(60, 250));
+  await framing.waitFor();
+  await hitOf(page, "t").dblclick();
+  expect(await page.getByRole("dialog").count()).toBe(0);
+  expect(await framing.count()).toBe(1);
 });
 
 it("the selection follows a dragged picture and ends with what is gone", async () => {

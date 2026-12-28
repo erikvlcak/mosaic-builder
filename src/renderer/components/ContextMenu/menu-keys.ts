@@ -14,6 +14,10 @@ export interface MenuKey {
   metaKey: boolean;
 }
 
+export function firstControl(menu: HTMLElement): HTMLElement | null {
+  return menu.querySelector<HTMLElement>(CONTROLS);
+}
+
 /** A field with a caret: it keeps ←/→, and the system's edit menu. */
 export function isTextEntry(target: EventTarget | null): boolean {
   if (target instanceof HTMLTextAreaElement) return true;

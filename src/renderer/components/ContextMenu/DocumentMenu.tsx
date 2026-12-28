@@ -90,6 +90,7 @@ export function DocumentMenu({
       beside={menu.beside}
       label={content.label}
       hasFields={content.hasFields ?? false}
+      focusFirst={menu.focusFirst ?? false}
       onClose={onClose}
       onSettle={onSettle}
     >

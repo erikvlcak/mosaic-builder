@@ -44,7 +44,7 @@ import { initialDefaultSymbolStyle } from "../../src/renderer/model/default-symb
 import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
 import { ScaleBarPopover } from "../../src/renderer/components/Annotations/ScaleBarPopover";
 import { LENGTH_UNITS } from "../../src/renderer/components/Properties/ScalebarAnnoForm";
-import { image } from "../helpers/figures";
+import { hitFigure, image, label } from "../helpers/figures";
 import { initialDefaultScalebarStyle } from "../../src/renderer/model/default-scalebar-style";
 
 const DEFAULT_PICKER = initialDefaultSymbolStyle();
@@ -810,6 +810,76 @@ describe("AnnotationInteractionLayer: letter selection (spec 08)", () => {
     expect(onSelectionChange).toHaveBeenCalledWith(
       new Set(["someAnno", "letter:p1"]),
     );
+  });
+});
+
+describe("AnnotationInteractionLayer: a double-click on a label", () => {
+  const BLANK = initialFigureState();
+  const PANEL = BLANK.panels[0]!.id;
+  const STATE: FigureState = {
+    ...BLANK,
+    pool: [
+      {
+        ...image("img"),
+        calibration: { unit: "um", pixelsPerUnit: 1, source: "manual" },
+      },
+    ],
+    panels: [
+      { ...BLANK.panels[0]!, imageId: "img", transform: DEFAULT_TRANSFORM },
+    ],
+    annotations: [
+      label("text", 100, 100),
+      symAnno("ring", { x: 200, y: 200 }),
+      {
+        id: "bar",
+        kind: "scalebar",
+        z: 2,
+        panelId: PANEL,
+        lengthValue: 20,
+        lengthUnit: "um",
+      },
+    ],
+  };
+
+  it.each([
+    ["text", "anno-hit-text", "text"],
+    ["symbol", "anno-hit-ring", "ring"],
+    ["scale bar", "anno-hit-bar", "bar"],
+    ["letter", `anno-hit-letter:${PANEL}`, `letter:${PANEL}`],
+    // They lie on the corners of the symbol.
+    ["symbol's corner", "anno-symbol-handle-br", "ring"],
+    ["symbol's rotation handle", "anno-symbol-handle-rotate", "ring"],
+  ])("opens the %s, and not the picture below", (_, testId, id) => {
+    const onOpenLabel = vi.fn();
+    const onPanelDoubleClick = vi.fn();
+    const { figure, panelRectsById, imagesById } = hitFigure(STATE);
+    render(
+      <AnnotationInteractionLayer
+        activeTool="select"
+        defaultSymbolStyle={DEFAULT_PICKER}
+        defaultTextStyle={DEFAULT_TEXT_PICKER}
+        defaultScalebarStyle={DEFAULT_SCALEBAR_PICKER}
+        onDefaultScalebarStyleChange={() => {}}
+        figure={figure}
+        panelRectsById={panelRectsById}
+        imagesById={new Map(imagesById)}
+        cssW={800}
+        cssH={600}
+        figurePxW={800}
+        figurePxH={600}
+        selectedAnnotationIds={new Set(["ring"])}
+        onSelectionChange={() => {}}
+        dispatch={vi.fn()}
+        onOpenLabel={onOpenLabel}
+        onPanelDoubleClick={onPanelDoubleClick}
+      />,
+    );
+    fireEvent.doubleClick(screen.getByTestId(testId), {
+      clientX: 110,
+      clientY: 110,
+    });
+    expect(onOpenLabel.mock.calls).toEqual([[id]]);
+    expect(onPanelDoubleClick).not.toHaveBeenCalled();
   });
 });
 

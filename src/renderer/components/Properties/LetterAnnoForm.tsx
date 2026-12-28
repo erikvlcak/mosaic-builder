@@ -16,14 +16,14 @@
  *    the current global value so the visible field doesn't jump.
  */
 
-import type { Dispatch, Ref } from "react";
+import type { Dispatch } from "react";
 import type { LetterOverride } from "../../model/figure-state";
 import type { LetterStyle } from "../../model/global-style";
 import type { FigureAction } from "../../model/figure-actions";
 import { setLetterOverride } from "../../model/figure-actions";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
 import { NumberInput } from "./inputs/NumberField";
-import { TextField, type LabelTextField } from "./inputs/TextField";
+import { TextField } from "./inputs/TextField";
 import { ColorInputs, TRANSPARENT_HEX } from "./inputs/ColorField";
 import { BoldItalicButtons } from "./inputs/BoldItalicButtons";
 import { FONT_SELECT_OPTIONS } from "./inputs/font-options";
@@ -75,7 +75,6 @@ interface Props {
   commit: FieldCommit;
   /** Opens STYLE ▸ Letters, where the figure-wide values live. */
   onEditGlobalLetterStyle?: () => void;
-  textRef?: Ref<LabelTextField> | undefined;
 }
 
 export function LetterAnnoForm({
@@ -86,7 +85,6 @@ export function LetterAnnoForm({
   dispatch,
   commit,
   onEditGlobalLetterStyle,
-  textRef,
 }: Props): JSX.Element {
   const overrideStyle = override?.style;
   const overrideText = override?.text;
@@ -149,7 +147,6 @@ export function LetterAnnoForm({
         label="Text"
         value={overrideText ?? ""}
         placeholder={derivedText}
-        inputRef={textRef}
         onChange={patchText}
         onBlur={commit.flush}
       />

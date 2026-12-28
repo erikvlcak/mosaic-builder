@@ -150,6 +150,11 @@ describe("labels by keyboard (F-5.29)", () => {
     return [parseFloat(left), parseFloat(top)];
   };
 
+  const pressedLabels = () =>
+    screen
+      .getAllByRole("button", { name: /^(Text|Letter) “/, pressed: true })
+      .map((stop) => stop.getAttribute("aria-label"));
+
   it("are stops of the Tab key, each of which selects its label", async () => {
     await open();
     tabTo(stopOf("Text “hello”", 1));
@@ -188,10 +193,58 @@ describe("labels by keyboard (F-5.29)", () => {
     expect(pressedCorner()).toMatch(/top.left/i);
   });
 
-  it("lets a text be changed after Enter", async () => {
+  it("open their window with Enter, which types nothing, and get the focus back", async () => {
     await open();
     tabTo(stopOf("Text “hello”"));
-    press("Enter");
+    expect(press("Enter")).toBe(false);
+    expect(menu()?.getAttribute("aria-label")).toBe("Text");
+    expect(menu()!.contains(document.activeElement)).toBe(true);
     expect(document.activeElement).toBeInstanceOf(HTMLTextAreaElement);
+    press("Escape");
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(stopOf("Text “hello”"));
+  });
+
+  it("are left alone by Enter after a click", async () => {
+    await open();
+    tabTo(stopOf("Text “hello”"));
+    fireEvent.pointerDown(screen.getByTestId("anno-hit-low"));
+    fireEvent.pointerUp(screen.getByTestId("anno-hit-low"));
+    press("Enter");
+    expect(menu()).toBeNull();
+  });
+
+  it("include the letters, which are selected and opened alike", async () => {
+    await open();
+    const letters = screen.getAllByRole("button", { name: /^Letter “/ });
+    // The fourth panel is hidden.
+    expect(letters.map((stop) => stop.getAttribute("aria-label"))).toEqual([
+      "Letter “A”",
+      "Letter “B”",
+      "Letter “C”",
+    ]);
+    expect(letters.map((stop) => stop.tabIndex)).toEqual([0, 0, 0]);
+    const id = `letter:${FIGURE.panels[1]!.id}`;
+    const place = ({ style: { left, top } }: HTMLElement) => [left, top];
+    expect(place(letters[1]!)).toEqual(
+      place(screen.getByTestId(`anno-hit-${id}`)),
+    );
+    tabTo(letters[1]!);
+    expect(pressedLabels()).toEqual(["Letter “B”"]);
+    expect(press("Enter")).toBe(false);
+    expect(menu()?.getAttribute("aria-label")).toBe("Letter");
+    expect(focused()).toBe("Text");
+  });
+
+  it("have no letters while letters are off", async () => {
+    const { letters } = FIGURE.globalStyle;
+    await open({
+      ...FIGURE,
+      globalStyle: {
+        ...FIGURE.globalStyle,
+        letters: { ...letters, enabled: false },
+      },
+    });
+    expect(screen.queryAllByRole("button", { name: /^Letter “/ })).toEqual([]);
   });
 });

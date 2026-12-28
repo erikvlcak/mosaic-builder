@@ -130,7 +130,6 @@ import {
   hitFigureOf,
   isUserAnno,
 } from "./interaction/figure-hit";
-import type { LabelTextField } from "./components/Properties/inputs/TextField";
 import type { CanvasSelection } from "./interaction/menu-target";
 import {
   DEFAULT_EXPORT_SETTINGS,
@@ -909,14 +908,6 @@ export const DocumentView = memo(function DocumentView({
 
   // Where a press on the gray area began: moving the view ends in a click too.
 
-  const labelTextRef = useRef<LabelTextField>(null);
-  const onEditLabel = useCallback(() => {
-    const field = labelTextRef.current;
-    if (field === null) return;
-    field.focus();
-    field.setSelectionRange(field.value.length, field.value.length);
-  }, []);
-
   // Esc unwinds ONE level per press. Modals, the inline text editor, the
   // scale-bar popover, and Frame mode all consume Esc before it reaches
   // this global handler; what remains is armed tool → selections → nothing
@@ -1318,20 +1309,24 @@ export const DocumentView = memo(function DocumentView({
   const focusedFraming =
     focusedPanel === undefined ? "impossible" : framingHere(focusedPanel);
 
+  function selectedForHint(): HintContext["selection"] {
+    // The panel can still be selected behind a label, which gets the keys.
+    if (state.annotations.some((a) => selectedAnnotationIds.has(a.id))) {
+      return "label";
+    }
+    if (selectedAnnotationIds.size > 0) return "letter";
+    if (focusedPanel === undefined) return "none";
+    if (focusedPanel.imageId !== undefined) return "placed-panel";
+    return focusedPanel.hidden === true ? "hidden-panel" : "empty-panel";
+  }
+
   // Hint bar context — a pure projection of the interaction state.
   const hintContext: HintContext = {
     spaceHeld,
     frameMode: frameTarget !== null,
     typingLabel: annotationEditing,
     toolArmed: activeTool !== "select",
-    selection:
-      focusedPanel === undefined
-        ? "none"
-        : focusedPanel.imageId !== undefined
-          ? "placed-panel"
-          : focusedPanel.hidden === true
-            ? "hidden-panel"
-            : "empty-panel",
+    selection: selectedForHint(),
     framing:
       focusedPanel !== undefined
         ? focusedFraming
@@ -1974,7 +1969,7 @@ export const DocumentView = memo(function DocumentView({
                       onOpenPanel={onOpenPanel}
                       onRestorePanel={onHoleClick}
                       onSelectLabel={selectAnnotation}
-                      onEditLabel={onEditLabel}
+                      onOpenLabel={documentMenu.openLabel}
                     />
                     <GridCells
                       state={state}
@@ -2077,7 +2072,7 @@ export const DocumentView = memo(function DocumentView({
                       onHoleClick={onHoleClick}
                       onBackgroundClick={clearSelections}
                       dividerRects={dividerRects}
-                      onEditLabel={onEditLabel}
+                      onOpenLabel={documentMenu.openLabel}
                       onToolAutoReturn={onToolAutoReturn}
                       onRequestCalibration={onRequestCalibration}
                     />
@@ -2123,7 +2118,6 @@ export const DocumentView = memo(function DocumentView({
                   void onAddImagesClick();
                 }}
                 onEditGlobalLetterStyle={() => setOpenStylePopover("letters")}
-                labelTextRef={labelTextRef}
               />
             </div>
             {documentMenu.menu !== null && (

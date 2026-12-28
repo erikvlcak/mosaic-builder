@@ -5,6 +5,7 @@ import type {
 } from "../../src/renderer/interaction/intents";
 import {
   hitsOfSelection,
+  labelTarget,
   selectedUserAnnoIds,
   selectionFor,
   targetExists,
@@ -114,6 +115,24 @@ describe("selectedUserAnnoIds", () => {
     expect(selectedUserAnnoIds(STATE, { ...NOTHING, annotationIds })).toEqual(
       new Set(["text", "symbol"]),
     );
+  });
+});
+
+describe("labelTarget", () => {
+  it.each<[string, MenuTarget | null]>([
+    ["text", { kind: "text", annotationId: "text" }],
+    ["symbol", { kind: "symbol", annotationId: "symbol" }],
+    ["bar", { kind: "scalebar", annotationId: "bar" }],
+    ["letter:image", { kind: "letter", panelId: "image" }],
+    ["gone", null],
+    ["letter:gone", null],
+    ["letter:hidden", null],
+  ])("of %s", (id, target) => {
+    expect(labelTarget(id, STATE)).toEqual(target);
+  });
+
+  it("is none for a letter while letters are off", () => {
+    expect(labelTarget("letter:image", NO_LETTERS)).toBeNull();
   });
 });
 

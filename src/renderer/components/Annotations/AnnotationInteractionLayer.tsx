@@ -203,8 +203,8 @@ interface Props {
    * there, except on a label and while a tool is armed.
    */
   dividerRects?: readonly PanelRect[];
-  /** A double-click on a selected text or letter. */
-  onEditLabel?: () => void;
+  /** A double-click on an annotation or a letter. */
+  onOpenLabel?: (id: string) => void;
   /**
    * Placement tools are one-shot stamps: called after a placement commits
    * (unless Shift was held at the placing click) so the parent returns the
@@ -435,7 +435,7 @@ export const AnnotationInteractionLayer = forwardRef<
     onHoleClick,
     onBackgroundClick,
     dividerRects,
-    onEditLabel,
+    onOpenLabel,
     onToolAutoReturn,
     onRequestCalibration,
   },
@@ -1435,10 +1435,10 @@ export const AnnotationInteractionLayer = forwardRef<
   // onDoubleClick is bypassed because this layer (or its select-mode
   // backdrop) is the topmost hit-target. Hit-test against panelRectsById
   // and forward to the parent.
-  function onLabelDoubleClick(e: React.MouseEvent, hasWords: boolean): void {
+  function onLabelDoubleClick(e: React.MouseEvent, id: string): void {
     // The picture below must not be framed.
     e.stopPropagation();
-    if (hasWords) onEditLabel?.();
+    onOpenLabel?.(id);
   }
 
   function onLayerDoubleClick(e: React.MouseEvent<HTMLDivElement>): void {
@@ -1556,7 +1556,7 @@ export const AnnotationInteractionLayer = forwardRef<
           data-testid={`anno-hit-${b.id}`}
           data-interactive="true"
           onPointerDown={(e) => onLetterHitPointerDown(e, b.id)}
-          onDoubleClick={(e) => onLabelDoubleClick(e, true)}
+          onDoubleClick={(e) => onLabelDoubleClick(e, b.id)}
           style={{
             position: "absolute",
             left: b.x * figToCssX,
@@ -1583,7 +1583,7 @@ export const AnnotationInteractionLayer = forwardRef<
           onPointerMove={onHitPointerMove}
           onPointerUp={onHitPointerUp}
           onPointerCancel={onHitPointerUp}
-          onDoubleClick={(e) => onLabelDoubleClick(e, a.kind === "text")}
+          onDoubleClick={(e) => onLabelDoubleClick(e, a.id)}
           style={{
             position: "absolute",
             left: b.x * figToCssX,
@@ -1735,6 +1735,7 @@ export const AnnotationInteractionLayer = forwardRef<
                 onPointerMove={onSymbolCornerPointerMove}
                 onPointerUp={onSymbolCornerPointerUp}
                 onPointerCancel={onSymbolCornerPointerUp}
+                onDoubleClick={(e) => onLabelDoubleClick(e, selected.id)}
                 style={{
                   position: "absolute",
                   left:
@@ -1763,6 +1764,7 @@ export const AnnotationInteractionLayer = forwardRef<
               onPointerMove={onSymbolRotatePointerMove}
               onPointerUp={onSymbolRotatePointerUp}
               onPointerCancel={onSymbolRotatePointerUp}
+              onDoubleClick={(e) => onLabelDoubleClick(e, selected.id)}
               style={{
                 position: "absolute",
                 left: selected.x * figToCssX - HANDLE_PX / 2,

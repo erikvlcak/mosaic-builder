@@ -28,11 +28,13 @@ function Page({
   onSettle,
   onClose,
   active = true,
+  focusFirst = false,
 }: {
   children: ReactNode;
   onSettle?: () => void;
   onClose?: () => void;
   active?: boolean;
+  focusFirst?: boolean;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   return (
@@ -45,6 +47,7 @@ function Page({
           x={20}
           y={30}
           label="Image"
+          focusFirst={focusFirst}
           onClose={() => {
             onClose?.();
             setOpen(false);
@@ -260,6 +263,37 @@ describe("focus", () => {
     expect(isOpen()).toBe(false);
     expect(document.activeElement).toBe(button("Open"));
   });
+
+  it.each([
+    [
+      "the end of the words",
+      <TextField label="Text" value="abc" onChange={noop} />,
+      3,
+    ],
+    [
+      "the end of several lines",
+      <TextField label="Text" value={"ab\ncd"} multiline onChange={noop} />,
+      5,
+    ],
+  ])(
+    "starts at %s in the first field, and goes back after",
+    (_, field, caret) => {
+      openPage(
+        <Page focusFirst>
+          {field}
+          <TextField label="Note" value="" onChange={noop} />
+        </Page>,
+      );
+      const words = screen.getByLabelText<HTMLInputElement>("Text");
+      expect(document.activeElement).toBe(words);
+      expect([words.selectionStart, words.selectionEnd]).toEqual([
+        caret,
+        caret,
+      ]);
+      press("Escape");
+      expect(document.activeElement).toBe(button("Open"));
+    },
+  );
 
   it("is given back before a field opened by a command asks for it", () => {
     const focusSeen: (Element | null)[] = [];

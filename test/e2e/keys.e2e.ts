@@ -146,6 +146,19 @@ it("a figure can be made with the keyboard alone", async () => {
   await page.keyboard.press("Control+z");
   await expect.poll(left).toBeCloseTo(before, 1);
 
+  // Enter opens its window, and no line break gets into the words.
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog", { name: "Text" }).waitFor();
+  await page.keyboard.type(" 2");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => focused(page)).toBe("Text “hello 2”");
+  await tabTo(page, /^Letter “A”/);
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog", { name: "Letter" }).waitFor();
+  await page.keyboard.type("Q");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => focused(page)).toBe("Letter “Q”");
+
   // The Export menu closes behind the focus.
   await page.getByTestId("export-menu-toggle").focus();
   await page.keyboard.press("Enter");

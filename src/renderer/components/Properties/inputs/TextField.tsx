@@ -1,6 +1,4 @@
-import { useId, type Ref } from "react";
-
-export type LabelTextField = HTMLInputElement | HTMLTextAreaElement;
+import { useId } from "react";
 
 interface Props {
   label: string;
@@ -9,7 +7,6 @@ interface Props {
   onBlur?: () => void;
   multiline?: boolean;
   placeholder?: string;
-  inputRef?: Ref<LabelTextField> | undefined;
 }
 
 export function TextField({
@@ -19,7 +16,6 @@ export function TextField({
   onBlur,
   multiline,
   placeholder,
-  inputRef,
 }: Props): JSX.Element {
   const id = useId();
   const common = {
@@ -37,17 +33,9 @@ export function TextField({
     <label htmlFor={id} className="field">
       <span className="field-label">{label}</span>
       {multiline === true ? (
-        <textarea
-          {...common}
-          ref={inputRef as Ref<HTMLTextAreaElement>}
-          rows={3}
-        />
+        <textarea {...common} rows={3} />
       ) : (
-        <input
-          type="text"
-          {...common}
-          ref={inputRef as Ref<HTMLInputElement>}
-        />
+        <input type="text" {...common} />
       )}
     </label>
   );
