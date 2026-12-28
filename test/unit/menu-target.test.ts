@@ -6,8 +6,9 @@ import type {
 import {
   hitsOfSelection,
   labelTarget,
-  selectedUserAnnoIds,
+  selectedLabelIds,
   selectionFor,
+  shownIds,
   targetExists,
   targetRect,
   type CanvasSelection,
@@ -102,12 +103,76 @@ const NOTHING: CanvasSelection = {
   cells: new Set(),
 };
 
-describe("selectedUserAnnoIds", () => {
-  it("leaves out letters and annotations that are gone", () => {
-    const annotationIds = new Set(["gone", "letter:image", "symbol", "text"]);
-    expect(selectedUserAnnoIds(STATE, { ...NOTHING, annotationIds })).toEqual(
-      new Set(["text", "symbol"]),
+describe("selectedLabelIds", () => {
+  const annotationIds = new Set([
+    ...["gone", "letter:gone", "letter:hidden"],
+    ...["letter:image", "symbol", "text"],
+  ]);
+  const selection = { ...NOTHING, annotationIds };
+
+  it("leaves out annotations and letters that are gone", () => {
+    expect(selectedLabelIds(STATE, selection)).toEqual(
+      new Set(["letter:image", "symbol", "text"]),
     );
+  });
+
+  it("has no letter while letters are off", () => {
+    expect(selectedLabelIds(NO_LETTERS, selection)).toEqual(
+      new Set(["symbol", "text"]),
+    );
+  });
+});
+
+describe("shownIds", () => {
+  const shown = (state: FigureState) =>
+    (["letter", "text", "symbol", "scalebar"] as const).map((kind) =>
+      shownIds(kind, hitFigure(state)),
+    );
+
+  it("has all of a kind, without what is on a hidden panel", () => {
+    const [text, symbol, bar] = ANNOTATIONS as [
+      Annotation,
+      Annotation,
+      Annotation,
+    ];
+    const hidden = { ...text, id: "hidden", panelId: "hidden" } as Annotation;
+    const second = { ...text, id: "second" };
+    const annotations = [text, symbol, hidden, bar, second];
+    expect(shown({ ...STATE, annotations })).toEqual([
+      ["letter:image", "letter:empty"],
+      ["text", "second"],
+      ["symbol"],
+      ["bar"],
+    ]);
+  });
+
+  it("has no letters while they are off, and no label out of view", () => {
+    const [image, ...others] = STATE.panels;
+    const crop = { x: 0, y: 0, w: 0.5, h: 0.5 };
+    const at = (imgU: number) => ({
+      imageId: "img",
+      panelId: "image",
+      anchor: { imgU, imgV: 0.1 },
+    });
+    const symbol = ANNOTATIONS[1]!;
+    expect(
+      shown({
+        ...NO_LETTERS,
+        panels: [
+          { ...image!, transform: { ...DEFAULT_TRANSFORM, crop } },
+          ...others,
+        ],
+        annotations: [
+          { ...symbol, id: "in", ...at(0.4) } as Annotation,
+          { ...symbol, id: "out", ...at(0.9) } as Annotation,
+        ],
+      }),
+    ).toEqual([[], [], ["in"], []]);
+  });
+
+  it("has no scale bar that isn't drawn", () => {
+    const { calibration: _calibration, ...plain } = IMAGE;
+    expect(shown({ ...STATE, pool: [plain] })[3]).toEqual([]);
   });
 });
 
@@ -294,8 +359,13 @@ describe("targetExists", () => {
       gone: [{ kind: "scalebar", annotationId: "gone" }],
     },
     annotations: {
-      there: [{ kind: "annotations", annotationIds: ["text", "bar"] }],
-      gone: [{ kind: "annotations", annotationIds: ["text", "gone"] }],
+      there: [
+        { kind: "annotations", annotationIds: ["text", "bar", "letter:image"] },
+      ],
+      gone: [
+        { kind: "annotations", annotationIds: ["text", "gone"] },
+        { kind: "annotations", annotationIds: ["text", "letter:hidden"] },
+      ],
     },
     letter: {
       there: [
@@ -365,8 +435,12 @@ describe("targetRect", () => {
       { x: 146.5, y: 126.5, w: 47, h: 18.5 },
     ],
     annotations: [
-      { kind: "annotations", annotationIds: ["text", "symbol", "gone"] },
-      { x: 230, y: 40, w: 94, h: 40 },
+      {
+        kind: "annotations",
+        // The letter begins at 221, 18, above and left of the symbol.
+        annotationIds: ["text", "symbol", "gone", "letter:empty"],
+      },
+      { x: 221, y: 18, w: 103, h: 62 },
     ],
     letter: [
       { kind: "letter", panelId: "empty" },

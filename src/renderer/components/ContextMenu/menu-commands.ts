@@ -1,5 +1,6 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { isUserAnno, type HitFigure } from "../../interaction/figure-hit";
+import { shownIds } from "../../interaction/menu-target";
 import type { BarLength } from "../../model/annotations";
 import {
   addAnnotation,
@@ -54,7 +55,12 @@ export function menuCommands({
   calibrateForScaleBar,
 }: Args): Pick<
   MenuEnv,
-  "onAddSymbol" | "onAddScaleBar" | "onDuplicate" | "onShowInFigure"
+  | "onAddSymbol"
+  | "onAddScaleBar"
+  | "onDuplicate"
+  | "shownIds"
+  | "onSelectAll"
+  | "onShowInFigure"
 > {
   return {
     onAddSymbol: (fx, fy) =>
@@ -80,6 +86,10 @@ export function menuCommands({
       dispatch(addAnnotations(copies));
       selectAnnotations(setSelection(copies.map((a) => a.id)));
     },
+
+    shownIds: (kind) => shownIds(kind, hit),
+
+    onSelectAll: (kind) => selectAnnotations(setSelection(shownIds(kind, hit))),
 
     // Selecting alone never scrolls (right-click menu, design D18).
     onShowInFigure: (files) => {

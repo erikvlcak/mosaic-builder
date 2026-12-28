@@ -2,8 +2,9 @@ import { resetOwnStyles, setLetterText } from "../../model/figure-actions";
 import { LETTER_PREFIX } from "../../model/own-style";
 import { labelForPattern } from "../../render/letters";
 import { TextField } from "../Properties/inputs/TextField";
+import { AllOfKindItems } from "./AnnotationMenus";
 import type { MenuEnv } from "./DocumentMenu";
-import { MenuDivider, MenuFields, MenuItem } from "./menu-items";
+import { MenuFields, MenuItem } from "./menu-items";
 import { FIELDS_OF, OwnStyleFields, styledElements } from "./OwnStyleFields";
 
 /** A panel letter's menu (one place for settings, design D8). */
@@ -44,11 +45,7 @@ export function LetterMenu({
         disabled={override?.style === undefined}
         onSelect={() => dispatch(resetOwnStyles(ids))}
       />
-      <MenuDivider />
-      <MenuItem
-        label="Settings for all letters…"
-        onSelect={() => env.onOpenSettings("letters")}
-      />
+      <AllOfKindItems kind="letter" ids={ids} env={env} />
     </>
   );
 }

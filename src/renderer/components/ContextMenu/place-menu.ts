@@ -1,4 +1,6 @@
 const MARGIN_PX = 8;
+/** Farther away from the point, a menu would look like that of something else. */
+const REACH_PX = 480;
 
 /** In window coordinates. */
 export interface Box {
@@ -39,7 +41,10 @@ export function placeMenu(args: Args): {
   };
 }
 
-/** The point moved off the object, to the first side with room for the menu. */
+/**
+ * The point moved off the object, to the first side that is near and has room
+ * for the menu. What is edited can be several labels all over the figure.
+ */
 function pointBeside({
   x,
   y,
@@ -52,13 +57,21 @@ function pointBeside({
   if (beside === undefined) return { x, y };
   // An object that is scrolled away can lie wholly to one side of the point.
   const right = Math.max(x, beside.right + MARGIN_PX);
-  if (right + width <= windowWidth - MARGIN_PX) return { x: right, y };
+  if (right - x <= REACH_PX && right + width <= windowWidth - MARGIN_PX) {
+    return { x: right, y };
+  }
   const left = Math.min(x, beside.left - MARGIN_PX) - width;
-  if (left >= MARGIN_PX) return { x: left, y };
+  if (x - (left + width) <= REACH_PX && left >= MARGIN_PX) {
+    return { x: left, y };
+  }
   const below = Math.max(y, beside.bottom + MARGIN_PX);
-  if (below + height <= windowHeight - MARGIN_PX) return { x, y: below };
+  if (below - y <= REACH_PX && below + height <= windowHeight - MARGIN_PX) {
+    return { x, y: below };
+  }
   const above = Math.min(y, beside.top - MARGIN_PX) - height;
-  if (above >= MARGIN_PX) return { x, y: above };
+  if (y - (above + height) <= REACH_PX && above >= MARGIN_PX) {
+    return { x, y: above };
+  }
   return { x, y };
 }
 

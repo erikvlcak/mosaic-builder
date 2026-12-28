@@ -4,8 +4,10 @@ import {
   type MenuEnv,
 } from "../../src/renderer/components/ContextMenu/DocumentMenu";
 import type { MenuTarget } from "../../src/renderer/interaction/intents";
+import { shownIds } from "../../src/renderer/interaction/menu-target";
 import type { FigureState } from "../../src/renderer/model/figure-state";
 import { useHistoryReducer } from "../../src/renderer/state/use-history-reducer";
+import { hitFigure } from "./figures";
 
 /** One with fields in it is a dialog, and its items are buttons. */
 export const menu = () =>
@@ -91,7 +93,14 @@ function MenuPage({ target, start, env, onClose, onState }: MenuPageProps) {
       </button>
       <DocumentMenu
         menu={{ target, x: 0, y: 0, fx: 0, fy: 0 }}
-        env={{ state, dispatch, ...env } as MenuEnv}
+        env={
+          {
+            state,
+            dispatch,
+            shownIds: (kind) => shownIds(kind, hitFigure(state)),
+            ...env,
+          } as MenuEnv
+        }
         onClose={onClose ?? (() => {})}
         onSettle={history.commit}
       />

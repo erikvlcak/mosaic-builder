@@ -1426,6 +1426,10 @@ select.input {
 .context-menu:has(.own-row) > .menu-fields {
   padding-right: 50px;
 }
+/* "Size scale (%)" takes two lines, so that all fields begin at one line. */
+.context-menu:has(.own-row) .menu-label {
+  max-width: 74px;
+}
 .own-row {
   display: flex;
   align-items: center;

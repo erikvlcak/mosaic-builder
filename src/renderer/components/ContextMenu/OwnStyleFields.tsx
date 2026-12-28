@@ -105,17 +105,20 @@ const THICKNESS_LIMITS = { min: 1, max: 32 };
 const STROKE_WIDTH_LIMITS = { min: 0.5, max: 32 };
 
 /** The value that all have, or null. A color is the same in small letters. */
-function common<F extends OwnStyleField>(
-  elements: readonly StyledElement[],
-  field: F,
-): NonNullable<OwnStylePatch[F]> | null {
-  const [first, ...others] = elements.map(({ look }) => look[field]);
+export function commonValue<T>(values: readonly T[]): NonNullable<T> | null {
+  const [first, ...others] = values;
   const same = (value: unknown): unknown =>
     typeof value === "string" ? value.toUpperCase() : value;
   return others.every((value) => same(value) === same(first))
     ? (first ?? null)
     : null;
 }
+
+const common = <F extends OwnStyleField>(
+  elements: readonly StyledElement[],
+  field: F,
+): NonNullable<OwnStylePatch[F]> | null =>
+  commonValue(elements.map(({ look }) => look[field]));
 
 interface Props {
   elements: readonly StyledElement[];

@@ -36,6 +36,7 @@ import {
   updateAnnotation,
   removeAnnotation,
   bulkUpdateAnnos,
+  scaleSizes,
   bulkRemoveAnnos,
   setLetterPattern,
   setLetterText,
@@ -1682,6 +1683,42 @@ describe("figureReducer (bulk annotation actions)", () => {
       bulkUpdateAnnos(["s1"], patch as unknown as Partial<Annotation>),
     );
     expect(s1).toBe(s0);
+  });
+
+  it("SCALE_SIZES gives a letter and a text their own size, and a symbol its px", () => {
+    const s0 = withAnnos(textAnno("t1"), symbolAnno("s1"), symbolAnno("s2"));
+    const letter = `letter:${s0.panels[0]!.id}`;
+    const sizes = new Map([
+      ["t1", 12],
+      ["s1", 40],
+      [letter, 9],
+      ["ghost", 10],
+    ]);
+    const s1 = figureReducer(s0, scaleSizes(sizes, 150));
+    const [t1, first, second] = s1.annotations;
+    expect(t1).toMatchObject({ style: { sizePt: 18 } });
+    expect(first).toMatchObject({ sizePx: 60 });
+    expect(second).toEqual(s0.annotations[2]);
+    // 13.5 pt.
+    expect(s1.letterOverrides).toEqual({
+      [s0.panels[0]!.id]: { style: { sizePt: 14 } },
+    });
+    expect(figureReducer(s1, scaleSizes(sizes, 150))).toBe(s1);
+  });
+
+  it("SCALE_SIZES no-ops where the size stays: at a limit, and at 100 %", () => {
+    const s0 = withAnnos({ ...symbolAnno("s1"), sizePx: 2000 });
+    const sizes = new Map([
+      ["s1", 2000],
+      // What the figure has, which the letter goes on following.
+      [
+        `letter:${s0.panels[0]!.id}`,
+        initialFigureState().globalStyle.letters.sizePt,
+      ],
+    ]);
+    expect(figureReducer(s0, scaleSizes(sizes, 100))).toBe(s0);
+    const onlySymbol = new Map([["s1", 2000]]);
+    expect(figureReducer(s0, scaleSizes(onlySymbol, 400))).toBe(s0);
   });
 
   it("BULK_REMOVE_ANNOS removes only the listed ids", () => {

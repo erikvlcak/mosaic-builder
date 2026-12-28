@@ -24,6 +24,7 @@ import {
   LETTER_PREFIX,
   letterOverride,
   patchedStyle,
+  sizesOf,
   withStyle,
   type OwnStylePatch,
 } from "./own-style";
@@ -34,11 +35,17 @@ import {
   unmergePanel,
   type CellCoord,
 } from "./merge";
-import type { BarLength, Annotation, AnnotationKind } from "./annotations";
+import {
+  SYMBOL_SIZE_LIMITS,
+  TEXT_SIZE_LIMITS,
+  type Annotation,
+  type AnnotationKind,
+  type BarLength,
+} from "./annotations";
 import { withFile, type OriginalFile } from "./original-file";
 import { fileKey, isTreeFile, pathKey } from "./paths";
 import type { GlobalAnnoStyle } from "./global-style";
-import { keepFramed } from "./framing";
+import { clamp, keepFramed } from "./framing";
 import { followLabels } from "./relocate-anno";
 import { sameValue } from "./same-value";
 import { usedFiles, waitingImages } from "./used-files";
@@ -101,6 +108,11 @@ export type FigureAction =
   | { type: "BULK_REMOVE_ANNOS"; ids: string[] }
   | { type: "SET_OWN_STYLE"; ids: readonly string[]; patch: OwnStylePatch }
   | { type: "RESET_OWN_STYLES"; ids: readonly string[] }
+  | {
+      type: "SCALE_SIZES";
+      sizes: ReadonlyMap<string, number>;
+      percent: number;
+    }
   | { type: "SET_LETTER_TEXT"; panelId: string; text: string }
   | { type: "SET_LETTER_PATTERN"; pattern: LetterPattern }
   | { type: "SET_GLOBAL_STYLE"; style: GlobalAnnoStyle }
@@ -272,6 +284,15 @@ export const resetOwnStyles = (ids: readonly string[]): FigureAction => ({
   type: "RESET_OWN_STYLES",
   ids,
 });
+/**
+ * Gives letters, texts and symbols this percentage of `sizes`, which are those
+ * at 100 % (`sizesOf`): from the last result, the rounding would add up, and a
+ * size that has met its limit would not find its way back.
+ */
+export const scaleSizes = (
+  sizes: ReadonlyMap<string, number>,
+  percent: number,
+): FigureAction => ({ type: "SCALE_SIZES", sizes, percent });
 /** Without words the letter is automatic again; its own style stays. */
 export const setLetterText = (panelId: string, text: string): FigureAction => ({
   type: "SET_LETTER_TEXT",
@@ -916,6 +937,9 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
     case "RESET_OWN_STYLES":
       return withOwnStyles(s, a.ids, null);
 
+    case "SCALE_SIZES":
+      return withScaledSizes(s, a.sizes, a.percent);
+
     case "SET_LETTER_TEXT": {
       if (findPanelById(s.panels, a.panelId) === undefined) return s;
       const own = s.letterOverrides[a.panelId]?.style;
@@ -1211,6 +1235,34 @@ function withOwnStyles(
       },
       touched ? { ...s, annotations } : s,
     );
+}
+
+function withScaledSizes(
+  s: FigureState,
+  sizes: ReadonlyMap<string, number>,
+  percent: number,
+): FigureState {
+  const now = sizesOf(s, [...sizes.keys()]);
+  const symbols = new Set(
+    s.annotations.filter((a) => a.kind === "symbol").map((a) => a.id),
+  );
+  return [...now].reduce((next, [id, before]) => {
+    const start = sizes.get(id)!;
+    const isSymbol = symbols.has(id);
+    const { min, max } = isSymbol ? SYMBOL_SIZE_LIMITS : TEXT_SIZE_LIMITS;
+    // A symbol that grew with its picture has no whole size.
+    const size =
+      percent === 100
+        ? start
+        : clamp(Math.round((start * percent) / 100), min, max);
+    if (size === before) return next;
+    return reduce(
+      next,
+      isSymbol
+        ? updateAnnotation(id, { sizePx: size })
+        : setOwnStyle([id], { sizePt: size }),
+    );
+  }, s);
 }
 
 /**

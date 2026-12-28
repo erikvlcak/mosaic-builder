@@ -32,6 +32,7 @@ export const TRANSIENT_ACTIONS: ReadonlySet<FigureAction["type"]> = new Set([
   "SET_GUTTER_PX",
   "SET_GUTTER_COLOR",
   "SET_OWN_STYLE",
+  "SCALE_SIZES",
   "SET_LETTER_TEXT",
   "BULK_UPDATE_ANNOS",
 ]);
@@ -98,6 +99,11 @@ interface Combined {
    * Used by `commit()` to decide whether the current state has diverged.
    */
   lastCommitted: FigureState;
+  /**
+   * Whether the open edit is a visit to Figure settings. The values can't tell:
+   * a width can pass the one it began with. Says nothing while no edit is open.
+   */
+  isVisit?: boolean;
   /** Here, so that a dispatch right after `setOpenFolders` goes by them. */
   openFolders: readonly string[];
 }
@@ -185,19 +191,19 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
       if (TRANSIENT_ACTIONS.has(ca.action.type)) {
         // An arrow key, the wheel or a drag can come while a field of Figure
         // settings has the caret, and must not go into the step of its visit.
+        const isVisit = isFigureWide(c.state, next);
         const isOther =
-          c.state !== c.lastCommitted &&
-          isFigureWide(c.lastCommitted, c.state) !==
-            isFigureWide(c.state, next);
+          c.state !== c.lastCommitted && (c.isVisit ?? false) !== isVisit;
         if (isOther) {
           const base = sealed(c);
           return {
             ...base,
             state: figureReducer(base.state, ca.action, c.openFolders),
+            isVisit,
           };
         }
         // Apply but don't push.
-        return { ...c, state: next };
+        return { ...c, state: next, isVisit };
       }
       // It takes back what was being edited: nothing has happened.
       if (sameValue(next, c.lastCommitted))
@@ -225,7 +231,7 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
       }
       return sealed(c);
     case "endRun":
-      return isFigureWide(c.lastCommitted, c.state) ? c : sealed(c);
+      return c.isVisit ? c : sealed(c);
     case "revert":
       return c.state === c.lastCommitted ? c : { ...c, state: c.lastCommitted };
     case "undo": {
@@ -274,6 +280,7 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
       const lastCommitted = keep(c.lastCommitted);
       const future = c.history.future.map(keep);
       return {
+        ...c,
         // One object while nothing is uncommitted: `sealed` compares the two.
         state: c.state === c.lastCommitted ? lastCommitted : keep(c.state),
         // A step that only added such images now does nothing, and goes too.

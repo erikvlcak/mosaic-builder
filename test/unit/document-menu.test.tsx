@@ -187,12 +187,28 @@ describe("a right-click on the canvas", () => {
     expect(selected()).toEqual(["0-0"]);
   });
 
-  it("takes a label out of a selection with only a letter", () => {
-    const letter = `anno-hit-letter:${A.id}`;
+  it("counts a letter like any other label of a selection", () => {
+    const letter = (id: string) => screen.getByTestId(`anno-hit-letter:${id}`);
+    const click = (id: string) => {
+      const { left, top } = letter(id).style;
+      menuClick(letter(id), [parseFloat(left) + 2, parseFloat(top) + 2]);
+    };
+    const both = [`letter:${A.id}`, "t1"];
     fireEvent.pointerDown(screen.getByTestId("anno-hit-t1"));
-    fireEvent.pointerDown(screen.getByTestId(letter), { shiftKey: true });
-    menuClick(screen.getByTestId("anno-hit-t1"), LABEL_1);
-    expect(selected()).toEqual(["t1"]);
+    fireEvent.pointerDown(letter(A.id), { shiftKey: true });
+    for (const again of [
+      () => menuClick(screen.getByTestId("anno-hit-t1"), LABEL_1),
+      () => click(A.id),
+      () => shiftF10(),
+    ]) {
+      again();
+      expect(anyMenu()!.getAttribute("aria-label")).toBe("Annotations");
+      expect(selected()).toEqual(both);
+      fireEvent.keyDown(anyMenu()!, { key: "Escape" });
+    }
+    click(B.id);
+    expect(anyMenu()!.getAttribute("aria-label")).toBe("Letter");
+    expect(selected()).toEqual([`letter:${B.id}`]);
   });
 
   it("keeps the Shift-clicked cells, and only if it hits one of them", () => {
@@ -419,6 +435,35 @@ describe("a double-click on a label", () => {
   });
 });
 
+describe("the window of several labels", () => {
+  /** Right-clicks the first of two labels at these places. */
+  async function openAt(first: Point, second: Point) {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(320);
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(400);
+    const annotations = [label("t1", ...first), label("t2", ...second)];
+    await openInApp({ ...STATE, annotations });
+    selectLabels();
+    const [x, y] = first;
+    menuClick(screen.getByTestId("anno-hit-t1"), [x + 2, y + 2]);
+    const { left, top } = anyMenu()!.style;
+    return [parseFloat(left), parseFloat(top)];
+  }
+
+  it("stands beside all of them", async () => {
+    const [left, top] = await openAt([100, 100], [300, 200]);
+    const other = screen.getByTestId("anno-hit-t2").style;
+    const right = parseFloat(other.left) + parseFloat(other.width);
+    expect(left).toBeGreaterThanOrEqual(right);
+    expect(left).toBeLessThan(right + 20);
+    expect(top).toBe(102);
+  });
+
+  // The window is 1024 × 768 px large.
+  it("stands at the click when they leave no room for it", async () => {
+    expect(await openAt([150, 200], [740, 560])).toEqual([152, 202]);
+  });
+});
+
 describe("the menu around the figure", () => {
   beforeEach(openFigure);
 
@@ -634,7 +679,10 @@ describe("useDocumentMenu", () => {
     expect(beside!.right).toBeGreaterThan(50);
     expect(besideWith({ annotationIds: letter })).toBeDefined();
     expect(besideWith({ panelId: A.id })).toBeUndefined();
-    expect(besideWith({ annotationIds: both })).toBeUndefined();
+    // The second label is 50 px below the first on screen.
+    const several = besideWith({ annotationIds: both })!;
+    expect(several).toMatchObject({ left: 50, top: 50 });
+    expect(several.bottom - beside!.bottom).toBe(50);
   });
 
   // At 20% the label is 7 × 3 px large, from (20, 20) on.

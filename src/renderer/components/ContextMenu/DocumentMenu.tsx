@@ -5,8 +5,8 @@ import type { SettingsSectionId } from "../../hooks/useFigureSettings";
 import type { FigureAction } from "../../model/figure-actions";
 import type { ListedFile } from "../../model/used-files";
 import type { FigureState } from "../../model/figure-state";
+import type { StyledKind } from "../../model/own-style";
 import type { CellCoord } from "../../model/merge";
-import { SeveralMenu } from "./AnnotationMenus";
 import { ContextMenu } from "./ContextMenu";
 import { FileMenu, FolderMenu } from "./FileMenu";
 import { GutterMenu } from "./GutterMenu";
@@ -19,6 +19,7 @@ import {
 } from "./PanelMenus";
 import { PaneMenu } from "./PaneMenu";
 import { ScaleBarMenu } from "./ScaleBarMenu";
+import { SeveralMenu } from "./SeveralMenu";
 import { SymbolMenu } from "./SymbolMenu";
 import { TextMenu } from "./TextMenu";
 
@@ -48,6 +49,10 @@ export interface MenuEnv {
   onUnmerge: (panelId: string) => void;
   onDuplicate: (annotationIds: readonly string[]) => void;
   onDeleteAnnotations: (annotationIds: readonly string[]) => void;
+  /** Those that can be seen, letters as `letter:<panel id>`. */
+  shownIds: (kind: StyledKind) => readonly string[];
+  /** Selects these, and nothing else. */
+  onSelectAll: (kind: StyledKind) => void;
   /** Opens Figure settings with this section in view. */
   onOpenSettings: (section: SettingsSectionId) => void;
   /** False for a file that can't be read. */
@@ -132,16 +137,12 @@ function contentFor(
       }
       return null;
     }
-    case "annotations": {
-      const annos = env.state.annotations.filter((a) =>
-        target.annotationIds.includes(a.id),
-      );
+    case "annotations":
       return {
         label: "Annotations",
         hasFields: true,
-        items: <SeveralMenu annos={annos} env={env} />,
+        items: <SeveralMenu ids={target.annotationIds} env={env} />,
       };
-    }
     case "image":
       return {
         label: "Image",

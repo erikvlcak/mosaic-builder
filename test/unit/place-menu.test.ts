@@ -81,6 +81,23 @@ describe("placeMenu", () => {
       });
     });
 
+    // As of labels all over a figure, in a window of 1000 × 1400 px. Each has
+    // room on the far side.
+    it.each([
+      ["right", [250, 50, 740, 1350], [255, 200], [255, 200]],
+      ["left", [300, 50, 990, 1350], [980, 200], [752, 200]],
+      ["lower", [50, 350, 950, 900], [500, 400], [500, 42]],
+      ["upper", [50, 320, 950, 1200], [500, 850], [500, 850]],
+    ] as const)(
+      "not on the %s side when that is far from the click",
+      (_, [left, top, right, bottom], [x, y], at) => {
+        const beside = { left, top, right, bottom };
+        const size = { windowWidth: 1000, windowHeight: 1400 };
+        const placed = placeMenu({ x, y, ...menu, ...size, beside });
+        expect([placed.left, placed.top]).toEqual(at);
+      },
+    );
+
     it("at the click when the object is scrolled away to the left", () => {
       const beside = { left: -200, top: 100, right: -100, bottom: 120 };
       expect(

@@ -251,6 +251,24 @@ describe("a change in an element's window that is complete at once is its own un
     expect(pressed("Bold")).toBe("true");
   });
 
+  it("Bold and Italic for several labels stay when their color is undone", () => {
+    show({ kind: "annotations", annotationIds: ["t1", "t2"] }, [
+      label("t1", 0, 0),
+      label("t2", 0, 50),
+    ]);
+    const both = () => [pressed("Bold"), pressed("Italic")];
+    fireEvent.click(button("Bold"));
+    fireEvent.click(button("Italic"));
+    pickRed();
+    undo();
+    expect(field("Color").value).toBe("#000000");
+    expect(both()).toEqual(["true", "true"]);
+    undo();
+    expect(both()).toEqual(["true", "false"]);
+    undo();
+    expect(both()).toEqual(["false", "false"]);
+  });
+
   it("typing a letter's text is one step, and so is its Reset", () => {
     showLetter();
     pickRed();

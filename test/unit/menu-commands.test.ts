@@ -88,6 +88,19 @@ describe("menuCommands", () => {
     );
   });
 
+  it("selects all of a kind, and nothing else", () => {
+    const { commands, calls } = setup();
+    commands.onSelectAll("text");
+    expect(calls.selectAnnotations).toHaveBeenLastCalledWith(
+      new Set(["a", "b"]),
+    );
+    commands.onSelectAll("letter");
+    expect(calls.selectAnnotations).toHaveBeenLastCalledWith(
+      new Set(["letter:p1", "letter:p2", "letter:p3"]),
+    );
+    expect(calls.dispatch).not.toHaveBeenCalled();
+  });
+
   it("shows a file in the figure, and ends Frame mode", () => {
     const { commands, calls, interaction } = setup();
     commands.onShowInFigure([{ path: "/figs/unplaced.png" }]);

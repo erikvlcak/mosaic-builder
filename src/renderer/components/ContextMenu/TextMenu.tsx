@@ -2,6 +2,7 @@ import type { TextAnnotation } from "../../model/annotations";
 import { resetOwnStyles, updateAnnotation } from "../../model/figure-actions";
 import { TextField } from "../Properties/inputs/TextField";
 import {
+  AllOfKindItems,
   DeleteItem,
   DuplicateItem,
   type AnnotationEnv,
@@ -42,11 +43,7 @@ export function TextMenu({
       <MenuDivider />
       <DuplicateItem ids={ids} env={env} />
       <DeleteItem label="Delete" ids={ids} env={env} />
-      <MenuDivider />
-      <MenuItem
-        label="Settings for all text…"
-        onSelect={() => env.onOpenSettings("text")}
-      />
+      <AllOfKindItems kind="text" ids={ids} env={env} />
     </>
   );
 }

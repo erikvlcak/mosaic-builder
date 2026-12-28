@@ -1,10 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, screen } from "@testing-library/react";
-import type { MenuTarget } from "../../src/renderer/interaction/intents";
 import type {
   Annotation,
-  ScaleBarAnnotation,
   SymbolAnnotation,
   TextAnnotation,
 } from "../../src/renderer/model/annotations";
@@ -44,15 +42,6 @@ const symbol = (symbolId: string): SymbolAnnotation => ({
   sizePx: 40,
   rotationDeg: 0,
   style: { color: "#0000ff", fillMode: "outlined" },
-});
-
-const bar = (id: string): ScaleBarAnnotation => ({
-  id,
-  kind: "scalebar",
-  z: 10,
-  panelId: "p1",
-  lengthValue: 100,
-  lengthUnit: "um",
 });
 
 const inMenu = (selector: string) =>
@@ -102,15 +91,10 @@ describe("the items and their undo steps", () => {
 
   const undo = () => fireEvent.click(screen.getByText("Undo"));
 
-  function open(...start: Annotation[]): void {
-    const [first] = start as [Annotation];
-    const target: MenuTarget =
-      start.length === 1
-        ? { kind: first.kind, annotationId: first.id }
-        : { kind: "annotations", annotationIds: start.map((a) => a.id) };
+  function open(start: Annotation): void {
     renderMenu({
-      target,
-      start: { ...initialFigureState(), annotations: start },
+      target: { kind: start.kind, annotationId: start.id },
+      start: { ...initialFigureState(), annotations: [start] },
       onState: (now) => ({ annotations } = now),
     });
   }
@@ -122,39 +106,35 @@ describe("the items and their undo steps", () => {
     `Increase ${name.toLowerCase()}`,
   ];
   const COMMANDS = ["Duplicate", "Delete⌫"];
-  it.each<[string, Annotation[], string[]]>([
+  it.each<[string, Annotation, string[]]>([
     [
       "a label",
-      [label("t1")],
+      label("t1"),
       [
         ...["Text", "Font", ...stepper("Size"), "Bold", "Italic"],
         // It is red, whatever the figure's text is.
         ...[...COLOR, "Reset color"],
         ...["Background", "Background hex", "Background transparent"],
         ...["Halo✓", "Reset this text", ...COMMANDS],
+        "Select all text",
         "Settings for all text…",
       ],
     ],
     [
       "a symbol",
-      [symbol("shape-square")],
+      symbol("shape-square"),
       [
         ...["(shapes)", ...stepper("Size"), ...stepper("Rotation")],
         ...["Filled", "Outlined", "Reset fill"],
         ...["Solid", "Dashed", "Dotted", ...stepper("Stroke width")],
         ...[...COLOR, "Reset color"],
         ...["Halo✓", "Reset this symbol", ...COMMANDS],
+        "Select all symbols",
         "Settings for all symbols…",
       ],
     ],
-    [
-      "a scale bar and a label",
-      [bar("b1"), label("t1")],
-      [...COLOR, "Duplicate", "Delete all⌫"],
-    ],
-    ["scale bars", [bar("b1"), bar("b2")], ["Delete all⌫"]],
   ])("shows what applies to %s, in the design's order", (_, start, names) => {
-    open(...start);
+    open(start);
     expect(controls()).toEqual(names);
   });
 
@@ -337,25 +317,6 @@ describe("the items and their undo steps", () => {
     });
     undo();
     expect(shown()).toMatchObject({ style: { fillMode: "outlined" } });
-  });
-
-  it("colors the text and symbols of several in one step", () => {
-    open(bar("b1"), label("t1"), symbol("shape-square"));
-    expect(color().className).toContain("is-mixed");
-    pick("#00aa00");
-    pick("#00bb00");
-    fireEvent.change(color());
-    expect(annotations).toEqual([
-      bar("b1"),
-      { ...label("t1"), style: { color: "#00bb00" } },
-      {
-        ...symbol("shape-square"),
-        style: { color: "#00bb00", fillMode: "outlined" },
-      },
-    ]);
-    undo();
-    expect(shown(1)).toMatchObject({ style: { color: "#ff0000" } });
-    expect(shown(2)).toMatchObject({ style: { color: "#0000ff" } });
   });
 });
 

@@ -4,7 +4,7 @@
  */
 
 import { cellKey, type FigureState } from "../model/figure-state";
-import { LETTER_PREFIX } from "../model/own-style";
+import { LETTER_PREFIX, type StyledKind } from "../model/own-style";
 import { cellsWithoutPanel } from "../model/panels";
 import { imagesOf } from "../model/used-files";
 import { computePanelRectMap, type PanelRect } from "../render/coords";
@@ -28,15 +28,25 @@ export interface CanvasSelection {
   cells: ReadonlySet<string>;
 }
 
-/** The selected annotations that exist, without letters. */
-export function selectedUserAnnoIds(
+/** The selected annotations and letters that exist. */
+export function selectedLabelIds(
   state: FigureState,
   selection: CanvasSelection,
 ): ReadonlySet<string> {
-  const { annotationIds } = selection;
   return new Set(
-    state.annotations.filter((a) => annotationIds.has(a.id)).map((a) => a.id),
+    [...selection.annotationIds].filter(
+      (id) => labelTarget(id, state) !== null,
+    ),
   );
+}
+
+/** All of a kind that can be seen, and so can be clicked. */
+export function shownIds(kind: StyledKind, hit: HitFigure): string[] {
+  if (kind === "letter") return letterRects(hit).map(({ id }) => id);
+  return hit.figure.annotations
+    .filter(isUserAnno)
+    .filter((a) => a.kind === kind && annotationRect(a, hit) !== null)
+    .map(({ id }) => id);
 }
 
 /**
@@ -140,8 +150,8 @@ export function targetExists(target: MenuTarget, state: FigureState): boolean {
     case "scalebar":
       return state.annotations.some((a) => a.id === target.annotationId);
     case "annotations":
-      return target.annotationIds.every((id) =>
-        state.annotations.some((a) => a.id === id),
+      return target.annotationIds.every(
+        (id) => labelTarget(id, state) !== null,
       );
     case "letter":
       return (
@@ -212,7 +222,10 @@ function targetRects(
     case "scalebar":
       return annotationRects([target.annotationId]);
     case "annotations":
-      return annotationRects(target.annotationIds);
+      return [
+        ...annotationRects(target.annotationIds),
+        ...letterRects(hit).filter((r) => target.annotationIds.includes(r.id)),
+      ];
     case "letter":
       return letterRects(hit).filter((r) => r.panelId === target.panelId);
     case "gap":

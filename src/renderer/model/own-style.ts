@@ -146,6 +146,27 @@ export function letterOverride(
   };
 }
 
+/**
+ * The sizes they are drawn with: of letters and texts in pt, of symbols in px.
+ * A scale bar has none, because its length is a measurement.
+ */
+export function sizesOf(
+  { annotations, panels, letterOverrides, globalStyle }: FigureState,
+  ids: readonly string[],
+): Map<string, number> {
+  const all: [string, number][] = [
+    ...panels.map(({ id }): [string, number] => [
+      LETTER_PREFIX + id,
+      letterLook(globalStyle, letterOverrides[id]).sizePt,
+    ]),
+    ...annotations.flatMap((a): [string, number][] => {
+      if (a.kind === "text") return [[a.id, textLook(globalStyle, a).sizePt]];
+      return a.kind === "symbol" ? [[a.id, a.sizePx]] : [];
+    }),
+  ];
+  return new Map(all.filter(([id]) => ids.includes(id)));
+}
+
 /** Also those on hidden panels and out of view. */
 export function idsWithOwnStyle(
   { annotations, panels, letterOverrides }: FigureState,
