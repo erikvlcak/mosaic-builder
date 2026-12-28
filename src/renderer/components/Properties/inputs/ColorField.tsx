@@ -9,6 +9,11 @@ interface Props {
   onChange: (hex: string) => void;
   onBlur?: () => void;
   allowAlpha?: boolean;
+  /**
+   * The "None" button, which is complete at once. Without it, `onChange` hears
+   * of that too.
+   */
+  onToggleNone?: ((hex: string) => void) | undefined;
 }
 
 /**
@@ -35,6 +40,7 @@ export function ColorField({
   onChange,
   onBlur,
   allowAlpha = false,
+  onToggleNone,
 }: Props): JSX.Element {
   const id = useId();
   return (
@@ -47,6 +53,7 @@ export function ColorField({
         onChange={onChange}
         onBlur={onBlur}
         allowAlpha={allowAlpha}
+        onToggleNone={onToggleNone}
       />
     </label>
   );
@@ -70,6 +77,7 @@ export function ColorInputs({
   onChange,
   onBlur,
   allowAlpha = false,
+  onToggleNone = onChange,
 }: InputsProps): JSX.Element {
   // The native picker only emits 6-digit hex; the text input handles 8-digit if allowed.
   const swatch =
@@ -116,7 +124,7 @@ export function ColorInputs({
           aria-label={`${label} transparent`}
           aria-pressed={transparent}
           title="Transparent (no fill)"
-          onClick={() => onChange(transparent ? swatch : TRANSPARENT_HEX)}
+          onClick={() => onToggleNone(transparent ? swatch : TRANSPARENT_HEX)}
           onBlur={onBlur}
         >
           None

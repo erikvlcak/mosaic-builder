@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { clamp } from "../../render/coords";
+import { MixedNote } from "../Properties/inputs/MixedNote";
 import { NumberInput } from "../Properties/inputs/NumberField";
 import { useMenu } from "./ContextMenu";
 
@@ -50,14 +51,28 @@ export function MenuItem({
 
 export function MenuRow({
   label,
+  isMixed = false,
   children,
 }: {
   label?: string;
+  /** Several objects differ, so that none of the choices is pressed. */
+  isMixed?: boolean;
   children: ReactNode;
 }): JSX.Element {
+  const mixedId = useId();
   return (
-    <div className="menu-row" role="group" aria-label={label}>
-      {label !== undefined && <span className="menu-label">{label}</span>}
+    <div
+      className="menu-row"
+      role="group"
+      aria-label={label}
+      aria-describedby={isMixed ? mixedId : undefined}
+    >
+      {label !== undefined && (
+        <span className="menu-label">
+          {label}
+          {isMixed && <MixedNote id={mixedId} />}
+        </span>
+      )}
       <div className="seg">{children}</div>
     </div>
   );
@@ -120,7 +135,8 @@ export function MenuCheck({
   onChange,
 }: {
   label: string;
-  checked: boolean;
+  /** Null for several objects that differ; a press turns it on for all. */
+  checked: boolean | null;
   onChange: (checked: boolean) => void;
 }): JSX.Element {
   const menu = useMenu();
@@ -129,12 +145,17 @@ export function MenuCheck({
       type="button"
       role={menu.hasFields ? "checkbox" : "menuitemcheckbox"}
       className="menu-item"
-      aria-checked={checked}
-      onClick={() => menu.run(() => onChange(!checked))}
+      aria-checked={checked ?? "mixed"}
+      onClick={() => menu.run(() => onChange(checked !== true))}
     >
       {label}
+      {checked === null && (
+        <span className="menu-mixed" aria-hidden="true">
+          Mixed
+        </span>
+      )}
       <span className="menu-check" aria-hidden="true">
-        {checked && "✓"}
+        {checked === null ? "–" : checked && "✓"}
       </span>
     </button>
   );
@@ -142,11 +163,13 @@ export function MenuCheck({
 
 interface StepperProps {
   label: string;
-  value: number;
+  /** Null for several objects that differ: there is nothing to step from. */
+  value: number | null;
   step: number;
   min: number;
   max: number;
   unit?: string;
+  disabled?: boolean;
   onChange: (value: number) => void;
 }
 
@@ -157,22 +180,23 @@ export function MenuStepper({
   min,
   max,
   unit,
+  disabled = false,
   onChange,
 }: StepperProps): JSX.Element {
   const menu = useMenu();
 
   function stepButton(name: string, sign: string, by: number): JSX.Element {
     const button = `${name} ${label.toLowerCase()}`;
-    const next = clamp(value + by, min, max);
-    const atEnd = next === value;
+    const next = value === null ? null : clamp(value + by, min, max);
+    const isGray = disabled || next === null || next === value;
     return (
       <button
         type="button"
         className="btn btn-icon"
         aria-label={button}
-        aria-disabled={atEnd}
+        aria-disabled={isGray}
         onClick={() => {
-          if (!atEnd) menu.step(button, () => onChange(next));
+          if (!isGray) menu.step(button, () => onChange(next));
         }}
       >
         {sign}
@@ -190,6 +214,8 @@ export function MenuStepper({
         min={min}
         max={max}
         step={step}
+        isGray={disabled}
+        {...(value === null ? { placeholder: "Mixed" } : {})}
         onChange={onChange}
       />
       {unit !== undefined && <span className="menu-unit">{unit}</span>}

@@ -20,6 +20,8 @@ const STROKE_DASH_BY_STYLE: Record<StrokeStyle, string | undefined> = {
   dotted: "1.5 3",
 };
 
+const COLUMNS = 6;
+
 export function SymbolGrid({
   value,
   currentColor,
@@ -34,9 +36,10 @@ export function SymbolGrid({
       role="group"
       aria-label="Symbol"
       data-testid="symbol-grid"
+      data-columns={COLUMNS}
       style={{
         display: "grid",
-        gridTemplateColumns: "repeat(6, 1fr)",
+        gridTemplateColumns: `repeat(${COLUMNS}, 1fr)`,
         gap: 6,
       }}
     >

@@ -56,6 +56,8 @@ interface InputProps extends Omit<Props, "onBlur"> {
   onBlur?: (() => void) | undefined;
   className?: string;
   title?: string;
+  /** Gray like `disabled`, but it keeps the focus that it has. */
+  isGray?: boolean;
 }
 
 /** The input without a label, for hosts that render their own label row. */
@@ -73,6 +75,7 @@ export function NumberInput({
   placeholder,
   className = "input",
   title,
+  isGray = false,
   ...rest
 }: InputProps): JSX.Element {
   const testId = rest["data-testid"];
@@ -89,6 +92,7 @@ export function NumberInput({
       value={typed ?? value ?? ""}
       placeholder={placeholder}
       step={step}
+      {...(isGray ? { readOnly: true, "aria-disabled": true } : {})}
       // EOPT (exactOptionalPropertyTypes) requires conditional spread for optional DOM attrs;
       // passing min={undefined} is a type error even though the DOM accepts it.
       {...minAttribute(min, step)}

@@ -99,6 +99,20 @@ describe("a change in an element's window that is complete at once is its own un
     expect(pressed("Bold")).toBe("false");
   });
 
+  it("removing a label's background stays when its color is undone", () => {
+    showLabel();
+    enter("Background hex", "#00ff00");
+    fireEvent.click(button("Background transparent"));
+    pickRed();
+    undo();
+    expect(field("Color").value).toBe("#000000");
+    expect(pressed("Background transparent")).toBe("true");
+    undo();
+    expect(field("Background hex").value).toBe("#00ff00");
+    undo();
+    expect(pressed("Background transparent")).toBe("true");
+  });
+
   const text = () =>
     screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Text" });
   function write(value: string): void {
@@ -179,6 +193,17 @@ describe("a change in an element's window that is complete at once is its own un
     expect(pressed("Outlined")).toBe("true");
   });
 
+  it("a symbol's shape stays when its color is undone", () => {
+    showSymbol();
+    fireEvent.click(button("Star"));
+    pickRed();
+    undo();
+    expect(field("Color").value).toBe("#000000");
+    expect(pressed("Star")).toBe("true");
+    undo();
+    expect(pressed("Square")).toBe("true");
+  });
+
   it("a scale bar's unit and corner are undone one at a time, after its length", () => {
     showScaleBar();
     fireEvent.change(field("Unit"), { target: { value: "mm" } });
@@ -193,6 +218,37 @@ describe("a change in an element's window that is complete at once is its own un
     expect(field("Unit").value).toBe("mm");
     undo();
     expect(field("Unit").value).toBe("um");
+  });
+
+  it("stepping through a scale bar's length is one step, whatever its pace", () => {
+    vi.useFakeTimers();
+    showScaleBar();
+    act(() => field("Length").focus());
+    for (const value of ["101", "102", "103"]) {
+      enter("Length", value);
+      act(() => {
+        // The arrows of the field send one with every step.
+        field("Length").dispatchEvent(new Event("change", { bubbles: true }));
+        vi.advanceTimersByTime(1000);
+      });
+    }
+    act(() => field("Unit").focus());
+    fireEvent.click(button("Top-left"));
+    undo();
+    expect(field("Length").value).toBe("103");
+    undo();
+    expect(field("Length").value).toBe("100");
+  });
+
+  it("Bold on a letter stays when its color is undone", () => {
+    showLetter();
+    fireEvent.click(button("Bold"));
+    pickRed();
+    undo();
+    expect(field("Color").value).toBe("#ffffff");
+    expect(pressed("Bold")).toBe("false");
+    undo();
+    expect(pressed("Bold")).toBe("true");
   });
 
   it("typing a letter's text is one step, and so is its Reset", () => {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import type { MenuTarget } from "../../src/renderer/interaction/intents";
 import type { ScaleBarAnnotation } from "../../src/renderer/model/annotations";
 import {
@@ -11,7 +11,14 @@ import { DEFAULT_TRANSFORM, type Panel } from "../../src/renderer/model/panels";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { openInApp, stubBrowser } from "../helpers/app";
 import { image } from "../helpers/figures";
-import { isGray, item, menu, openMenuOf, renderMenu } from "../helpers/menus";
+import {
+  control,
+  isGray,
+  item,
+  menu,
+  openMenuOf,
+  renderMenu,
+} from "../helpers/menus";
 
 // Read once on import, for the glyph of the Delete key.
 vi.hoisted(() =>
@@ -50,8 +57,9 @@ const inMenu = (name: string) =>
 const press = (name: string) => fireEvent.click(inMenu(name));
 const input = (name: string, value: string) =>
   fireEvent.input(inMenu(name), { target: { value } });
-/** An edit or a visit to the color picker, until the field is left. */
+/** A visit to a field or to the color picker. */
 function edit(name: string, ...values: string[]): void {
+  act(() => inMenu(name).focus());
   for (const value of values) input(name, value);
   fireEvent.change(inMenu(name));
 }
@@ -89,8 +97,12 @@ describe("the items and their undo steps", () => {
       "Scale bar",
       SCALE_BAR,
       [
-        ...["Length", "Unit"],
+        ...["Length", "Unit", "Font"],
+        ...["Decrease label size", "Label size", "Increase label size"],
+        ...["Decrease thickness", "Thickness", "Increase thickness"],
+        ...[...COLOR("Color"), "Halo✓"],
         ...["Top-left", "Top-right", "Bottom-left", "Bottom-right"],
+        ...["Reset corner", "Show label✓", "Reset this scale bar"],
         "—",
         "Recalibrate…",
         "Delete⌫",
@@ -102,8 +114,10 @@ describe("the items and their undo steps", () => {
       "Letter",
       LETTER,
       [
-        "Text",
-        ...COLOR("Color"),
+        ...["Text", "Font", "Decrease size", "Size", "Increase size"],
+        ...["Bold", "Italic", ...COLOR("Color")],
+        ...[...COLOR("Background"), "Background transparent", "Halo✓"],
+        ...["Top-left", "Top-right", "Bottom-left", "Bottom-right"],
         "Reset this letter",
         "—",
         "Settings for all letters…",
@@ -178,9 +192,25 @@ describe("the items and their undo steps", () => {
       globalStyle: { ...globalStyle, scalebar },
     });
     expect(inMenu("Top-right").getAttribute("aria-pressed")).toBe("true");
-    // Shown already: the bar goes on following.
-    press("Top-right");
-    expect(state.annotations).toEqual([bar]);
+  });
+
+  it("a scale bar's own look is its alone, and Reset keeps its length", () => {
+    const other: ScaleBarAnnotation = { ...BAR, id: "b2" };
+    open(SCALE_BAR, { ...WITH_BAR, annotations: [BAR, other] });
+    fireEvent.click(control("Show label"));
+    press("Increase thickness");
+    edit("Color", "#00aa00");
+    const own = { thicknessPx: 5, showLabel: false, color: "#00aa00" };
+    expect(state.annotations).toEqual([
+      { ...BAR, style: { corner: "br", ...own } },
+      other,
+    ]);
+    press("Reset corner");
+    expect(state.annotations[0]).toEqual({ ...BAR, style: own });
+    fireEvent.click(item("Reset this scale bar"));
+    const { style: _own, ...bar } = BAR;
+    expect(state.annotations).toEqual([bar, other]);
+    expect(isGray(item("Reset this scale bar"))).toBe(true);
   });
 
   it("recalibrates the bar's image, once its picture is there", () => {
@@ -210,6 +240,34 @@ describe("the items and their undo steps", () => {
     expect(state.letterOverrides).toEqual({ [A.id]: { text: "x1" } });
     undo();
     expect(state.letterOverrides).toEqual({});
+  });
+
+  it("shows how the letter is drawn, and resets one setting at a time", () => {
+    const style = { bold: false, corner: "bl", sizePt: 20 } as const;
+    const { globalStyle } = BLANK;
+    open(LETTER, {
+      ...BLANK,
+      globalStyle: {
+        ...globalStyle,
+        letters: { ...globalStyle.letters, italic: true, sizePt: 9 },
+      },
+      letterOverrides: { [A.id]: { text: "x", style } },
+    });
+    const size = () => screen.getByRole<HTMLInputElement>("spinbutton");
+    const pressed = (name: string) => inMenu(name).getAttribute("aria-pressed");
+    expect(size().value).toBe("20");
+    expect(pressed("Bold")).toBe("false");
+    expect(pressed("Italic")).toBe("true");
+    expect(pressed("Bottom-left")).toBe("true");
+    press("Reset size");
+    press("Reset bold and italic");
+    expect(size().value).toBe("9");
+    expect(pressed("Bold")).toBe("true");
+    expect(state.letterOverrides).toEqual({
+      [A.id]: { text: "x", style: { corner: "bl" } },
+    });
+    undo();
+    expect(pressed("Bold")).toBe("false");
   });
 
   it("an emptied letter is automatic again and keeps its color", () => {

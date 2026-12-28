@@ -17,6 +17,7 @@ import * as figures from "../helpers/figures";
 import {
   chooseForPanel,
   control,
+  isGray,
   item,
   menu,
   openMenuOf,
@@ -66,9 +67,18 @@ const pick = (hex: string) =>
 
 /** The menu's controls in their order; an item with its shortcut. */
 const controls = () =>
-  Array.from(menu()!.querySelectorAll("button, input, textarea")).map(
-    (el) => el.getAttribute("aria-label") ?? el.textContent,
-  );
+  Array.from(
+    menu()!.querySelectorAll(
+      "button, input, select, textarea, [data-testid=symbol-grid]",
+    ),
+  )
+    .filter((el) => !shapes()?.contains(el.parentElement))
+    .map((el) =>
+      el === shapes()
+        ? "(shapes)"
+        : (el.getAttribute("aria-label") ?? el.textContent),
+    );
+const shapes = () => menu()!.querySelector("[data-testid=symbol-grid]");
 
 it("one with fields is a dialog, where they may stand (F-4.31)", async () => {
   await openInApp({
@@ -106,30 +116,34 @@ describe("the items and their undo steps", () => {
   }
 
   const COLOR = ["Color", "Color hex"];
-  const SIZE = ["Decrease size", "Size", "Increase size"];
+  const stepper = (name: string) => [
+    `Decrease ${name.toLowerCase()}`,
+    name,
+    `Increase ${name.toLowerCase()}`,
+  ];
   const COMMANDS = ["Duplicate", "Delete⌫"];
   it.each<[string, Annotation[], string[]]>([
     [
       "a label",
       [label("t1")],
       [
-        ...["Text", "Bold", "Italic", ...SIZE, ...COLOR, "Halo✓"],
-        ...[...COMMANDS, "Settings for all text…"],
+        ...["Text", "Font", ...stepper("Size"), "Bold", "Italic"],
+        // It is red, whatever the figure's text is.
+        ...[...COLOR, "Reset color"],
+        ...["Background", "Background hex", "Background transparent"],
+        ...["Halo✓", "Reset this text", ...COMMANDS],
+        "Settings for all text…",
       ],
     ],
     [
-      "a closed shape",
+      "a symbol",
       [symbol("shape-square")],
       [
-        ...[...COLOR, ...SIZE, "Outlined", "Filled", "Halo✓"],
-        ...[...COMMANDS, "Settings for all symbols…"],
-      ],
-    ],
-    [
-      "an open shape",
-      [symbol("arrow-line-right")],
-      [
-        ...[...COLOR, ...SIZE, "Halo✓", ...COMMANDS],
+        ...["(shapes)", ...stepper("Size"), ...stepper("Rotation")],
+        ...["Filled", "Outlined", "Reset fill"],
+        ...["Solid", "Dashed", "Dotted", ...stepper("Stroke width")],
+        ...[...COLOR, "Reset color"],
+        ...["Halo✓", "Reset this symbol", ...COMMANDS],
         "Settings for all symbols…",
       ],
     ],
@@ -188,9 +202,115 @@ describe("the items and their undo steps", () => {
     expect(shown().style).toEqual({ color });
   });
 
-  it("shows a whole number for a symbol that grew with its picture", () => {
-    open({ ...symbol("shape-square"), sizePx: 29.743589743 });
-    expect(inMenu("input[aria-label=Size]").value).toBe("30");
+  const field = (name: string) => inMenu(`input[aria-label="${name}"]`);
+  const enter = (name: string, value: string) =>
+    fireEvent.input(field(name), { target: { value } });
+  const reset = (name: string) => screen.queryByRole("button", { name });
+
+  it("shows whole numbers for a symbol that grew and turned with its picture", () => {
+    open({
+      ...symbol("shape-square"),
+      sizePx: 29.743589743,
+      rotationDeg: 330.2,
+    });
+    expect(field("Size").value).toBe("30");
+    expect(field("Rotation").value).toBe("330");
+  });
+
+  it("turns a symbol, and gives it another shape in a step of its own", () => {
+    open(symbol("shape-square"));
+    enter("Rotation", "4");
+    enter("Rotation", "45");
+    // The one that is pressed: no step.
+    fireEvent.click(button("Square"));
+    fireEvent.click(button("Star"));
+    expect(shown()).toMatchObject({ symbolId: "shape-star", rotationDeg: 45 });
+    expect(button("Star").getAttribute("aria-pressed")).toBe("true");
+    undo();
+    expect(shown()).toMatchObject({
+      symbolId: "shape-square",
+      rotationDeg: 45,
+    });
+    undo();
+    expect(shown()).toEqual(symbol("shape-square"));
+    enter("Rotation", "999");
+    expect(shown()).toMatchObject({ rotationDeg: 720 });
+    enter("Rotation", "-999");
+    expect(shown()).toMatchObject({ rotationDeg: -360 });
+  });
+
+  it("the shapes are shown in the symbol's look", () => {
+    open(symbol("shape-square"));
+    const drawn = () => button("Star").querySelector("path")!;
+    expect(drawn().getAttribute("stroke")).toBe("#0000ff");
+    fireEvent.click(screen.getByRole("button", { name: "Filled" }));
+    expect(drawn().getAttribute("fill")).toBe("#0000ff");
+  });
+
+  it("the arrow keys go to the shape above and below", () => {
+    open(symbol("shape-square"));
+    act(() => button("Square").focus());
+    fireEvent.keyDown(button("Square"), { key: "ArrowDown" });
+    // Six in a line.
+    expect(document.activeElement).toBe(button("Asterisk"));
+    fireEvent.keyDown(button("Asterisk"), { key: "ArrowUp" });
+    expect(document.activeElement).toBe(button("Square"));
+  });
+
+  it("a change is for this element alone, and Reset lets it follow again", () => {
+    renderMenu({
+      target: { kind: "text", annotationId: "t1" },
+      start: {
+        ...initialFigureState(),
+        annotations: [figures.label("t1", 0, 0), figures.label("t2", 0, 50)],
+      },
+      onState: (now) => ({ annotations } = now),
+    });
+    expect(isGray(item("Reset this text"))).toBe(true);
+    expect(reset("Reset background")).toBeNull();
+    enter("Background hex", "#00aa00");
+    fireEvent.click(control("Halo"));
+    expect(annotations.map((a) => a.style)).toEqual([
+      { bgColor: "#00aa00", halo: false },
+      undefined,
+    ]);
+    fireEvent.click(reset("Reset background")!);
+    expect(field("Background hex").value).toBe("#FFFFFF00");
+    expect(reset("Reset background")).toBeNull();
+    expect(shown().style).toEqual({ halo: false });
+  });
+
+  it("'none' and 'no halo' can be a label's own against the figure's", () => {
+    const blank = initialFigureState();
+    const { text } = blank.globalStyle;
+    renderMenu({
+      target: { kind: "text", annotationId: "t1" },
+      start: {
+        ...blank,
+        globalStyle: {
+          ...blank.globalStyle,
+          text: { ...text, bgColor: "#00aa00", halo: true },
+        },
+        annotations: [figures.label("t1", 0, 0)],
+      },
+      onState: (now) => ({ annotations } = now),
+    });
+    expect(field("Background hex").value).toBe("#00aa00");
+    fireEvent.click(button("Background transparent"));
+    fireEvent.click(control("Halo"));
+    expect(shown().style).toEqual({ bgColor: "#FFFFFF00", halo: false });
+    fireEvent.click(reset("Reset halo")!);
+    fireEvent.click(reset("Reset background")!);
+    expect(shown().style).toBeUndefined();
+  });
+
+  it("Reset this symbol keeps its shape, size and rotation", () => {
+    const turned = { ...symbol("shape-star"), rotationDeg: 30 };
+    open(turned);
+    fireEvent.click(item("Reset this symbol"));
+    const { style: _own, ...kept } = turned;
+    expect(shown()).toEqual(kept);
+    expect(isGray(item("Reset this symbol"))).toBe(true);
   });
 
   it("restyles a symbol", () => {

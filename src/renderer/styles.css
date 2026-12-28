@@ -297,6 +297,11 @@ body {
   border-color: var(--c-accent);
   color: var(--c-accent-text);
 }
+/* On for some of several objects. */
+.btn[aria-pressed="mixed"] {
+  border-style: dashed;
+  border-color: var(--c-accent);
+}
 /* Above its neighbor, which covers one of its edges. */
 .seg .btn[aria-pressed="true"],
 .seg .btn[aria-checked="true"] {
@@ -1410,10 +1415,43 @@ select.input {
   min-width: 74px;
   color: var(--c-text-muted);
   font-weight: 500;
+  line-height: 1.1;
 }
-/* Bold and Italic have no label: they start where the fields do. */
-.menu-fields > .seg {
-  margin-left: 80px;
+/* A setting of an element, and the place of its Reset, which the rows without
+   one leave free too. It is wide enough for a background with its "None". */
+.context-menu:has(.own-row) {
+  max-width: min(320px, 100vw - 16px);
+}
+.context-menu:has(.own-row) > .menu-row,
+.context-menu:has(.own-row) > .menu-fields {
+  padding-right: 50px;
+}
+.own-row {
+  display: flex;
+  align-items: center;
+}
+.own-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.own-reset {
+  flex: 0 0 30px;
+  margin-right: 10px;
+}
+.own-reset .link-button {
+  font-size: 11px;
+}
+.context-menu .input[aria-disabled="true"] {
+  color: var(--c-text-disabled);
+  border-color: var(--c-border);
+  cursor: not-allowed;
+}
+/* Below a label, whose two lines are no higher than the buttons beside them. */
+.mixed-note {
+  display: block;
+  color: var(--c-text-muted);
+  font-size: 10px;
+  font-weight: 400;
 }
 .menu-unit {
   color: var(--c-text-muted);
@@ -1432,6 +1470,10 @@ select.input {
 .menu-fields .field > :last-child {
   flex: 1;
   min-width: 0;
+}
+.menu-mixed {
+  margin-left: auto;
+  color: var(--c-text-muted);
 }
 .menu-check {
   width: 14px;

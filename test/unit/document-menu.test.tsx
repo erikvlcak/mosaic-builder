@@ -353,7 +353,8 @@ describe("a double-click on a label", () => {
   it.each([
     ["t1", "Text", "Text"],
     [LETTER, "Letter", "Text"],
-    ["ring", "Symbol", "Color"],
+    // The shape that it has.
+    ["ring", "Symbol", "Circle"],
     ["bar", "Scale bar", "Length"],
   ])("opens the window of %s in its first field", (id, name, field) => {
     doubleClick(id);

@@ -271,6 +271,8 @@ it("a double-click on a label opens its window and leaves the picture alone", as
 
   await hitOf(page, "ring").dblclick();
   await window("Symbol").waitFor();
+  const focused = page.locator(":focus");
+  expect(await focused.getAttribute("title")).toBe("Circle");
   await page.keyboard.press("Escape");
   await window("Symbol").waitFor({ state: "detached" });
   // Its corner is a handle once it is selected.

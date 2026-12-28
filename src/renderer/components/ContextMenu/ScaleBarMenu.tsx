@@ -1,17 +1,16 @@
 import type { ScaleBarAnnotation } from "../../model/annotations";
-import { setOwnStyle, updateAnnotation } from "../../model/figure-actions";
-import { scaleBarLook } from "../../model/own-style";
+import { resetOwnStyles, updateAnnotation } from "../../model/figure-actions";
 import { withUnit } from "../../render/scalebar";
 import { unitsFor } from "../Annotations/length-units";
-import { CornerField } from "../Properties/inputs/CornerField";
 import { NumberField } from "../Properties/inputs/NumberField";
 import { SelectField } from "../Properties/inputs/SelectField";
 import { DeleteItem } from "./AnnotationMenus";
 import { useMenu } from "./ContextMenu";
 import type { MenuEnv } from "./DocumentMenu";
 import { MenuDivider, MenuFields, MenuItem } from "./menu-items";
+import { FIELDS_OF, OwnStyleFields, styledElements } from "./OwnStyleFields";
 
-/** A scale bar's menu (right-click menu, design D16). */
+/** A scale bar's menu (one place for settings, design D8). */
 export function ScaleBarMenu({
   anno,
   env,
@@ -23,7 +22,7 @@ export function ScaleBarMenu({
   const { state, dispatch } = env;
   const patch = (p: Partial<ScaleBarAnnotation>): void =>
     dispatch(updateAnnotation(anno.id, p));
-  const { corner } = scaleBarLook(state.globalStyle, anno);
+  const ids = [anno.id];
   const imageId = state.panels.find((p) => p.id === anno.panelId)?.imageId;
   const image = state.pool.find((item) => item.id === imageId);
   return (
@@ -44,19 +43,17 @@ export function ScaleBarMenu({
             menu.run(() => patch(withUnit(anno, lengthUnit)))
           }
         />
-        <CornerField
-          label="Corner"
-          value={corner}
-          onChange={(chosen) => {
-            // The bar may only follow the figure's corner. Giving it that one
-            // as its own would be an undo step that shows nothing.
-            if (chosen === corner) return;
-            menu.run(() =>
-              dispatch(setOwnStyle([anno.id], { corner: chosen })),
-            );
-          }}
-        />
       </MenuFields>
+      <OwnStyleFields
+        elements={styledElements(state, ids)}
+        fields={FIELDS_OF.scalebar}
+        dispatch={dispatch}
+      />
+      <MenuItem
+        label="Reset this scale bar"
+        disabled={anno.style === undefined}
+        onSelect={() => dispatch(resetOwnStyles(ids))}
+      />
       <MenuDivider />
       <MenuItem
         label="Recalibrate…"
@@ -65,7 +62,7 @@ export function ScaleBarMenu({
           if (imageId !== undefined) env.onCalibrate(imageId);
         }}
       />
-      <DeleteItem label="Delete" ids={[anno.id]} env={env} />
+      <DeleteItem label="Delete" ids={ids} env={env} />
       <MenuDivider />
       <MenuItem
         label="Settings for all scale bars…"

@@ -1,16 +1,12 @@
-import {
-  resetOwnStyles,
-  setLetterText,
-  setOwnStyle,
-} from "../../model/figure-actions";
-import { LETTER_PREFIX, letterLook } from "../../model/own-style";
+import { resetOwnStyles, setLetterText } from "../../model/figure-actions";
+import { LETTER_PREFIX } from "../../model/own-style";
 import { labelForPattern } from "../../render/letters";
-import { ColorField } from "../Properties/inputs/ColorField";
 import { TextField } from "../Properties/inputs/TextField";
 import type { MenuEnv } from "./DocumentMenu";
 import { MenuDivider, MenuFields, MenuItem } from "./menu-items";
+import { FIELDS_OF, OwnStyleFields, styledElements } from "./OwnStyleFields";
 
-/** A panel letter's menu (right-click menu, design D17). */
+/** A panel letter's menu (one place for settings, design D8). */
 export function LetterMenu({
   panelId,
   env,
@@ -37,12 +33,12 @@ export function LetterMenu({
           )}
           onChange={(text) => dispatch(setLetterText(panelId, text))}
         />
-        <ColorField
-          label="Color"
-          value={letterLook(state.globalStyle, override).color}
-          onChange={(color) => dispatch(setOwnStyle(ids, { color }))}
-        />
       </MenuFields>
+      <OwnStyleFields
+        elements={styledElements(state, ids)}
+        fields={FIELDS_OF.letter}
+        dispatch={dispatch}
+      />
       <MenuItem
         label="Reset this letter"
         disabled={override?.style === undefined}

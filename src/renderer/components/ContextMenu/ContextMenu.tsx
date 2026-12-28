@@ -14,11 +14,11 @@ import {
   type SyntheticEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { isWindowSwitch } from "../../hooks/useFieldCommit";
 import { useDocumentActive } from "../../tabs/DocumentActiveContext";
 import {
   controlForKey,
   firstControl,
+  goTo,
   isNumberStep,
   isTextEntry,
 } from "./menu-keys";
@@ -104,11 +104,13 @@ export function ContextMenu({
     return {
       hasFields,
       settle,
-      /** The end of a visit to a control, unless its caret is still there. */
+      /**
+       * The end of a visit to a list or a color picker, whose field can keep
+       * the focus. One with a caret ends when it is left: the arrows of a number
+       * field send a `change` with every step (one place for settings, design D21).
+       */
       settleChange: (e: Event): void => {
-        // Only for a text field: the color panel of a Mac has the focus itself.
-        if (isTextEntry(e.target) && isWindowSwitch(e.target)) return;
-        settle();
+        if (!isTextEntry(e.target)) settle();
       },
       run: (action: () => void): void => {
         settle();
@@ -228,8 +230,7 @@ export function ContextMenu({
     const next = controlForKey(e.currentTarget, e);
     if (next === null) return;
     e.preventDefault();
-    next.focus();
-    if (next instanceof HTMLInputElement) next.select();
+    goTo(next);
   }
 
   function onBlur(e: FocusEvent<HTMLDivElement>): void {

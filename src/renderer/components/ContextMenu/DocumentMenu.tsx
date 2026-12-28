@@ -6,7 +6,7 @@ import type { FigureAction } from "../../model/figure-actions";
 import type { ListedFile } from "../../model/used-files";
 import type { FigureState } from "../../model/figure-state";
 import type { CellCoord } from "../../model/merge";
-import { SeveralMenu, SymbolMenu, TextMenu } from "./AnnotationMenus";
+import { SeveralMenu } from "./AnnotationMenus";
 import { ContextMenu } from "./ContextMenu";
 import { FileMenu, FolderMenu } from "./FileMenu";
 import { GutterMenu } from "./GutterMenu";
@@ -19,6 +19,8 @@ import {
 } from "./PanelMenus";
 import { PaneMenu } from "./PaneMenu";
 import { ScaleBarMenu } from "./ScaleBarMenu";
+import { SymbolMenu } from "./SymbolMenu";
+import { TextMenu } from "./TextMenu";
 
 /** What the menus read and call. */
 export interface MenuEnv {

@@ -5,6 +5,10 @@
 const CONTROLS =
   "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)";
 const ROWS = ".menu-row, .menu-fields > *";
+/** A setting of an element, in its row, and its Reset beside that. */
+const OWN_ROW = ".own-row";
+/** Buttons in lines of so many, all in one row of the menu. */
+const GRID = "[data-columns]";
 
 export interface MenuKey {
   key: string;
@@ -14,8 +18,16 @@ export interface MenuKey {
   metaKey: boolean;
 }
 
+/** Of a group of choices, the one that is pressed. */
 export function firstControl(menu: HTMLElement): HTMLElement | null {
-  return menu.querySelector<HTMLElement>(CONTROLS);
+  const first = menu.querySelector<HTMLElement>(CONTROLS);
+  return pressedIn(first?.closest('[role="group"]')) ?? first;
+}
+
+/** A number is replaced by what is typed next. */
+export function goTo(control: HTMLElement): void {
+  control.focus();
+  if (control instanceof HTMLInputElement) control.select();
 }
 
 /** A field with a caret: it keeps ←/→, and the system's edit menu. */
@@ -64,8 +76,32 @@ export function controlForKey(
   const direction = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1;
   const rows = rowsOf(controls);
   const row = rows.find((r) => current !== undefined && r.includes(current));
-  if (vertical) return neighbour(rows, row, direction)?.[0] ?? null;
+  if (vertical) {
+    const [first] = neighbour(rows, row, direction) ?? [];
+    return (
+      inNextLine(current, direction) ??
+      pressedIn(first?.closest(GRID)) ??
+      first ??
+      null
+    );
+  }
   return neighbour(row ?? [], current, direction);
+}
+
+function pressedIn(group: Element | null | undefined): HTMLElement | null {
+  return group?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? null;
+}
+
+/** The one above or below in a grid; null at its edge, and outside of one. */
+function inNextLine(
+  current: HTMLElement | undefined,
+  direction: 1 | -1,
+): HTMLElement | null {
+  const grid = current?.closest<HTMLElement>(GRID);
+  if (current === undefined || !grid) return null;
+  const cells = Array.from(grid.querySelectorAll<HTMLElement>(CONTROLS));
+  const at = cells.indexOf(current) + direction * Number(grid.dataset.columns);
+  return cells[at] ?? null;
 }
 
 /**
@@ -82,7 +118,7 @@ function keepsArrow(control: HTMLElement, vertical: boolean): boolean {
 function rowsOf(controls: HTMLElement[]): HTMLElement[][] {
   const rows = new Map<Element, HTMLElement[]>();
   for (const control of controls) {
-    const row = control.closest(ROWS) ?? control;
+    const row = control.closest(OWN_ROW) ?? control.closest(ROWS) ?? control;
     rows.set(row, [...(rows.get(row) ?? []), control]);
   }
   return [...rows.values()];
