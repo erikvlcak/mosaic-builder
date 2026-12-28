@@ -31,12 +31,22 @@ export function isSpinnerStep(e: ChangeEvent<HTMLInputElement>): boolean {
   return !(e.nativeEvent instanceof InputEvent);
 }
 
-export function NumberField(props: Props): JSX.Element {
+export function NumberField({
+  unit,
+  ...props
+}: Props & { unit?: string }): JSX.Element {
   const id = useId();
+  const input = <NumberInput id={id} {...props} />;
   return (
     <label htmlFor={id} className="field">
       <span className="field-label">{props.label}</span>
-      <NumberInput id={id} {...props} />
+      {unit === undefined ? (
+        input
+      ) : (
+        <span className="field-with-unit">
+          {input} {unit}
+        </span>
+      )}
     </label>
   );
 }

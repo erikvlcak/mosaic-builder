@@ -8,7 +8,7 @@ import {
 } from "../../src/renderer/model/figure-state";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import { App } from "../../src/renderer/App";
-import { projectOf, stubApi, stubBrowser } from "../helpers/app";
+import { projectOf, settingsOf, stubApi, stubBrowser } from "../helpers/app";
 import { image, label } from "../helpers/figures";
 
 /** 2 × 2, columns 12–394 and 406–788, with two pictures at the top. */
@@ -58,7 +58,8 @@ const canRedo = () =>
   !screen.getByTestId<HTMLButtonElement>("redo-btn").disabled;
 const undoButton = () => screen.getByTestId("undo-btn");
 const saveButton = () => screen.getByTestId("save-project");
-const outerGutter = () => screen.getByTestId("outer-gutter-toggle");
+const inGutter = (name: string) => settingsOf("Gutter").getByLabelText(name);
+const outerGutter = () => inGutter("Outer gutter");
 
 /** As a browser does it: the press moves the focus. */
 function click(el: HTMLElement): void {
@@ -118,7 +119,7 @@ describe("Space", () => {
   );
 
   it("is a space in a text field", () => {
-    const gutter = screen.getByTestId("gutter-px-input");
+    const gutter = inGutter("Width");
     click(gutter);
     expect(keyDown(" ")).toBe(true);
     expect(isPanning()).toBe(false);
@@ -143,8 +144,7 @@ describe("after a click on a control that takes no text", () => {
 
   it("a list keeps its keys only when it was reached with Tab", async () => {
     click(panel());
-    click(screen.getByTestId("style-letters-btn"));
-    const list = screen.getByLabelText("Pattern");
+    const list = settingsOf("Letters").getByLabelText("Pattern");
     click(list);
     keyDown("r");
     expect((await first()).transform!.rotation).toBe(90);

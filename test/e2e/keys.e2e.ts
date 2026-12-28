@@ -20,10 +20,13 @@ it("Space presses a button reached with Tab, and moves the view after a click on
   const page = await start();
   page.setDefaultTimeout(5000);
   const rows = page.getByTestId("grid-rows-input");
-  const gutter = page.getByTestId("outer-gutter-toggle");
+  await page.getByRole("button", { name: "Figure settings" }).click();
+  await page.getByRole("button", { name: "Gutter", exact: true }).click();
+  const inGutter = page.getByRole("group", { name: "Gutter" });
+  const gutter = inGutter.getByLabel("Outer gutter");
   const panning = page.getByText(/^Panning/);
 
-  await page.getByTestId("gutter-px-input").click();
+  await inGutter.getByLabel("Width").click();
   while (!(await gutter.evaluate((el) => el === document.activeElement))) {
     await page.keyboard.press("Tab");
   }

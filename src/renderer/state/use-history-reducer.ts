@@ -49,10 +49,11 @@ interface HistoryControls {
    */
   commit: (this: void) => FigureState;
   /**
-   * `commit` for a pause in the typing. It waits while a label has no words:
-   * they may be about to be written anew.
+   * `commit` for what a pause ends, such as a run of arrow keys. A visit to
+   * Figure settings can have begun since: the run is a step already, and the
+   * visit goes on.
    */
-  commitPause: (this: void) => void;
+  endRun: (this: void) => void;
   /**
    * The state to write into a file while the user may still be typing: without
    * a label that has no words at the moment, which stays in the figure for the
@@ -107,7 +108,9 @@ type CombinedAction =
   | { kind: "undo" }
   | { kind: "revert" }
   | { kind: "redo" }
+  /** In a pause, the typing goes on: a label without words waits for new ones. */
   | { kind: "commit"; isPause?: boolean }
+  | { kind: "endRun" }
   | { kind: "openFolders"; open: readonly string[] }
   | { kind: "everyState"; change: (s: FigureState) => FigureState };
 
@@ -156,6 +159,15 @@ function sealed(c: Combined): Combined {
   return { ...c, state, history, lastCommitted: state };
 }
 
+/** Whether it is a change of Figure settings, which can also move labels. */
+function isFigureWide(before: FigureState, after: FigureState): boolean {
+  return (
+    before.globalStyle !== after.globalStyle ||
+    before.gutterPx !== after.gutterPx ||
+    before.gutterColor !== after.gutterColor
+  );
+}
+
 function combinedReducer(c: Combined, ca: CombinedAction): Combined {
   switch (ca.kind) {
     case "dispatch": {
@@ -171,6 +183,19 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
         };
       }
       if (TRANSIENT_ACTIONS.has(ca.action.type)) {
+        // An arrow key, the wheel or a drag can come while a field of Figure
+        // settings has the caret, and must not go into the step of its visit.
+        const isOther =
+          c.state !== c.lastCommitted &&
+          isFigureWide(c.lastCommitted, c.state) !==
+            isFigureWide(c.state, next);
+        if (isOther) {
+          const base = sealed(c);
+          return {
+            ...base,
+            state: figureReducer(base.state, ca.action, c.openFolders),
+          };
+        }
         // Apply but don't push.
         return { ...c, state: next };
       }
@@ -199,6 +224,8 @@ function combinedReducer(c: Combined, ca: CombinedAction): Combined {
         return c;
       }
       return sealed(c);
+    case "endRun":
+      return isFigureWide(c.lastCommitted, c.state) ? c : sealed(c);
     case "revert":
       return c.state === c.lastCommitted ? c : { ...c, state: c.lastCommitted };
     case "undo": {
@@ -307,8 +334,8 @@ export function useHistoryReducer(
     () => dispatchCombined({ kind: "commit" }),
     [dispatchCombined],
   );
-  const commitPause = useCallback((): void => {
-    dispatchCombined({ kind: "commit", isPause: true });
+  const endRun = useCallback((): void => {
+    dispatchCombined({ kind: "endRun" });
   }, [dispatchCombined]);
   const current = useCallback(() => latestRef.current.state, []);
   const finished = useCallback((): FigureState => {
@@ -356,7 +383,7 @@ export function useHistoryReducer(
     revert,
     redo,
     commit,
-    commitPause,
+    endRun,
     forFile,
     finished,
     insert,

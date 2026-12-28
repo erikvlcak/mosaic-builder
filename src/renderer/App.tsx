@@ -6,6 +6,7 @@ import { ThemeToggle } from "./components/Toolbar/ThemeToggle";
 import { ToastTray } from "./components/Toasts/ToastTray";
 import { shellDrops } from "./dnd/shell-drops";
 import { useFolderMemory } from "./folders/useFolderMemory";
+import { useFigureSettings } from "./hooks/useFigureSettings";
 import { useMenuEvents } from "./hooks/useMenuEvents";
 import { usePanelWidth } from "./hooks/usePanelWidth";
 import { useFocusOrigin } from "./interaction/key-owner";
@@ -33,6 +34,7 @@ export function App(): JSX.Element {
   useNoWheelSteps();
   useFocusOrigin();
   const panel = usePanelWidth();
+  const figureSettings = useFigureSettings();
   const folderMemory = useFolderMemory(window.api);
   const tabs = useTabs({
     api: window.api,
@@ -178,6 +180,7 @@ export function App(): JSX.Element {
           previews={previews}
           panelWidth={panel.width}
           onPanelWidthChange={panel.setWidth}
+          figureSettings={figureSettings}
           barLeft={barLeft}
           barRight={barRight}
           onRegister={tabs.register}

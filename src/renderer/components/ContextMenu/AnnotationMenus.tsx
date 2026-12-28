@@ -32,7 +32,11 @@ import {
 
 type Env = Pick<
   MenuEnv,
-  "state" | "dispatch" | "onDuplicate" | "onDeleteAnnotations"
+  | "state"
+  | "dispatch"
+  | "onDuplicate"
+  | "onDeleteAnnotations"
+  | "onOpenSettings"
 >;
 
 /** A label's menu (right-click menu, design D14). */
@@ -86,6 +90,11 @@ export function TextMenu({
       <MenuDivider />
       <DuplicateItem ids={[anno.id]} env={env} />
       <DeleteItem label="Delete" ids={[anno.id]} env={env} />
+      <MenuDivider />
+      <MenuItem
+        label="Settings for all text…"
+        onSelect={() => env.onOpenSettings("text")}
+      />
     </>
   );
 }
@@ -145,6 +154,11 @@ export function SymbolMenu({
       <MenuDivider />
       <DuplicateItem ids={[anno.id]} env={env} />
       <DeleteItem label="Delete" ids={[anno.id]} env={env} />
+      <MenuDivider />
+      <MenuItem
+        label="Settings for all symbols…"
+        onSelect={() => env.onOpenSettings("symbols")}
+      />
     </>
   );
 }

@@ -29,7 +29,7 @@ interface Props {
 }
 
 /**
- * Non-modal panel under its anchor button (STYLE popovers, design D7/D8).
+ * Non-modal panel under its anchor button (style controls and tabs, design D7/D8).
  * The caller wraps anchor and popover in one `position: relative` element.
  *
  * The outside pointerdown is listened for in the capture phase (annotation handles stop

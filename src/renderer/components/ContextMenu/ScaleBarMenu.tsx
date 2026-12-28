@@ -68,8 +68,8 @@ export function ScaleBarMenu({
       <DeleteItem label="Delete" ids={[anno.id]} env={env} />
       <MenuDivider />
       <MenuItem
-        label="Style for all scale bars…"
-        onSelect={() => env.onOpenStyle("scalebar")}
+        label="Settings for all scale bars…"
+        onSelect={() => env.onOpenSettings("scalebars")}
       />
     </>
   );

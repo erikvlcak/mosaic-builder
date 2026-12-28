@@ -13,13 +13,19 @@ const OUTLINED: SymbolStyleValue = {
   strokeStyle: "solid",
   strokeWidthPx: 2,
   color: "#000000",
+  halo: false,
 };
 const FILLED: SymbolStyleValue = { ...OUTLINED, fillMode: "filled" };
 
-function show(value: SymbolStyleValue, canFill = true) {
+function show(value: SymbolStyleValue, canFill = true, more = {}) {
   const onChange = vi.fn();
   render(
-    <SymbolStyleControls value={value} canFill={canFill} onChange={onChange} />,
+    <SymbolStyleControls
+      value={value}
+      canFill={canFill}
+      onChange={onChange}
+      {...more}
+    />,
   );
   return onChange;
 }
@@ -41,6 +47,12 @@ describe("<SymbolStyleControls>", () => {
     expect(isDisabled("symbol-stroke-width")).toBe(true);
   });
 
+  it("keeps the stroke for the shapes that can't be filled, where it is for all", () => {
+    show(FILLED, true, { hasStroke: true });
+    expect(isDisabled("symbol-stroke-style")).toBe(false);
+    expect(isDisabled("symbol-stroke-width")).toBe(false);
+  });
+
   it("stroke-style and stroke-width inputs are enabled when fillMode='outlined'", () => {
     show(OUTLINED);
     expect(isDisabled("symbol-stroke-style")).toBe(false);
@@ -56,7 +68,7 @@ describe("<SymbolStyleControls>", () => {
 
   it("takes no outline so thin that nothing is left of the symbol", () => {
     const onChange = show(OUTLINED);
-    const width = screen.getByLabelText("Stroke width (px)");
+    const width = screen.getByLabelText("Stroke width");
     fireEvent.input(width, { target: { value: "0" } });
     expect(onChange).toHaveBeenLastCalledWith({ strokeWidthPx: 0.5 });
   });
@@ -65,5 +77,17 @@ describe("<SymbolStyleControls>", () => {
     const onChange = show(FILLED);
     await userEvent.click(screen.getByTestId("symbol-fill-mode-outlined"));
     expect(onChange).toHaveBeenCalledWith({ fillMode: "outlined" });
+  });
+
+  it("says when a change is complete: a choice at once, a color never", () => {
+    const onCommit = vi.fn();
+    show(OUTLINED, true, { onCommit });
+    fireEvent.input(screen.getByLabelText("Color"), {
+      target: { value: "#ff0000" },
+    });
+    fireEvent.blur(screen.getByLabelText("Color"));
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText("Halo"));
+    expect(onCommit).toHaveBeenCalledTimes(1);
   });
 });

@@ -748,7 +748,6 @@ describe("TRANSIENT_ACTIONS categorization is exhaustive", () => {
       // Drag-driven: dispatched continuously while scrubbing a style control
       // (e.g. a color/size slider with live preview); coalesced on commit().
       SET_GLOBAL_STYLE: "transient",
-      SET_LETTERS_ENABLED: "history",
       SET_IMAGE_CALIBRATION: "history",
       SET_PANEL_HIDDEN: "history",
       DELETE_PANEL: "history",

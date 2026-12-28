@@ -9,7 +9,7 @@ import type {
 } from "../../src/renderer/model/annotations";
 import { initialFigureState } from "../../src/renderer/model/figure-state";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
-import { openInApp, settled, stubBrowser } from "../helpers/app";
+import { openInApp, settingsOf, settled, stubBrowser } from "../helpers/app";
 import { image, label } from "../helpers/figures";
 import { menu, renderMenu } from "../helpers/menus";
 
@@ -211,7 +211,7 @@ describe("a change in an element's window that is complete at once is its own un
   });
 });
 
-describe("a gutter edit or a drag on the canvas is one undo step", () => {
+describe("a visit to Figure settings or a drag on the canvas is one undo step", () => {
   stubBrowser();
   const saveProject = vi.fn<MosaicApi["saveProject"]>();
   beforeEach(async () => {
@@ -232,11 +232,17 @@ describe("a gutter edit or a drag on the canvas is one undo step", () => {
     await openInApp(state, { saveProject });
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const at = (testId: string) => {
     const { left, top, width, height } = screen.getByTestId(testId).style;
     return { left, top, width, height };
   };
-  const toggleOuterGutter = () => fireEvent.click(field("Outer gutter"));
+  const gutter = (name: string) =>
+    settingsOf("Gutter").getByLabelText<HTMLInputElement>(name);
+  const toggleOuterGutter = () => fireEvent.click(gutter("Outer gutter"));
 
   type Point = [x: number, y: number];
   type End = "pointerUp" | "pointerCancel";
@@ -257,28 +263,95 @@ describe("a gutter edit or a drag on the canvas is one undo step", () => {
     fireEvent[end](el, point(to));
   }
 
-  it("dragging through gutter colors is one step", () => {
-    enter("Gutter color", "#111111");
-    enter("Gutter color", "#222222");
-    enter("Gutter color", "#333333");
-    fireEvent.blur(field("Gutter color"));
-    toggleOuterGutter();
-    undo();
-    expect(field("Gutter color").value).toBe("#333333");
-    undo();
-    expect(field("Gutter color").value).toBe("#ffffff");
+  // Neither takes the focus out of the field, whose visit is still open: the
+  // color picker of a Mac can stay open beside the window.
+  describe.each<[string, string, string, () => void, () => unknown]>([
+    [
+      "a run of arrow keys",
+      "Color",
+      "#ff0000",
+      () => {
+        fireEvent.keyDown(window, { key: "ArrowRight" });
+        fireEvent.keyDown(window, { key: "ArrowRight" });
+      },
+      () => at("anno-hit-t1"),
+    ],
+    [
+      "a drag",
+      "Width",
+      "24",
+      () => drag("track-handle-col-0", [400, 100], [300, 100], "pointerUp"),
+      () => at("panel-0-0"),
+    ],
+  ])("%s and an open visit", (_, name, value, act_, place) => {
+    const select = () => {
+      fireEvent.pointerDown(screen.getByTestId("anno-hit-t1"), { button: 0 });
+      fireEvent.pointerUp(screen.getByTestId("anno-hit-t1"));
+    };
+
+    it("are a step each, whichever comes first", () => {
+      select();
+      const was = gutter(name).value;
+      fireEvent.input(gutter(name), { target: { value } });
+      const start = place();
+      act_();
+      expect(place()).not.toEqual(start);
+      undo();
+      expect(place()).toEqual(start);
+      expect(gutter(name).value).toBe(value);
+      undo();
+      expect(gutter(name).value).toBe(was);
+
+      act_();
+      const moved = place();
+      fireEvent.input(gutter(name), { target: { value } });
+      undo();
+      expect(gutter(name).value).toBe(was);
+      expect(place()).toEqual(moved);
+    });
   });
 
-  it("typing a gutter width is one step", () => {
-    enter("Gutter (pixels)", "2");
-    enter("Gutter (pixels)", "24");
-    fireEvent.blur(field("Gutter (pixels)"));
-    toggleOuterGutter();
-    undo();
-    expect(field("Gutter (pixels)").value).toBe("24");
-    undo();
-    expect(field("Gutter (pixels)").value).toBe("12");
-  });
+  it.each<[string, () => void, () => void, () => unknown]>([
+    [
+      "arrow keys",
+      () => {
+        fireEvent.pointerDown(screen.getByTestId("anno-hit-t1"), { button: 0 });
+        fireEvent.pointerUp(screen.getByTestId("anno-hit-t1"));
+      },
+      () => fireEvent.keyDown(window, { key: "ArrowRight" }),
+      () => at("anno-hit-t1"),
+    ],
+    [
+      "the wheel in Frame mode",
+      () => fireEvent.doubleClick(screen.getByTestId("panel-0-0")),
+      () =>
+        fireEvent.wheel(screen.getByTestId("panel-0-0"), {
+          deltaY: -200,
+          ctrlKey: true,
+        }),
+      () => screen.getByTestId("frame-zoom-readout").textContent,
+    ],
+  ])(
+    "the pause that ends a run of %s leaves a visit begun since open",
+    (_, begin, run, place) => {
+      vi.useFakeTimers();
+      begin();
+      const start = place();
+      run();
+      const moved = place();
+      expect(moved).not.toEqual(start);
+      const color = gutter("Color");
+      const was = color.value;
+      fireEvent.input(color, { target: { value: "#ff0000" } });
+      act(() => void vi.advanceTimersByTime(1000));
+      fireEvent.input(color, { target: { value: "#00ff00" } });
+      undo();
+      expect(color.value).toBe(was);
+      expect(place()).toEqual(moved);
+      undo();
+      expect(place()).toEqual(start);
+    },
+  );
 
   it.each([
     ["between columns", "track-handle-col-0", [400, 100], [300, 100]],

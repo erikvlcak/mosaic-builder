@@ -17,12 +17,9 @@ import type {
 import { EditorCanvas } from "./components/Canvas/EditorCanvas";
 import { FigureStops } from "./components/Canvas/FigureStops";
 import { ExportMenu } from "./components/Toolbar/ExportMenu";
+import { FigureSettings } from "./components/FigureSettings/FigureSettings";
 import { GridControls } from "./components/Toolbar/GridControls";
 import { MergeControls } from "./components/Toolbar/MergeControls";
-import {
-  StyleControls,
-  type StylePopoverId,
-} from "./components/Toolbar/StyleControls";
 import {
   AnnotationToolbar,
   type Tool,
@@ -79,9 +76,6 @@ import {
 import { DEFAULT_SYMBOL_ID } from "./symbols/library";
 import {
   resizeGrid,
-  setGutterPx,
-  setGutterColor,
-  setOuterGutter,
   mergeCells,
   unmergePanelAction,
   rotatePanel90,
@@ -92,7 +86,6 @@ import {
   restorePanelAt,
   setTrackWeightAction,
   resizePanelFreeformAction,
-  resetToUniformGridAction,
   relinkPoolImage,
   removeFromPool,
   resetToState,
@@ -131,6 +124,7 @@ import { stopMenuPress, useDocumentMenu } from "./hooks/useDocumentMenu";
 import { useMergeSelection } from "./hooks/useMergeSelection";
 import { useDropPreview } from "./hooks/useDropPreview";
 import { useFieldCommit } from "./hooks/useFieldCommit";
+import type { FigureSettingsView } from "./hooks/useFigureSettings";
 import { useFileDrops } from "./hooks/useFileDrops";
 import { useFilePlacement } from "./hooks/useFilePlacement";
 import {
@@ -209,6 +203,8 @@ export interface DocumentViewProps {
   /** Of the left panel, also shared. */
   panelWidth: number;
   onPanelWidthChange: (width: number) => void;
+  /** Of the right one, shared too. */
+  figureSettings: FigureSettingsView;
   /** The shell's top-bar slots the active document portals its controls into. */
   barLeft: HTMLElement | null;
   barRight: HTMLElement | null;
@@ -239,6 +235,7 @@ export const DocumentView = memo(function DocumentView({
   previews,
   panelWidth,
   onPanelWidthChange,
+  figureSettings,
   barLeft,
   barRight,
   onRegister,
@@ -342,9 +339,7 @@ export const DocumentView = memo(function DocumentView({
     lengthValue: null,
     lengthUnit: "um",
   });
-  // UI-only, like the next bar's length above: at most one STYLE popover open.
-  const [openStylePopover, setOpenStylePopover] =
-    useState<StylePopoverId | null>(null);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
   // A tab opened from a file is that file from its first render, before the
   // load lands: otherwise it would report itself untouched and
   // "Untitled", and a second Open could load into it or open the file twice.
@@ -657,7 +652,7 @@ export const DocumentView = memo(function DocumentView({
     (image) => image.id === selectedImagePanel?.imageId,
   )?.filePath;
 
-  const fieldCommit = useFieldCommit(history.commit, 400, history.commitPause);
+  const fieldCommit = useFieldCommit(history.endRun);
   // Stable across renders (useCallback in the hook); depend on this — not the
   // freshly-allocated `fieldCommit` object — in the effects below.
   const flushFieldCommit = fieldCommit.flush;
@@ -1110,7 +1105,7 @@ export const DocumentView = memo(function DocumentView({
     cssW: zoom.cssW,
     cssH: zoom.cssH,
     dispatch,
-    onCommit: history.commit,
+    onCommit: history.endRun,
     onExit: onExitFrame,
     onClickBeside: (fx, fy, isShift) =>
       annotationLayerRef.current?.clickAt(fx, fy, isShift),
@@ -1204,7 +1199,6 @@ export const DocumentView = memo(function DocumentView({
     onBeforeOpen: () => {
       settleEdits();
       setActiveTool("select");
-      setOpenStylePopover(null);
     },
     keysEnabled: hasKeys,
   });
@@ -1724,30 +1718,12 @@ export const DocumentView = memo(function DocumentView({
                 <GridControls
                   rows={state.rows}
                   cols={state.cols}
-                  gutterPx={state.gutterPx}
-                  gutterColor={state.gutterColor}
-                  outerGutter={state.outerGutter}
                   onChangeRows={(rows) =>
                     dispatch(resizeGrid(rows, state.cols))
                   }
                   onChangeCols={(cols) =>
                     dispatch(resizeGrid(state.rows, cols))
                   }
-                  onChangeGutterPx={(px) => {
-                    dispatch(setGutterPx(px));
-                    fieldCommit.markDirty();
-                  }}
-                  onChangeGutterColor={(c) => {
-                    dispatch(setGutterColor(c));
-                    fieldCommit.markDirty();
-                  }}
-                  onGutterDone={fieldCommit.flush}
-                  onChangeOuterGutter={(v) => dispatch(setOuterGutter(v))}
-                  layoutKind={state.layout.kind}
-                  onResetUniform={() => {
-                    dispatch(resetToUniformGridAction());
-                    history.commit();
-                  }}
                 />
               </ToolGroup>
               <span className="toolbar-divider" aria-hidden="true" />
@@ -1767,27 +1743,30 @@ export const DocumentView = memo(function DocumentView({
                   onChange={setActiveTool}
                 />
               </ToolGroup>
-              <span className="toolbar-divider" aria-hidden="true" />
-              <ToolGroup label="Style">
-                <StyleControls
-                  state={state}
-                  dispatch={dispatch}
-                  commit={fieldCommit}
-                  open={openStylePopover}
-                  onOpenChange={setOpenStylePopover}
-                />
-              </ToolGroup>
-              <ToolGroup label="Zoom" atEnd>
-                <ZoomControls
-                  displayPct={zoom.displayPct}
-                  isFit={zoom.isFit}
-                  onFit={zoom.fit}
-                  onActualSize={zoom.actualSize}
-                  onZoomIn={zoom.zoomIn}
-                  onZoomOut={zoom.zoomOut}
-                  onSetPercent={zoom.setPercent}
-                />
-              </ToolGroup>
+              <div className="tool-group tool-group-end">
+                <ToolGroup label="Zoom">
+                  <ZoomControls
+                    displayPct={zoom.displayPct}
+                    isFit={zoom.isFit}
+                    onFit={zoom.fit}
+                    onActualSize={zoom.actualSize}
+                    onZoomIn={zoom.zoomIn}
+                    onZoomOut={zoom.zoomOut}
+                    onSetPercent={zoom.setPercent}
+                  />
+                </ToolGroup>
+                <span className="toolbar-divider" aria-hidden="true" />
+                <button
+                  ref={settingsButtonRef}
+                  type="button"
+                  className="btn"
+                  aria-pressed={figureSettings.isOpen}
+                  title="The look of all letters, text, symbols and scale bars, and the gutter"
+                  onClick={() => figureSettings.setOpen(!figureSettings.isOpen)}
+                >
+                  Figure settings
+                </button>
+              </div>
             </div>
             <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
               <FilePanel
@@ -2008,6 +1987,18 @@ export const DocumentView = memo(function DocumentView({
                 </section>
                 <HintBar context={hintContext} />
               </div>
+              {figureSettings.isOpen && (
+                <FigureSettings
+                  state={state}
+                  dispatch={dispatch}
+                  onCommit={history.commit}
+                  view={figureSettings}
+                  onClose={() => {
+                    figureSettings.setOpen(false);
+                    settingsButtonRef.current?.focus();
+                  }}
+                />
+              )}
             </div>
             {documentMenu.menu !== null && (
               <DocumentMenu
@@ -2032,7 +2023,7 @@ export const DocumentView = memo(function DocumentView({
                   onMerge,
                   onUnmerge: unmerge,
                   onDeleteAnnotations: removeAnnotations,
-                  onOpenStyle: setOpenStylePopover,
+                  onOpenSettings: figureSettings.show,
                   canPlaceFile: placeable.actions.canPlace,
                   onPlaceFile: placeable.actions.place,
                   filesOfMenu: placeable.actions.filesOfMenu,
@@ -2115,15 +2106,12 @@ export const DocumentView = memo(function DocumentView({
 function ToolGroup({
   label,
   children,
-  atEnd = false,
 }: {
   label: string;
   children: React.ReactNode;
-  /** Pin this group to the ribbon's trailing edge. */
-  atEnd?: boolean;
 }): JSX.Element {
   return (
-    <div className={`tool-group${atEnd ? " tool-group-end" : ""}`}>
+    <div className="tool-group">
       <span className="tool-group-label">{label}</span>
       <div className="tool-group-body">{children}</div>
     </div>

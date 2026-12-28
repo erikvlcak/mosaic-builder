@@ -1,6 +1,7 @@
 import type { Dispatch } from "react";
 import type { CanvasZoom } from "../../hooks/useCanvasZoom";
 import type { OpenMenu } from "../../hooks/useDocumentMenu";
+import type { SettingsSectionId } from "../../hooks/useFigureSettings";
 import type { FigureAction } from "../../model/figure-actions";
 import type { ListedFile } from "../../model/used-files";
 import type { FigureState } from "../../model/figure-state";
@@ -45,9 +46,8 @@ export interface MenuEnv {
   onUnmerge: (panelId: string) => void;
   onDuplicate: (annotationIds: readonly string[]) => void;
   onDeleteAnnotations: (annotationIds: readonly string[]) => void;
-  /** Opens a popover of the toolbar's STYLE group. */
-  onOpenStyle: (popover: "letters" | "scalebar") => void;
-  onHideLetters: () => void;
+  /** Opens Figure settings with this section in view. */
+  onOpenSettings: (section: SettingsSectionId) => void;
   /** False for a file that can't be read. */
   canPlaceFile: (path: string) => boolean;
   /** Into the first empty panel, with the others when it is selected. */
@@ -169,7 +169,6 @@ function contentFor(
     case "gutter":
       return {
         label: "Gutter",
-        hasFields: true,
         items: <GutterMenu env={env} />,
       };
     case "scalebar": {

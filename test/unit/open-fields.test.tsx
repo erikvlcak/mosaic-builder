@@ -213,10 +213,10 @@ describe("a label that is still being typed", () => {
 
   it("lets a click into the toolbar reach its field", async () => {
     startLabel("Control");
-    const gutter = screen.getByTestId("gutter-px-input");
-    press(gutter);
+    const rows = screen.getByTestId("grid-rows-input");
+    press(rows);
     expect(field()).toBeNull();
-    expect(document.activeElement).toBe(gutter);
+    expect(document.activeElement).toBe(rows);
     expect(labels(await save())).toContain("Control 100,100");
   });
 

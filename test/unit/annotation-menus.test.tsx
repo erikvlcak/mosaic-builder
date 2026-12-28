@@ -112,17 +112,26 @@ describe("the items and their undo steps", () => {
     [
       "a label",
       [label("t1")],
-      ["Text", "Bold", "Italic", ...SIZE, ...COLOR, "Halo✓", ...COMMANDS],
+      [
+        ...["Text", "Bold", "Italic", ...SIZE, ...COLOR, "Halo✓"],
+        ...[...COMMANDS, "Settings for all text…"],
+      ],
     ],
     [
       "a closed shape",
       [symbol("shape-square")],
-      [...COLOR, ...SIZE, "Outlined", "Filled", "Halo✓", ...COMMANDS],
+      [
+        ...[...COLOR, ...SIZE, "Outlined", "Filled", "Halo✓"],
+        ...[...COMMANDS, "Settings for all symbols…"],
+      ],
     ],
     [
       "an open shape",
       [symbol("arrow-line-right")],
-      [...COLOR, ...SIZE, "Halo✓", ...COMMANDS],
+      [
+        ...[...COLOR, ...SIZE, "Halo✓", ...COMMANDS],
+        "Settings for all symbols…",
+      ],
     ],
     [
       "a scale bar and a label",

@@ -50,10 +50,9 @@ export function LetterMenu({
       />
       <MenuDivider />
       <MenuItem
-        label="Style for all letters…"
-        onSelect={() => env.onOpenStyle("letters")}
+        label="Settings for all letters…"
+        onSelect={() => env.onOpenSettings("letters")}
       />
-      <MenuItem label="Hide all letters" onSelect={env.onHideLetters} />
     </>
   );
 }

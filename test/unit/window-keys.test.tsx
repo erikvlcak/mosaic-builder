@@ -54,7 +54,6 @@ async function figure(): Promise<FigureState> {
 const transform = async () => (await figure()).panels[0]!.transform!;
 
 const panel = () => screen.getByTestId("panel-0-0");
-const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const stop = () => screen.getAllByRole("option")[0]!;
 const isSelected = () => stop().getAttribute("aria-selected") === "true";
 const isFraming = () => screen.queryByText(/^Framing/) !== null;
@@ -219,10 +218,8 @@ describe("while framing", () => {
     expect(isFraming()).toBe(false);
   });
 
-  it.each([
-    ["a STYLE popover", () => button(/^Letters/)],
-    ["the Export menu", () => screen.getByTestId("export-menu-toggle")],
-  ])("Esc closes %s first", (_, toggle) => {
+  it("Esc closes the Export menu first", () => {
+    const toggle = () => screen.getByTestId("export-menu-toggle");
     click(toggle());
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
     key("Escape");

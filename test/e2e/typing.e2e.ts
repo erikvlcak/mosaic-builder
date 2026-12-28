@@ -35,13 +35,13 @@ it("finishes a label by a click, and leaves the click and Undo to what they are 
   await field.fill("Control");
 
   // A click into another field ends the label where it stands, and gets there.
-  await page.getByTestId("gutter-px-input").click();
+  await page.getByTestId("grid-cols-input").click();
   await field.waitFor({ state: "detached" });
   expect(
     await page.evaluate(() =>
       document.activeElement?.getAttribute("data-testid"),
     ),
-  ).toBe("gutter-px-input");
+  ).toBe("grid-cols-input");
   await expect.poll(() => labels.count()).toBe(1);
   const placed = await placeOf(labels.first());
   expect(Math.abs(placed.x - before.x)).toBeLessThan(6);

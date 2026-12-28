@@ -14,7 +14,7 @@ import { flushSync } from "react-dom";
 /**
  * A field whose text isn't in the figure yet: it waits for Enter, or for the
  * field to be left. Fields that change the figure with every key have
- * `useFieldCommit` instead.
+ * `useFieldVisits` around them instead.
  */
 export interface OpenField {
   /** Whether `settle` would change the figure. */

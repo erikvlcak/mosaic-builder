@@ -102,18 +102,27 @@ it("a file from another app goes into the panel below an open menu, or to Other 
 
 it("presses on + in a menu are one undo step", async () => {
   const page = await start();
+  await page.getByTestId("anno-tool-text").click();
+  const layer = page.getByTestId("annotation-layer");
+  await layer.click({ position: { x: 60, y: 60 } });
   await page
-    .getByTestId("annotation-layer")
-    .click({ button: "right", position: { x: 5, y: 5 } });
-  const width = page.getByRole("spinbutton", { name: "Gutter width" });
-  const before = Number(await width.inputValue());
-  const more = page.getByRole("button", { name: "Increase gutter width" });
+    .getByTestId("anno-text-input")
+    .and(page.locator(":focus"))
+    .waitFor();
+  await page.keyboard.type("Control");
+  await page.keyboard.press("Enter");
+  await page
+    .locator('[data-testid^="anno-hit-"]:not([data-testid*="letter"])')
+    .click({ button: "right" });
+  const size = page.getByRole("spinbutton", { name: "Size" });
+  const before = Number(await size.inputValue());
+  const more = page.getByRole("button", { name: "Increase size" });
   for (let i = 0; i < 3; i++) await more.click();
   await more.press("Enter");
-  expect(await width.inputValue()).toBe(String(before + 4));
-  await page.getByRole("button", { name: "Decrease gutter width" }).click();
+  expect(await size.inputValue()).toBe(String(before + 4));
+  await page.getByRole("button", { name: "Decrease size" }).click();
   await page.keyboard.press("Escape");
-  await page.keyboard.press("ControlOrMeta+z");
-  await page.keyboard.press("ControlOrMeta+z");
+  // The −, all of the +, and the label itself.
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(() => page.getByTestId("undo-btn").isDisabled()).toBe(true);
 });

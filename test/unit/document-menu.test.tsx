@@ -24,6 +24,7 @@ import {
   projectOf,
   stubApi,
   stubBrowser,
+  settingsOf,
 } from "../helpers/app";
 import { hitFigure, image, label } from "../helpers/figures";
 import { chooseForPanel, item, menu as anyMenu } from "../helpers/menus";
@@ -277,7 +278,7 @@ describe("a right-click on the canvas", () => {
 
   it("saves what is pending as an undo step of its own", () => {
     const width = () =>
-      screen.getByLabelText<HTMLInputElement>("Gutter (pixels)");
+      settingsOf("Gutter").getByLabelText<HTMLInputElement>("Width");
     fireEvent.doubleClick(panel("0-0"));
     fireEvent.keyDown(window, { key: "ArrowRight" });
     fireEvent.change(width(), { target: { value: "20" } });
@@ -287,10 +288,7 @@ describe("a right-click on the canvas", () => {
     expect(width().value).toBe("20");
   });
 
-  it("closes an open STYLE or export popover", () => {
-    fireEvent.click(screen.getByTestId("style-letters-btn"));
-    menuClick(panel("0-0"), IMAGE);
-    expect(screen.queryByRole("dialog")).toBeNull();
+  it("closes an open export menu", () => {
     fireEvent.click(screen.getByTestId("export-menu-toggle"));
     expect(screen.getByTestId("export-pdf-btn")).toBeTruthy();
     menuClick(panel("0-0"), IMAGE);
@@ -483,18 +481,14 @@ describe("Shift+F10", () => {
   });
 
   it("does nothing in a text field or below a dialog", () => {
-    expect(shiftF10(screen.getByLabelText("Gutter (pixels)"))).toBe(true);
+    expect(shiftF10(settingsOf("Gutter").getByLabelText("Width"))).toBe(true);
     chooseForPanel(panel("0-0"), "Crop…");
     expect(screen.getByText("Crop image")).toBeTruthy();
     expect(shiftF10()).toBe(true);
     expect(menu()).toBeNull();
   });
 
-  it("closes an open STYLE or export popover", () => {
-    fireEvent.click(screen.getByTestId("style-letters-btn"));
-    shiftF10();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.keyDown(menu()!, { key: "Escape" });
+  it("closes an open export menu", () => {
     fireEvent.click(screen.getByTestId("export-menu-toggle"));
     shiftF10();
     expect(screen.queryByTestId("export-pdf-btn")).toBeNull();

@@ -40,7 +40,6 @@ import {
   setLetterPattern,
   setLetterText,
   setGlobalStyle,
-  setLettersEnabled,
   setImageCalibration,
   setOuterGutter,
   setPanelHidden,
@@ -1301,22 +1300,6 @@ describe("figureReducer (M6 annotations)", () => {
     const section = { ...DEFAULT_GLOBAL_STYLE[kind], [field]: "purple" };
     const bad = { ...DEFAULT_GLOBAL_STYLE, [kind]: section };
     expect(figureReducer(s0, setGlobalStyle(bad))).toBe(s0);
-  });
-
-  it("SET_LETTERS_ENABLED toggles only the letters.enabled boolean", () => {
-    const s0 = initialFigureState();
-    expect(s0.globalStyle.letters.enabled).toBe(true);
-    const s1 = figureReducer(s0, setLettersEnabled(false));
-    expect(s1.globalStyle).toEqual({
-      ...s0.globalStyle,
-      letters: { ...s0.globalStyle.letters, enabled: false },
-    });
-  });
-
-  it("SET_LETTERS_ENABLED no-op when value already matches", () => {
-    const s0 = initialFigureState();
-    const s1 = figureReducer(s0, setLettersEnabled(true));
-    expect(s1).toBe(s0);
   });
 
   it("SET_IMAGE_CALIBRATION writes calibration onto a pool item", () => {

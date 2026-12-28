@@ -1,9 +1,3 @@
-/**
- * Toolbar exposing the annotation tool selector. The figure-wide "panel
- * letters" visibility toggle heads STYLE ▸ Letters (it's a figure-wide
- * style control, not a placement tool).
- */
-
 export type Tool = "select" | "text" | "symbol" | "scalebar";
 
 interface Props {

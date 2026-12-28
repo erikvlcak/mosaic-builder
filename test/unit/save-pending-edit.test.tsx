@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { MosaicApi, SaveProjectResult } from "../../src/preload/api";
 import { App } from "../../src/renderer/App";
 import { initialFigureState } from "../../src/renderer/model/figure-state";
-import { projectOf, stubApi, stubBrowser } from "../helpers/app";
+import { projectOf, settingsOf, stubApi, stubBrowser } from "../helpers/app";
 import { label } from "../helpers/figures";
 import { menu, openMenuOf } from "../helpers/menus";
 
@@ -166,4 +166,24 @@ describe("what counts as saved", () => {
     expect(field().value).toBe("one");
     expect(tabNames()).toEqual(["a.mosaic"]);
   });
+});
+
+it("a setting of the figure still being typed is in the file, and the typing goes on", async () => {
+  const size = () =>
+    settingsOf("Text").getByLabelText<HTMLInputElement>("Size");
+  const enter = (value: string) =>
+    fireEvent.input(size(), { target: { value } });
+  const savedSize = () =>
+    saveProject.mock.lastCall![0].file.state.globalStyle.text.sizePt;
+  const field = size();
+  act(() => field.focus());
+  enter("20");
+  expect(tabNames()).toEqual(["a.mosaic•"]);
+  await send("menu:save");
+  expect(savedSize()).toBe(20);
+  expect(tabNames()).toEqual(["a.mosaic"]);
+  expect(document.activeElement).toBe(size());
+  enter("24");
+  await send("menu:save");
+  expect(savedSize()).toBe(24);
 });

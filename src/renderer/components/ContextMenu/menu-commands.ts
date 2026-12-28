@@ -5,7 +5,6 @@ import {
   addAnnotation,
   addAnnotations,
   canMeasure,
-  setLettersEnabled,
   type FigureAction,
 } from "../../model/figure-actions";
 import type { FigureState } from "../../model/figure-state";
@@ -55,11 +54,7 @@ export function menuCommands({
   calibrateForScaleBar,
 }: Args): Pick<
   MenuEnv,
-  | "onAddSymbol"
-  | "onAddScaleBar"
-  | "onDuplicate"
-  | "onHideLetters"
-  | "onShowInFigure"
+  "onAddSymbol" | "onAddScaleBar" | "onDuplicate" | "onShowInFigure"
 > {
   return {
     onAddSymbol: (fx, fy) =>
@@ -84,11 +79,6 @@ export function menuCommands({
       const copies = duplicateAnnotations(visible, hit);
       dispatch(addAnnotations(copies));
       selectAnnotations(setSelection(copies.map((a) => a.id)));
-    },
-
-    onHideLetters: () => {
-      dispatch(setLettersEnabled(false));
-      selectAnnotations(emptySelection());
     },
 
     // Selecting alone never scrolls (right-click menu, design D18).

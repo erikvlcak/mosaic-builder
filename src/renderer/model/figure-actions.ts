@@ -104,7 +104,6 @@ export type FigureAction =
   | { type: "SET_LETTER_TEXT"; panelId: string; text: string }
   | { type: "SET_LETTER_PATTERN"; pattern: LetterPattern }
   | { type: "SET_GLOBAL_STYLE"; style: GlobalAnnoStyle }
-  | { type: "SET_LETTERS_ENABLED"; enabled: boolean }
   | {
       type: "SET_IMAGE_CALIBRATION";
       imageId: string;
@@ -286,10 +285,6 @@ export const setLetterPattern = (pattern: LetterPattern): FigureAction => ({
 export const setGlobalStyle = (style: GlobalAnnoStyle): FigureAction => ({
   type: "SET_GLOBAL_STYLE",
   style,
-});
-export const setLettersEnabled = (enabled: boolean): FigureAction => ({
-  type: "SET_LETTERS_ENABLED",
-  enabled,
 });
 export const setImageCalibration = (
   imageId: string,
@@ -946,18 +941,6 @@ function reduce(s: FigureState, a: FigureAction): FigureState {
       return sameValue(a.style, s.globalStyle)
         ? s
         : { ...s, globalStyle: a.style };
-    }
-
-    case "SET_LETTERS_ENABLED": {
-      const { letters } = s.globalStyle;
-      if (letters.enabled === a.enabled) return s;
-      return {
-        ...s,
-        globalStyle: {
-          ...s.globalStyle,
-          letters: { ...letters, enabled: a.enabled },
-        },
-      };
     }
 
     case "SET_IMAGE_CALIBRATION": {

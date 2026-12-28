@@ -636,9 +636,10 @@ select.input {
   row-gap: 6px;
 }
 
-/* Zoom is a VIEW control — it never mutates FigureState (see
-   zoom-no-dirty.test.ts), unlike every other ribbon group. Pushing it to the
-   far edge encodes that boundary and fills width that was otherwise dead.
+/* Zoom and the button of the right panel are about the VIEW — they never mutate
+   FigureState (see zoom-no-dirty.test.ts), unlike every other ribbon group.
+   Pushing them to the far edge encodes that boundary and fills width that was
+   otherwise dead.
    `margin-left: auto` collapses harmlessly if the row wraps. */
 .tool-group-end {
   margin-left: auto;
@@ -844,14 +845,16 @@ select.input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.folder-row-arrow {
+.folder-row-arrow,
+.settings-section-arrow {
   flex: none;
   width: 14px;
   height: 14px;
   color: var(--c-text-muted);
   transition: transform var(--t-fast);
 }
-.folder-row[aria-expanded="true"] .folder-row-arrow {
+.folder-row[aria-expanded="true"] .folder-row-arrow,
+.settings-section-title[aria-expanded="true"] .settings-section-arrow {
   transform: rotate(90deg);
 }
 .tree-used {
@@ -929,17 +932,109 @@ select.input {
   padding-bottom: 8px;
 }
 
-.checkbox-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--c-text);
-  cursor: pointer;
-  user-select: none;
+/* Figure settings (one place for settings, design D7) */
+
+.figure-settings {
+  flex: none;
+  box-sizing: border-box;
+  /* `.file-panel` and `widestPanel` leave room for it. */
+  width: 304px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
-.checkbox-row input[type="checkbox"] {
+.figure-settings-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--c-divider);
+}
+.figure-settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.settings-section {
+  border-bottom: 1px solid var(--c-divider);
+}
+.settings-section h3 {
+  margin: 0;
+}
+.settings-section-title {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px 8px 8px;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c-text);
+  text-align: left;
+  cursor: pointer;
+}
+.settings-section-title:hover {
+  background: var(--c-surface-sunken);
+}
+.settings-section-title:focus-visible {
+  outline-offset: -2px;
+}
+.settings-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 12px 14px;
+  font-size: 12px;
+}
+.settings-fields .field {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  font-size: 12px;
+}
+.settings-fields .field-label {
+  flex: none;
+  width: 80px;
+}
+.settings-fields .field > :is(select, .field-label + span) {
+  flex: 1;
+  min-width: 0;
+}
+/* Bold and Italic have no label: they start where the fields do. */
+.settings-fields > .seg {
+  margin-left: 88px;
+}
+/* Leaves the text beside it room for all of "#FFFFFF00". */
+.settings-fields .input-color ~ .btn {
+  padding: 5px 7px;
+}
+.settings-fields input[type="number"] {
+  width: 72px;
+}
+.settings-fields input[type="checkbox"] {
+  margin: 0;
   accent-color: var(--c-accent);
+}
+.settings-fields .btn[aria-disabled="true"] {
+  border-color: var(--c-border);
+  background: transparent;
+  color: var(--c-text-disabled);
+  cursor: not-allowed;
+}
+.field-with-unit {
+  color: var(--c-text-muted);
+}
+.settings-own {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .dialog-backdrop {
@@ -1354,7 +1449,7 @@ select.input {
   background: var(--c-divider);
 }
 
-/* Popover (STYLE ▸ Letters / Scale bar): a `.menu` panel that holds a form.
+/* Popover (the Export menu): a `.menu` panel that holds a form.
    Its wrapper is the `position: relative` anchor. */
 .popover {
   top: calc(100% + 4px);
@@ -1362,10 +1457,6 @@ select.input {
   padding: 12px;
   gap: 10px;
   overflow-y: auto;
-}
-
-.popover-title {
-  font-weight: 600;
 }
 
 .popover-anchor {
