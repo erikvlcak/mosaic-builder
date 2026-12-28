@@ -343,6 +343,7 @@ export const DocumentView = memo(function DocumentView({
     useState<PanelInteraction>(null);
   const focusedPanelId = focusedIdOf(panelInteraction);
   const [activeTool, setActiveTool] = useState<Tool>("select");
+  const [symbolId, setSymbolId] = useState(DEFAULT_SYMBOL_ID);
   const [nextBarLength, setNextBarLength] = useState<NewBarLength>({
     lengthValue: null,
     lengthUnit: "um",
@@ -828,8 +829,8 @@ export const DocumentView = memo(function DocumentView({
     [dispatch],
   );
 
-  // Placement tools are one-shot: the annotation layer returns to Select
-  // after a stamp commits. Stable so the memoized layer isn't re-rendered by
+  // Placement tools are one-shot: the annotation layer ends the tool after a
+  // stamp commits. Stable so the memoized layer isn't re-rendered by
   // a fresh inline closure on every parent render.
   const onToolAutoReturn = useCallback(() => setActiveTool("select"), []);
 
@@ -1388,7 +1389,7 @@ export const DocumentView = memo(function DocumentView({
     state,
     dispatch,
     hit,
-    symbolId: DEFAULT_SYMBOL_ID,
+    symbolId,
     wrapperRef,
     focusedPanelId,
     setPanelInteraction,
@@ -1758,10 +1759,13 @@ export const DocumentView = memo(function DocumentView({
                 />
               </ToolGroup>
               <span className="toolbar-divider" aria-hidden="true" />
-              <ToolGroup label="Annotate">
+              <ToolGroup label="Add">
                 <AnnotationToolbar
                   active={activeTool}
                   onChange={setActiveTool}
+                  symbolId={symbolId}
+                  onSymbolChange={setSymbolId}
+                  symbolStyle={state.globalStyle.symbols}
                 />
               </ToolGroup>
               <div className="tool-group tool-group-end">
@@ -1976,7 +1980,7 @@ export const DocumentView = memo(function DocumentView({
                     <AnnotationInteractionLayer
                       ref={annotationLayerRef}
                       activeTool={activeTool}
-                      symbolId={DEFAULT_SYMBOL_ID}
+                      symbolId={symbolId}
                       nextBarLength={nextBarLength}
                       onNextBarLengthChange={setNextBarLength}
                       figure={figure}

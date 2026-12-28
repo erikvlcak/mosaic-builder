@@ -79,6 +79,5 @@ describe("nothing opens beside the figure (one place for settings, design D1)", 
     fireEvent.click(tool);
     expect(tool.getAttribute("aria-pressed")).toBe("true");
     expect(beside()).toEqual(["Images"]);
-    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

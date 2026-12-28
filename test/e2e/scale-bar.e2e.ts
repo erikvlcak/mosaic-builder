@@ -149,6 +149,6 @@ it("measures a scale on the zoomed picture, then places the bar with Enter", asy
   await page.keyboard.press("Enter");
   await popover.waitFor({ state: "detached" });
   expect(
-    await page.getByTestId("anno-tool-select").getAttribute("aria-pressed"),
-  ).toBe("true");
+    await page.getByTestId("anno-tool-scalebar").getAttribute("aria-pressed"),
+  ).toBe("false");
 });

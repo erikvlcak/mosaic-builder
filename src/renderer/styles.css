@@ -1500,7 +1500,7 @@ select.input {
   background: var(--c-divider);
 }
 
-/* Popover (the Export menu): a `.menu` panel that holds a form.
+/* Popover (the Export menu, the symbol gallery): a `.menu` panel of controls.
    Its wrapper is the `position: relative` anchor. */
 .popover {
   top: calc(100% + 4px);
@@ -1510,9 +1510,17 @@ select.input {
   overflow-y: auto;
 }
 
+/* Symbol, in a row with the other tools. */
 .popover-anchor {
   position: relative;
   display: inline-flex;
+}
+.seg > .popover-anchor > .btn {
+  border-radius: 0;
+  border-right-width: 0;
+}
+.popover-anchor > .popover {
+  width: max-content;
 }
 
 /* A text-only button that reads as a link. */

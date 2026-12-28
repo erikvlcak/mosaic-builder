@@ -313,6 +313,34 @@ it("the selection follows a dragged picture and ends with what is gone", async (
   expect(await panels(page).count()).toBe(0);
 });
 
+it("one click closes the symbol gallery and places the pressed shape", async () => {
+  const page = await open([]);
+  const { p } = await toWindow(page);
+  const symbols = page.locator(
+    '[data-testid^="anno-hit-"]:not([data-testid*="letter"])',
+  );
+  const tool = page.getByRole("button", { name: "Symbol ▾", exact: true });
+  const gallery = page.getByRole("dialog", { name: "Choose a symbol" });
+  await tool.click();
+  await gallery.waitFor();
+  await page.mouse.click(...p(100, 500));
+  await gallery.waitFor({ state: "detached" });
+  expect(await symbols.count()).toBe(1);
+  expect(await tool.getAttribute("aria-pressed")).toBe("false");
+
+  // Enter opens it, and its keyup is over the shape that has the focus now.
+  await page.getByTestId("anno-tool-text").focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await gallery.locator("[aria-pressed=true]:focus").waitFor();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await gallery.waitFor({ state: "detached" });
+  expect(await tool.getAttribute("aria-pressed")).toBe("true");
+  await page.mouse.click(...p(300, 500));
+  await expect.poll(() => symbols.count()).toBe(2);
+});
+
 it("a tool ignores what is selected", async () => {
   const page = await open([label("t", 100, 100)]);
   await hitOf(page, "t").click();

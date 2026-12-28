@@ -176,8 +176,8 @@ it.each([
     fireEvent.click(screen.getByTestId("calibration-save"));
     expect(await savedBars()).toHaveLength(1);
     expect(
-      screen.getByTestId(`anno-tool-${tool}`).getAttribute("aria-pressed"),
-    ).toBe("true");
+      screen.getByTestId("anno-tool-scalebar").getAttribute("aria-pressed"),
+    ).toBe(String(tool === "scalebar"));
   },
 );
 

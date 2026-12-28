@@ -182,7 +182,7 @@ describe("a label that is still being typed", () => {
     startLabel("Control", [100, 100]);
     press(layer(), [600, 420]);
     expect(field()).toBeNull();
-    expect(tool("select").getAttribute("aria-pressed")).toBe("true");
+    expect(tool("text").getAttribute("aria-pressed")).toBe("false");
     expect(labels(await save())).toContain("Control 100,100");
   });
 

@@ -585,7 +585,7 @@ describe("Calibrate and Crop without a picture", () => {
     expect(windows()).toEqual([null, null]);
 
     // Calibrating from the menu must not place the bar asked for before.
-    fireEvent.click(screen.getByTestId("anno-tool-select"));
+    fireEvent.click(screen.getByTestId("anno-tool-scalebar"));
     choose("Calibrate scale…");
     const canvas = screen.getByTestId("calibration-canvas");
     fireEvent.click(canvas, { clientX: 1, clientY: 1 });

@@ -241,7 +241,7 @@ describe("a right-click on the canvas", () => {
     const annotations = () => screen.getAllByTestId(/^anno-hit-(?!letter)/);
     fireEvent.click(tool("symbol"));
     menuClick(screen.getByTestId("annotation-layer"), IMAGE, press);
-    expect(tool("select").getAttribute("aria-pressed")).toBe("true");
+    expect(tool("symbol").getAttribute("aria-pressed")).toBe("false");
     expect(annotations()).toHaveLength(2);
     expect(selected()).toEqual(["0-0"]);
   });
@@ -379,6 +379,35 @@ describe("a double-click on a label", () => {
     expect(anyMenu()!.contains(document.activeElement)).toBe(true);
     expect(focused()).toBe(field);
     expect(isFraming()).toBe(false);
+  });
+
+  it.each([
+    ["the label", "anno-hit-t1", 20],
+    ["the label and back again", "anno-hit-t1", 1],
+    ["a corner of a symbol", "anno-symbol-handle-br", 20],
+    ["its rotation handle", "anno-symbol-handle-rotate", 20],
+    ["a letter, which stays where it is", `anno-hit-${LETTER}`, 20],
+  ])("opens nothing when its second press drags %s", (_, testId, end) => {
+    fireEvent.pointerDown(screen.getByTestId("anno-hit-ring"));
+    fireEvent.pointerUp(screen.getByTestId("anno-hit-ring"));
+    const el = screen.getByTestId(testId);
+    const x = parseFloat(el.style.left) + 2;
+    const at = { button: 0, clientY: parseFloat(el.style.top) + 2 };
+    for (const path of [[], [20, end]]) {
+      fireEvent.pointerDown(el, { ...at, clientX: x });
+      for (const dx of path) {
+        fireEvent.pointerMove(el, { ...at, clientX: x + dx });
+      }
+      const release = { ...at, clientX: x + (path.at(-1) ?? 0) };
+      fireEvent.pointerUp(el, release);
+      fireEvent.click(el, release);
+    }
+    fireEvent.doubleClick(el, { ...at, clientX: x + end });
+    expect(opened()).toBeUndefined();
+    expect(isFraming()).toBe(false);
+
+    doubleClick(LETTER);
+    expect(opened()).toBe("Letter");
   });
 
   it("stands beside it, like that of a right-click", () => {

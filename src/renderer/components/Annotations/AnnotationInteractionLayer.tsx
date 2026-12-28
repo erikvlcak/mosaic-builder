@@ -192,8 +192,7 @@ interface Props {
   onOpenLabel?: (id: string) => void;
   /**
    * Placement tools are one-shot stamps: called after a placement commits
-   * (unless Shift was held at the placing click) so the parent returns the
-   * toolbar to Select.
+   * (unless Shift was held at the placing click) so the parent ends the tool.
    */
   onToolAutoReturn?: () => void;
   /**
@@ -624,8 +623,8 @@ export const AnnotationInteractionLayer = forwardRef<
       // Click-to-place, no drag-to-size: the four corner handles + rotation
       // handle take over after selection.
       dispatch(addAnnotation(newSymbol(c.fx, c.fy, symbolId, hit)));
-      // One-shot stamp: the tool returns to Select after placing (no
-      // auto-select of the new symbol). Shift+click keeps it armed for
+      // One-shot stamp: placing ends the tool (no auto-select of the new
+      // symbol). Shift+click keeps it armed for
       // stamping several in a row.
       if (!e.shiftKey) onToolAutoReturn?.();
       return;
