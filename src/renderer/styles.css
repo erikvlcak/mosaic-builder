@@ -1921,6 +1921,46 @@ main:has(.figure-settings) > .toast-tray {
   pointer-events: none;
 }
 
+/* It lies over the user's pictures, so it brings its own ground and shadow. */
+.anno-delete {
+  position: absolute;
+  z-index: 4;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--c-border-strong);
+  border-radius: 50%;
+  background: var(--c-surface);
+  color: var(--c-danger);
+  box-shadow: var(--sh-md);
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    background var(--t-fast),
+    border-color var(--t-fast),
+    color var(--t-fast);
+}
+.anno-delete svg {
+  /* A right-click has to hit the button, which knows its label. */
+  pointer-events: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.anno-delete:hover {
+  background: var(--c-danger);
+  border-color: var(--c-danger);
+  color: var(--c-surface);
+}
+.anno-delete:active {
+  transform: scale(0.94);
+}
+.anno-delete:focus-visible {
+  border-radius: 50%;
+}
+
 /* Spec 11: track-resize handles in GridCells. Transparent strip over the
    gutter line; tints on hover/active to communicate hit-area without
    distracting from the figure. */
@@ -1934,8 +1974,11 @@ main:has(.figure-settings) > .toast-tray {
   opacity: 0.4;
 }
 
-/* Spec 11: corner-resize handles on a single panel in editing mode. */
+/* What resizes a selected panel or symbol, and the disc that turns a symbol. */
 .corner-handle {
+  background: var(--c-accent);
+  border: 1px solid var(--c-surface);
+  border-radius: 2px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 .corner-handle:hover {

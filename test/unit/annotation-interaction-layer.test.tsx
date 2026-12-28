@@ -429,6 +429,47 @@ describe("AnnotationInteractionLayer: symbol creation + handles", () => {
     expect(screen.getByTestId("anno-symbol-handle-rotate")).toBeDefined();
   });
 
+  it.each([
+    ["in the middle", 100, 100, 60],
+    ["tiny", 100, 100, 8],
+    ["at the right edge", 170, 100, 60],
+    ["tiny at the right edge", 196, 100, 8],
+    ["at the top edge", 100, 30, 60],
+    ["half out of the top right corner", 195, 5, 60],
+    ["as wide as the figure", 100, 100, 200],
+    ["larger than the figure", 100, 100, 300],
+  ])(
+    "keeps the delete button of a symbol %s in view and off its handles",
+    (_where, x, y, sizePx) => {
+      setupSelectedSymbol(symAnno("sym-1", { x, y, sizePx }));
+      const boxOf = (id: string): Record<"x" | "y" | "w" | "h", number> => {
+        const { left, top, width, height } = screen.getByTestId(id).style;
+        const [bx, by, w, h] = [left, top, width, height].map(parseFloat);
+        return { x: bx!, y: by!, w: w!, h: h! };
+      };
+      const button = boxOf("anno-delete-chip");
+      expect(button.w).toBeGreaterThanOrEqual(24);
+      // The pane's padding is what can be seen around the 200 px figure.
+      expect(button.y).toBeGreaterThanOrEqual(-24);
+      expect(button.x).toBeGreaterThanOrEqual(-24);
+      expect(button.x + button.w).toBeLessThanOrEqual(224);
+      // Room to take hold of the symbol itself, however small it is.
+      const [tl, tr] = ["tl", "tr"].map((c) =>
+        boxOf(`anno-symbol-handle-${c}`),
+      );
+      expect(tr!.x - (tl!.x + tl!.w)).toBeGreaterThanOrEqual(12);
+      for (const name of ["tl", "tr", "bl", "br", "rotate"]) {
+        const handle = boxOf(`anno-symbol-handle-${name}`);
+        const isApart =
+          button.x >= handle.x + handle.w ||
+          handle.x >= button.x + button.w ||
+          button.y >= handle.y + handle.h ||
+          handle.y >= button.y + button.h;
+        expect(isApart, name).toBe(true);
+      }
+    },
+  );
+
   it("dragging the BR corner dispatches UPDATE_ANNOTATION with new sizePx", () => {
     const sym: SymbolAnnotation = {
       id: "sym-1",

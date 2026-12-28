@@ -73,3 +73,6 @@ export function isPressedByEnter(target: EventTarget | null): boolean {
       target.tabIndex >= 0)
   );
 }
+
+/** The size of a handle, of a panel and of a symbol, in CSS px. */
+export const HANDLE_PX = 12;
