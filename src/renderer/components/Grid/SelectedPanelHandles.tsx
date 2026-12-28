@@ -2,7 +2,7 @@ import * as React from "react";
 import { useRef } from "react";
 import type { Corner, GridLayout } from "../../model/grid-layout";
 import type { PanelRect } from "../../render/coords";
-import { isDrag } from "../../interaction/hit-test";
+import { HANDLE_PX, isDrag } from "../../interaction/hit-test";
 import { useSpaceHeld } from "../../interaction/InteractionContext";
 
 type OnResize = (
@@ -156,7 +156,7 @@ function CornerHandle({
     onCommit();
   }
 
-  const SIZE = 12;
+  const SIZE = HANDLE_PX;
   // Position relative to the container. The negative offsets put the handle
   // CENTERED on the panel's corner.
   const positions: Record<Corner, React.CSSProperties> = {
@@ -181,9 +181,6 @@ function CornerHandle({
         width: SIZE,
         height: SIZE,
         ...positions[corner],
-        background: "var(--c-accent)",
-        border: "1px solid var(--c-surface)",
-        borderRadius: 2,
         zIndex: 5,
         pointerEvents: "auto",
         touchAction: "none",

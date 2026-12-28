@@ -82,7 +82,7 @@ import {
   type HitFigure,
   type UserAnno,
 } from "../../interaction/figure-hit";
-import { isDrag } from "../../interaction/hit-test";
+import { HANDLE_PX, isDrag } from "../../interaction/hit-test";
 import { useSpaceHeld } from "../../interaction/InteractionContext";
 import {
   movePatch,
@@ -310,15 +310,22 @@ interface PendingText {
 // as a single pixel.
 const MIN_SYMBOL_DIM = 8;
 
-// Endpoint/corner handle size in CSS px (square hit-rect).
-const HANDLE_PX = 8;
-
 // How far from a symbol's middle its handles are at least, in CSS px, so that a
 // small symbol has room between them to be dragged by.
-const MIN_HANDLE_OFFSET_PX = 10;
+const MIN_HANDLE_OFFSET_PX = 12;
 
 // From the upper handles to the one that turns the symbol, in CSS px.
 const ROTATE_HANDLE_GAP_PX = 16;
+
+const DELETE_BUTTON_PX = 24;
+
+// From a label's corner to the delete button, in CSS px: sideways clear of the
+// corner handle, and up to the height of the one that turns the symbol.
+const DELETE_BUTTON_SIDE_GAP_PX = HANDLE_PX / 2 + 2;
+const DELETE_BUTTON_TOP_GAP_PX = ROTATE_HANDLE_GAP_PX - DELETE_BUTTON_PX / 2;
+
+// The padding of the canvas pane. Further out, a button would be cut off.
+const VISIBLE_MARGIN_PX = 24;
 
 // How long the scalebar error banner stays visible (ms).
 const SCALEBAR_ERROR_TTL_MS = 2500;
@@ -1229,7 +1236,7 @@ export const AnnotationInteractionLayer = forwardRef<
   // -------------------------------------------------------------------
 
   // Find the selected annotations. `selected` is the legacy "exactly one"
-  // value used by kind-specific handles + the delete chip; `selectedList`
+  // value used by kind-specific handles + the delete button; `selectedList`
   // is every annotation in the set, used for the group bbox.
   const selected: UserAnno | undefined =
     selectedAnnotationId !== null
@@ -1273,15 +1280,35 @@ export const AnnotationInteractionLayer = forwardRef<
       ? Math.max(MIN_HANDLE_OFFSET_PX, (selected.sizePx / 2) * figToCssX)
       : 0;
 
-  /** Above the top right corner, and clear of a small symbol's handles. */
-  function chipPosition(): { left: number; top: number } {
-    if (selectedBounds === null) return { left: -24, top: -22 };
-    const left = (selectedBounds.x + selectedBounds.w) * figToCssX - 24;
-    const top = selectedBounds.y * figToCssY - 22;
-    if (selected?.kind !== "symbol") return { left, top };
+  /**
+   * Outside the top right corner, or the top left one where the figure ends.
+   * It is beside the corner handle, not above it, so that it can come down at
+   * the figure's top edge without covering the handle.
+   */
+  function deleteButtonPosition(): { left: number; top: number } {
+    const b = selectedBounds ?? { x: 0, y: 0, w: 0, h: 0 };
+    const middle = (b.x + b.w / 2) * figToCssX;
+    const toSide = Math.max(handleOffset, (b.w / 2) * figToCssX);
+    const toTop = Math.max(handleOffset, (b.h / 2) * figToCssY);
+    const outward = DELETE_BUTTON_SIDE_GAP_PX + DELETE_BUTTON_PX;
+    const rightmost = cssW + VISIBLE_MARGIN_PX - DELETE_BUTTON_PX;
+    const beyondRight = middle + toSide + DELETE_BUTTON_SIDE_GAP_PX;
+    const beyondLeft = middle - toSide - outward;
+    // A label as wide as the figure has no room beyond either corner.
+    const withinRight = Math.min(rightmost, middle + toSide - outward);
+    const top =
+      (b.y + b.h / 2) * figToCssY -
+      toTop -
+      DELETE_BUTTON_TOP_GAP_PX -
+      DELETE_BUTTON_PX;
     return {
-      left: Math.max(left, selected.x * figToCssX + HANDLE_PX),
-      top: selected.y * figToCssY - handleOffset - 22,
+      left:
+        beyondRight <= rightmost
+          ? beyondRight
+          : beyondLeft >= -VISIBLE_MARGIN_PX
+            ? beyondLeft
+            : withinRight,
+      top: Math.max(-VISIBLE_MARGIN_PX, top),
     };
   }
 
@@ -1711,6 +1738,7 @@ export const AnnotationInteractionLayer = forwardRef<
             ).map(([corner, toRight, toBottom, cur]) => (
               <div
                 key={`symbol-handle-${corner}`}
+                className="corner-handle"
                 data-testid={`anno-symbol-handle-${corner}`}
                 data-handle-of={selected.id}
                 data-interactive="true"
@@ -1733,7 +1761,6 @@ export const AnnotationInteractionLayer = forwardRef<
                     HANDLE_PX / 2,
                   width: HANDLE_PX,
                   height: HANDLE_PX,
-                  background: "var(--c-accent)",
                   pointerEvents: "auto",
                   cursor: cur,
                   zIndex: 4,
@@ -1742,6 +1769,7 @@ export const AnnotationInteractionLayer = forwardRef<
             ))}
             {/* Rotation handle: a small disc above the top edge. */}
             <div
+              className="corner-handle"
               data-testid="anno-symbol-handle-rotate"
               data-handle-of={selected.id}
               data-interactive="true"
@@ -1760,8 +1788,7 @@ export const AnnotationInteractionLayer = forwardRef<
                   HANDLE_PX / 2,
                 width: HANDLE_PX,
                 height: HANDLE_PX,
-                borderRadius: HANDLE_PX,
-                background: "var(--c-accent)",
+                borderRadius: "50%",
                 pointerEvents: "auto",
                 cursor: "grab",
                 zIndex: 4,
@@ -1862,7 +1889,7 @@ export const AnnotationInteractionLayer = forwardRef<
         </div>
       )}
 
-      {/* Selected annotation: small "Delete" chip for discoverability. */}
+      {/* For who doesn't know the Delete key. */}
       {selected !== undefined && (
         <button
           type="button"
@@ -1878,21 +1905,18 @@ export const AnnotationInteractionLayer = forwardRef<
             dispatch(removeAnnotation(selected.id));
             onSelectionChange(clearSelection());
           }}
+          className="anno-delete"
           style={{
-            position: "absolute",
-            ...chipPosition(),
-            pointerEvents: "auto",
-            fontSize: 11,
-            padding: "1px 4px",
-            background: "var(--c-surface)",
-            border: "1px solid var(--c-danger)",
-            color: "var(--c-danger)",
-            cursor: "pointer",
-            zIndex: 4,
+            ...deleteButtonPosition(),
+            width: DELETE_BUTTON_PX,
+            height: DELETE_BUTTON_PX,
           }}
           title="Delete annotation (Del / Backspace)"
+          aria-label="Delete annotation"
         >
-          ×
+          <svg viewBox="0 0 12 12" width={12} height={12} aria-hidden="true">
+            <path d="M2 2 10 10M10 2 2 10" />
+          </svg>
         </button>
       )}
     </div>
