@@ -54,10 +54,12 @@ it("finishes a label by a click, and leaves the click and Undo to what they are 
   await page.keyboard.type("Drug A");
   await labels.first().click();
   await expect.poll(() => labels.count()).toBe(2);
-  const words = page
-    .getByTestId("properties-panel")
-    .getByLabel("Text", { exact: true });
-  await expect.poll(() => words.inputValue()).toBe("Control");
+  const isSelected = (name: string) =>
+    page
+      .getByRole("button", { name: `Text “${name}”`, exact: true })
+      .getAttribute("aria-pressed");
+  await expect.poll(() => isSelected("Control")).toBe("true");
+  expect(await isSelected("Drug A")).toBe("false");
 
   // The wheel over a number that has the caret changes nothing.
   await rows.click();
@@ -85,8 +87,9 @@ it("takes a label of several lines, and grows with it", async () => {
   await page.keyboard.press("Enter");
   await field.waitFor({ state: "detached" });
 
+  await page.getByTestId(/^anno-hit-(?!letter)/).dblclick();
   const words = page
-    .getByTestId("properties-panel")
+    .getByRole("dialog", { name: "Text" })
     .getByLabel("Text", { exact: true });
-  await expect.poll(() => words.inputValue()).toBe("Control\n  day 3");
+  expect(await words.inputValue()).toBe("Control\n  day 3");
 });

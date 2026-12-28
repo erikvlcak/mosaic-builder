@@ -268,6 +268,30 @@ describe("ColorField", () => {
   });
 });
 
+describe("a value that isn't one of the choices", () => {
+  it.each([
+    [null, "Mixed"],
+    ["Gill Sans", "Gill Sans"],
+  ])("a list with %s shows %s", (value, shown) => {
+    const options = [{ value: "Arial", label: "Arial" }];
+    render(
+      <SelectField<string>
+        label="Font"
+        value={value}
+        options={options}
+        onChange={() => {}}
+      />,
+    );
+    const list = screen.getByLabelText<HTMLSelectElement>("Font");
+    expect(list.selectedOptions[0]?.textContent).toBe(shown);
+  });
+
+  it("a color field without one color says Mixed", () => {
+    render(<ColorField label="Color" value={null} onChange={() => {}} />);
+    expect(screen.getByPlaceholderText("Mixed")).toBeTruthy();
+  });
+});
+
 describe("SelectField", () => {
   it("emits the chosen value", async () => {
     const onChange = vi.fn();

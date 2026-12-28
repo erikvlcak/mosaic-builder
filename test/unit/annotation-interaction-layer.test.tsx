@@ -43,7 +43,7 @@ import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { initialDefaultSymbolStyle } from "../../src/renderer/model/default-symbol-style";
 import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
 import { ScaleBarPopover } from "../../src/renderer/components/Annotations/ScaleBarPopover";
-import { LENGTH_UNITS } from "../../src/renderer/components/Properties/ScalebarAnnoForm";
+import { LENGTH_UNITS } from "../../src/renderer/components/Annotations/length-units";
 import { hitFigure, image, label } from "../helpers/figures";
 import { initialDefaultScalebarStyle } from "../../src/renderer/model/default-scalebar-style";
 
@@ -337,7 +337,7 @@ describe("AnnotationInteractionLayer: symbol creation + handles", () => {
     return { dispatch, onSelect };
   }
 
-  it("clicking the layer in symbol mode dispatches ADD_ANNOTATION with the picker's defaultSymbolStyle", () => {
+  it("clicking the layer in symbol mode dispatches ADD_ANNOTATION with the tool's style", () => {
     const { dispatch } = setupSymbolTool({
       symbolId: "shape-circle",
       fillMode: "outlined",

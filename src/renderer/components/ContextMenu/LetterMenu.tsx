@@ -1,6 +1,6 @@
 import { setLetterOverride } from "../../model/figure-actions";
+import { withLetterStyle, withLetterText } from "../../model/letter-override";
 import { labelForPattern } from "../../render/letters";
-import { withLetterStyle, withLetterText } from "../Properties/LetterAnnoForm";
 import { ColorField } from "../Properties/inputs/ColorField";
 import { TextField } from "../Properties/inputs/TextField";
 import type { MenuEnv } from "./DocumentMenu";

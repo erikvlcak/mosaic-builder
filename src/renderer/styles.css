@@ -413,60 +413,6 @@ select.input {
   color: var(--c-text-muted);
 }
 
-/* Properties-panel grouping. The panel was a flat stack of equal-weight
-   controls; these split it into named concepts so the eye can skip to one.
-   A rule separates groups instead of extra whitespace — at 300px wide,
-   whitespace alone reads as "unrelated", not "grouped". */
-
-.prop-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--c-divider);
-}
-/* The first section sits directly under the panel title, which already
-   provides separation — a second rule there would double up. */
-.prop-section:first-of-type {
-  padding-top: 0;
-  border-top: none;
-}
-.prop-section-label {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--c-text-faint);
-  user-select: none;
-}
-/* Read-only transform readout. Tabular numerals keep the values from
-   shifting horizontally as the user drags — a proportional font makes the
-   pan figures jitter on every pointermove. */
-.prop-readout {
-  margin: 0;
-  font-size: 11px;
-  color: var(--c-text-muted);
-  display: grid;
-  grid-template-columns: auto 1fr;
-  row-gap: 3px;
-  column-gap: 10px;
-  font-variant-numeric: tabular-nums;
-}
-.prop-readout dd {
-  margin: 0;
-}
-
-/* Trailing actions. Destructive work is pushed away from the controls above
-   so it can't be hit on the way past. */
-.prop-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 4px;
-  padding-top: 12px;
-  border-top: 1px solid var(--c-divider);
-}
-
 .surface-panel {
   background: var(--c-surface);
 }
@@ -983,24 +929,6 @@ select.input {
   padding-bottom: 8px;
 }
 
-/* Properties panel refinements */
-
-.props-title-block {
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--c-divider);
-}
-.props-title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--c-text);
-}
-.props-subtitle {
-  margin-top: 2px;
-  font-size: 11px;
-  color: var(--c-text-faint);
-}
-
 .checkbox-row {
   display: inline-flex;
   align-items: center;
@@ -1445,7 +1373,7 @@ select.input {
   display: inline-flex;
 }
 
-/* A text-only button that reads as a link (e.g. "Edit global letter style…"). */
+/* A text-only button that reads as a link. */
 .link-button {
   appearance: none;
   font: inherit;
@@ -1785,7 +1713,7 @@ select.input {
   }
 }
 
-/* Symbol gallery (properties panel) */
+/* Symbol gallery */
 .symbol-gallery {
   display: flex;
   flex-direction: column;

@@ -1,7 +1,6 @@
 import { useRef, type Dispatch } from "react";
 import type { FigureAction } from "../../model/figure-actions";
 import type { FigureState } from "../../model/figure-state";
-import type { Corner } from "../../model/global-style";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
 import { Popover } from "../Popover/Popover";
 import { LettersStylePopover } from "./LettersStylePopover";
@@ -16,8 +15,6 @@ interface Props {
   /** Which STYLE popover is open. The parent owns it, so one opens at a time. */
   open: StylePopoverId | null;
   onOpenChange: (next: StylePopoverId | null) => void;
-  /** See ScalebarStylePopover's `onCornerAll`. */
-  onScalebarCornerAll: (corner: Corner) => void;
 }
 
 /**
@@ -31,7 +28,6 @@ export function StyleControls({
   commit,
   open,
   onOpenChange,
-  onScalebarCornerAll,
 }: Props): JSX.Element {
   const lettersRef = useRef<HTMLButtonElement>(null);
   const scalebarRef = useRef<HTMLButtonElement>(null);
@@ -90,7 +86,6 @@ export function StyleControls({
             globalStyle={state.globalStyle}
             dispatch={dispatch}
             commit={commit}
-            onCornerAll={onScalebarCornerAll}
           />
         </Popover>
       </span>

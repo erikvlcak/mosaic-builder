@@ -35,25 +35,18 @@ beforeEach(async () => {
   await send("menu:open");
 });
 
-/** In the open menu, or else in Properties. */
 const field = () =>
-  within(menu() ?? document.body).getByLabelText<HTMLTextAreaElement>("Text", {
+  within(menu() as HTMLElement).getByLabelText<HTMLTextAreaElement>("Text", {
     selector: "textarea",
   });
 const write = (text: string) =>
   fireEvent.input(field(), { target: { value: text } });
-function selectLabel(): void {
-  fireEvent.pointerDown(screen.getByTestId("anno-hit-t1"), { button: 0 });
-  fireEvent.pointerUp(screen.getByTestId("anno-hit-t1"));
-}
-function clearInProperties(): void {
-  selectLabel();
-  field().focus();
-  write("");
-}
-function clearInMenu(): void {
+function openWindow(): void {
   openMenuOf("anno-hit-t1");
   act(() => field().focus());
+}
+function clear(): void {
+  openWindow();
   write("");
 }
 /** The native dialog takes the focus from the window, not from the field. */
@@ -76,54 +69,49 @@ const undo = () => fireEvent.click(screen.getByTestId("undo-btn"));
 const isShown = (id: string) => screen.queryByTestId(`anno-hit-${id}`) !== null;
 
 describe("a label cleared just before a save", () => {
-  describe.each([
-    ["in Properties", clearInProperties],
-    ["in its menu", clearInMenu],
-  ])("%s", (_, clear) => {
-    it.each(["menu:save", "menu:save-as"] as const)(
-      "isn't in the file of %s, waits for new words, and one Undo brings it back",
-      async (command) => {
-        clear();
-        await send(command);
-        expect(texts()).toEqual(["t2: hello"]);
-        expect(tabNames()).toEqual(["a.mosaic"]);
-        expect(document.activeElement).toBe(field());
-        undo();
-        expect(tabNames()).toEqual(["a.mosaic•"]);
-        await send("menu:save");
-        expect(texts(1)).toEqual(["t1: hello", "t2: hello"]);
-      },
-    );
-
-    it("takes new words after a save", async () => {
+  it.each(["menu:save", "menu:save-as"] as const)(
+    "isn't in the file of %s, waits for new words, and one Undo brings it back",
+    async (command) => {
       clear();
-      await send("menu:save");
-      write("new");
-      expect(tabNames()).toEqual(["a.mosaic•"]);
-      await send("menu:save");
-      expect(texts(1)).toEqual(["t1: new", "t2: hello"]);
-    });
-
-    it("isn't in the file after a switch to another app", async () => {
-      clear();
-      loseWindowFocus();
-      expect(isShown("t1")).toBe(true);
-      await send("menu:save");
+      await send(command);
       expect(texts()).toEqual(["t2: hello"]);
       expect(tabNames()).toEqual(["a.mosaic"]);
-    });
+      expect(document.activeElement).toBe(field());
+      undo();
+      expect(tabNames()).toEqual(["a.mosaic•"]);
+      await send("menu:save");
+      expect(texts(1)).toEqual(["t1: hello", "t2: hello"]);
+    },
+  );
+
+  it("takes new words after a save", async () => {
+    clear();
+    await send("menu:save");
+    write("new");
+    expect(tabNames()).toEqual(["a.mosaic•"]);
+    await send("menu:save");
+    expect(texts(1)).toEqual(["t1: new", "t2: hello"]);
   });
 
-  it("leaves no unsaved change when its field is left after a save", async () => {
-    clearInProperties();
+  it("isn't in the file after a switch to another app", async () => {
+    clear();
+    loseWindowFocus();
+    expect(isShown("t1")).toBe(true);
     await send("menu:save");
-    act(() => field().blur());
+    expect(texts()).toEqual(["t2: hello"]);
+    expect(tabNames()).toEqual(["a.mosaic"]);
+  });
+
+  it("leaves no unsaved change when its window is closed after a save", async () => {
+    clear();
+    await send("menu:save");
+    fireEvent.keyDown(field(), { key: "Escape" });
     expect(isShown("t1")).toBe(false);
     expect(tabNames()).toEqual(["a.mosaic"]);
   });
 
   it("isn't in the file when its tab is saved on close", async () => {
-    clearInProperties();
+    clear();
     const close = send("menu:close-tab");
     loseWindowFocus();
     await close;
@@ -134,7 +122,7 @@ describe("a label cleared just before a save", () => {
   it.each(["Save", "Close", "Close others"])(
     "isn't in the file when %s is chosen for a background tab",
     async (command) => {
-      clearInProperties();
+      clear();
       await send("menu:new");
       const [saved, front] = screen.getAllByRole("tab");
       fireEvent.contextMenu(command === "Close others" ? front! : saved!);
@@ -150,7 +138,7 @@ describe("a label cleared just before a save", () => {
 
   it("still waits for new words when the save is cancelled, and one Undo brings it back", async () => {
     saveProject.mockResolvedValue({ ok: false, reason: "canceled" });
-    clearInProperties();
+    clear();
     await send("menu:save-as");
     expect(isShown("t1")).toBe(true);
     expect(tabNames()).toEqual(["a.mosaic•"]);
@@ -164,7 +152,7 @@ describe("what counts as saved", () => {
   it("is what was written, not what was typed meanwhile", async () => {
     let finish: ((r: SaveProjectResult) => void) | undefined;
     saveProject.mockReturnValue(new Promise((done) => (finish = done)));
-    selectLabel();
+    openWindow();
     write("one");
     await send("menu:save");
     write("one two");

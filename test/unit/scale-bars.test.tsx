@@ -2,7 +2,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { MosaicApi } from "../../src/preload/api";
-import { unitsFor } from "../../src/renderer/components/Properties/ScalebarAnnoForm";
+import { unitsFor } from "../../src/renderer/components/Annotations/length-units";
 import type { ScaleBarAnnotation } from "../../src/renderer/model/annotations";
 import type { FigureState } from "../../src/renderer/model/figure-state";
 import {
@@ -13,7 +13,7 @@ import {
   stubBrowser,
 } from "../helpers/app";
 import { figureWithScaleBar } from "../helpers/figures";
-import { menu } from "../helpers/menus";
+import { menu, openMenuOf } from "../helpers/menus";
 
 /** 160 µm wide, in the first of four panels. */
 const FIGURE = figureWithScaleBar("/figs/cells.png", 800, 600);
@@ -66,7 +66,12 @@ function addScaleBarByMenu(): void {
 it("marks a panel whose scale bar is longer than its picture", async () => {
   await open(withLength(200));
   fireEvent.click(badge()!);
-  // The badge selects the bar, so that its length can be changed.
+  expect(
+    screen
+      .getByRole("button", { name: "Scale bar, 200 µm" })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+  openMenuOf("anno-hit-bar");
   const length = screen.getByLabelText<HTMLInputElement>("Length");
   expect(length.value).toBe("200");
   fireEvent.change(length, { target: { value: "150" } });
@@ -99,6 +104,24 @@ it("a calibration that was asked for a bar gives it a length that fits", async (
   const [bar] = (await savedBars()) as ScaleBarAnnotation[];
   expect(bar).toMatchObject({ kind: "scalebar", cornerOverride: "br" });
   expect(badge()).toBeNull();
+});
+
+it("the next bar is offered the length of the one before", async () => {
+  await open({ ...FIGURE, annotations: [] });
+  const place = (): HTMLInputElement => {
+    fireEvent.click(screen.getByTestId("anno-tool-scalebar"));
+    fireEvent.pointerDown(screen.getByTestId("annotation-layer"), {
+      button: 0,
+      clientX: 200,
+      clientY: 150,
+    });
+    const form = screen.getByRole("dialog", { name: "New scale bar" });
+    return within(form).getByLabelText("Length");
+  };
+  const length = place();
+  fireEvent.change(length, { target: { value: "40" } });
+  fireEvent.submit(length.closest("form")!);
+  expect(place().value).toBe("40");
 });
 
 it.each([
@@ -136,7 +159,7 @@ it("a bar in px on an image without a scale keeps to px", async () => {
     pool: [unscaled],
     annotations: [{ ...bar, lengthUnit: "px" }],
   });
-  fireEvent.pointerDown(screen.getByTestId("anno-hit-bar"), { button: 0 });
+  openMenuOf("anno-hit-bar");
   const unit = screen.getByLabelText<HTMLSelectElement>("Unit");
   expect(Array.from(unit.options, (o) => o.value)).toEqual(["px"]);
 });

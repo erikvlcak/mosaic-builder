@@ -1,7 +1,7 @@
 import type { ScaleBarAnnotation } from "../../model/annotations";
 import { updateAnnotation } from "../../model/figure-actions";
 import { withUnit } from "../../render/scalebar";
-import { unitsFor } from "../Properties/ScalebarAnnoForm";
+import { unitsFor } from "../Annotations/length-units";
 import { CornerField } from "../Properties/inputs/CornerField";
 import { NumberField } from "../Properties/inputs/NumberField";
 import { SelectField } from "../Properties/inputs/SelectField";

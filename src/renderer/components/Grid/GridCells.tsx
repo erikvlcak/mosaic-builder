@@ -292,7 +292,7 @@ function GridCellsImpl({
             return;
           }
           // Fires for empty panels too — they can't be dragged but still
-          // need "selected" focus for Unmerge / properties panel.
+          // need "selected" focus for Unmerge and the keys.
           onPanelClick(panel.id);
         }
 

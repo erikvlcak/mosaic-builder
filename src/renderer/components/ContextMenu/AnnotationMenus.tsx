@@ -8,10 +8,10 @@ import { bulkUpdateAnnos, updateAnnotation } from "../../model/figure-actions";
 import { GLYPHS } from "../../platform/shortcuts";
 import { canFillSymbol } from "../../symbols/library";
 import { SYMBOL_SIZE_LIMITS, TEXT_SIZE_LIMITS } from "../../model/annotations";
-import { commonColor } from "../Properties/MultiAnnoForm";
 import { BoldItalicButtons } from "../Properties/inputs/BoldItalicButtons";
 import { ColorField } from "../Properties/inputs/ColorField";
 import { TextField } from "../Properties/inputs/TextField";
+import { commonColor } from "./common-values";
 import { useMenu } from "./ContextMenu";
 import type { MenuEnv } from "./DocumentMenu";
 import {

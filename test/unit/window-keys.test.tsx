@@ -10,6 +10,7 @@ import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import { App } from "../../src/renderer/App";
 import { projectOf, stubApi, stubBrowser } from "../helpers/app";
 import { image } from "../helpers/figures";
+import { chooseForPanel } from "../helpers/menus";
 
 /** 2 × 2, with a cropped and zoomed picture at the top left. */
 const FIGURE = ((): FigureState => {
@@ -54,9 +55,8 @@ const transform = async () => (await figure()).panels[0]!.transform!;
 
 const panel = () => screen.getByTestId("panel-0-0");
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
-const properties = () => within(screen.getByTestId("properties-panel"));
-const isSelected = () =>
-  properties().queryByRole("button", { name: "Crop…" }) !== null;
+const stop = () => screen.getAllByRole("option")[0]!;
+const isSelected = () => stop().getAttribute("aria-selected") === "true";
 const isFraming = () => screen.queryByText(/^Framing/) !== null;
 
 /** On what has the focus, as the browser does it. */
@@ -76,10 +76,9 @@ function click(el: HTMLElement): void {
 const WINDOWS = ["Crop image", "Calibrate scale"] as const;
 type Title = (typeof WINDOWS)[number];
 const openWindow = (title: Title) =>
-  click(
-    properties().getByRole("button", {
-      name: title === "Crop image" ? "Crop…" : /^Calibrate/,
-    }),
+  chooseForPanel(
+    panel(),
+    title === "Crop image" ? "Crop…" : "Calibrate scale…",
   );
 const shown = (title: Title) =>
   screen.queryByTestId(
@@ -93,14 +92,15 @@ describe.each(WINDOWS)("with the window %s open", (title) => {
   });
 
   it("it is announced, has the focus, and gives it back", () => {
+    fireEvent.click(within(shown(title)!).getByText("Cancel"));
+    act(() => stop().focus());
+    openWindow(title);
     const el = shown(title)!;
     expect(screen.getByRole("dialog", { name: title })).toBe(el);
     expect(el.contains(document.activeElement)).toBe(true);
     fireEvent.click(within(el).getByText("Cancel"));
     expect(shown(title)).toBeNull();
-    expect(
-      properties().getByText(/^(Crop…|Calibrate)/, { selector: ":focus" }),
-    ).toBeDefined();
+    expect(document.activeElement).toBe(stop());
   });
 
   it.each(["0", "r", "h", "v", "Delete", "Backspace"])(
@@ -210,11 +210,11 @@ describe("while framing", () => {
   });
 
   it("Enter presses the button that has the focus", () => {
-    const crop = properties().getByRole("button", { name: "Crop…" });
-    act(() => crop.focus());
-    expect(fireEvent.keyDown(crop, { key: "Enter" })).toBe(true);
+    const save = screen.getByTestId("save-project");
+    act(() => save.focus());
+    expect(fireEvent.keyDown(save, { key: "Enter" })).toBe(true);
     expect(isFraming()).toBe(true);
-    act(() => crop.blur());
+    act(() => save.blur());
     key("Enter");
     expect(isFraming()).toBe(false);
   });

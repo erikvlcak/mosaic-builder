@@ -9,7 +9,7 @@ import { toMosaicFile } from "../../src/renderer/model/serialize";
 import { CANVAS, image } from "../helpers/figures";
 import { pixelsOf } from "../helpers/image-pixels";
 import { tempDir } from "../helpers/temp-dir";
-import { testedApp } from "../helpers/tested-app";
+import { setFit, testedApp } from "../helpers/tested-app";
 
 const at = tempDir("framing");
 const { start, chooseFromMenu, answerDialogs } = testedApp(() =>
@@ -86,7 +86,7 @@ it("keeps a picture in its panel, however it is scrolled and laid out", async ()
   expect(await redPart("one.png", 1)).toBe(1);
 
   // In Fit, half of it stays in sight. It is 0.73 of the panel wide.
-  await page.getByLabel("Fit", { exact: true }).selectOption("contain");
+  await setFit(page, panel, "Fit");
   await panel.dblclick();
   await page.mouse.wheel(5000, 0);
   await page.keyboard.press("Escape");

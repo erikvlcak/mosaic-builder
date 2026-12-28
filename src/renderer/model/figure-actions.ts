@@ -1279,7 +1279,7 @@ function patched(a: Annotation, patch: Record<string, unknown>): Annotation {
 
 /**
  * Per-kind allowlist of mutable patch keys for BULK_UPDATE_ANNOS. We keep
- * this narrow on purpose: bulk forms only ever expose style fields that are
+ * this narrow on purpose: bulk edits only ever set style fields that are
  * unambiguous across multiple selected annos (color, stroke, font, size).
  * Geometry fields (x/y/w/h, panelId, anchors) and identity (id, kind) are
  * excluded — bulk *drag* goes through individual UPDATE_ANNOTATION dispatches

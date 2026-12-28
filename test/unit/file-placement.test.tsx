@@ -209,19 +209,19 @@ describe("dragging files from the tree", () => {
     expect(await over(screen.getByTestId("anno-hit-t"), [101, 101])).toBe(
       "copy",
     );
-    // A gutter, and a panel's place that the properties lie over.
+    // A gutter, and a panel's place that the hint bar lies over.
     expect(await over(screen.getByTestId("annotation-layer"), [400, 100])).toBe(
       "none",
     );
-    const properties = screen.getByTestId("properties-panel");
-    expect(await over(properties, CENTRES["0-1"]!)).toBe("none");
+    const hintBar = screen.getByTestId("hint-bar");
+    expect(await over(hintBar, CENTRES["0-1"]!)).toBe("none");
 
     const drag = dragFrom(fileRow("a.png"));
     await drag.over(panel("0-1"), CENTRES["0-1"]!);
     expect(isTarget("0-1")).toBe(true);
     await drag.leave(panel("0-1"));
     expect(isTarget("0-1")).toBe(false);
-    await drag.drop(properties, CENTRES["0-1"]!);
+    await drag.drop(hintBar, CENTRES["0-1"]!);
     expect(treeLines()).toEqual(["pics", "a.png"]);
     await dragFrom(fileRow("a.png")).drop(handle, [393, 293]);
     expect(treeLines()).toEqual(["pics", "a.png✓"]);

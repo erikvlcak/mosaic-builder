@@ -24,7 +24,6 @@ function Harness({
         commit={{ markDirty: vi.fn(), flush: vi.fn() }}
         open={open}
         onOpenChange={setOpen}
-        onScalebarCornerAll={vi.fn()}
       />
       <div data-testid="canvas">Canvas</div>
     </div>

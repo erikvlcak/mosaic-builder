@@ -41,8 +41,6 @@ const stops = () =>
     "option",
   );
 const focused = () => document.activeElement?.getAttribute("aria-label");
-const title = () =>
-  screen.getByTestId("properties-panel").querySelector("h2, h3")?.textContent;
 const selected = () =>
   stops()
     .filter((stop) => stop.getAttribute("aria-selected") === "true")
@@ -158,7 +156,6 @@ describe("labels by keyboard (F-5.29)", () => {
   it("are stops of the Tab key, each of which selects its label", async () => {
     await open();
     tabTo(stopOf("Text “hello”", 1));
-    expect(title()).toBe("Text annotation");
     expect(screen.getByTestId("anno-selection-chrome-high")).toBeTruthy();
     expect(stopOf("Text “hello”", 1).getAttribute("aria-pressed")).toBe("true");
     expect(stopOf("Text “hello”", 0).getAttribute("aria-pressed")).toBe(
@@ -178,19 +175,36 @@ describe("labels by keyboard (F-5.29)", () => {
     expect(spot("low")).toEqual([x, y]);
   });
 
+  it("move in a step of their own when another one was moved just before", async () => {
+    await open();
+    const start = [spot("low"), spot("high")];
+    tabTo(stopOf("Text “hello”", 0));
+    press("ArrowRight");
+    const moved = spot("low");
+    tabTo(stopOf("Text “hello”", 1));
+    press("ArrowRight");
+    undo();
+    expect([spot("low"), spot("high")]).toEqual([moved, start[1]]);
+    undo();
+    expect([spot("low"), spot("high")]).toEqual(start);
+  });
+
   it("a scale bar goes to the corner in that direction", async () => {
     await open(figureWithScaleBar("/figs/cells.png", 200, 100));
     tabTo(stopOf("Scale bar, 50 µm"));
-    const pressedCorner = () =>
-      screen
-        .getAllByRole("button", { pressed: true })
-        .map((el) => el.getAttribute("aria-label") ?? el.textContent)
-        .find((name) => /left|right/i.test(name ?? ""));
-    const before = pressedCorner();
+    /** As its window has it. */
+    function corner(): string | null {
+      press("Enter");
+      const pressed = within(menu() as HTMLElement).getByRole("button", {
+        pressed: true,
+      });
+      press("Escape");
+      return pressed.getAttribute("aria-label");
+    }
+    expect(corner()).toBe("Bottom-right");
     press("ArrowUp");
     press("ArrowLeft");
-    expect(before).not.toBe(pressedCorner());
-    expect(pressedCorner()).toMatch(/top.left/i);
+    expect(corner()).toBe("Top-left");
   });
 
   it("open their window with Enter, which types nothing, and get the focus back", async () => {

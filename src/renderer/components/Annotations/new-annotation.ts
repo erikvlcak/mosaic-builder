@@ -195,7 +195,7 @@ export function newScaleBar(
   const imageId = imageContextOf(panelId, hit)?.imageId;
   if (imageId === undefined || length === null) return null;
   const { figure } = hit;
-  const wanted = style.cornerOverride ?? figure.globalStyle.scalebar.corner;
+  const wanted = figure.globalStyle.scalebar.corner;
   return {
     id: newAnnoId(),
     kind: "scalebar",

@@ -14,7 +14,14 @@ import {
 } from "../../src/renderer/model/figure-state";
 import { openInApp, stubBrowser } from "../helpers/app";
 import * as figures from "../helpers/figures";
-import { control, item, menu, openMenuOf, renderMenu } from "../helpers/menus";
+import {
+  chooseForPanel,
+  control,
+  item,
+  menu,
+  openMenuOf,
+  renderMenu,
+} from "../helpers/menus";
 
 // Read once on import, for the glyph of the Delete key.
 vi.hoisted(() =>
@@ -148,7 +155,7 @@ describe("the items and their undo steps", () => {
     expect(shown()).toMatchObject({ text: "hello" });
   });
 
-  it("keeps a label without words, as the sidebar does", () => {
+  it("keeps a label without words while its window is open", () => {
     open(label("t1"));
     type("");
     expect(shown()).toMatchObject({ id: "t1", text: "" });
@@ -166,6 +173,11 @@ describe("the items and their undo steps", () => {
     expect(shown()).toMatchObject({ italic: true, sizePt: 12 });
     undo();
     expect(shown()).toMatchObject({ italic: false });
+  });
+
+  it("shows a whole number for a symbol that grew with its picture", () => {
+    open({ ...symbol("shape-square"), sizePx: 29.743589743 });
+    expect(inMenu("input[aria-label=Size]").value).toBe("30");
   });
 
   it("restyles a symbol", () => {
@@ -262,14 +274,8 @@ describe("Duplicate and Delete in the app", () => {
   });
 
   it("Duplicate leaves out a label on a hidden panel", () => {
-    const [backdrop] = screen.getAllByTestId(/^annotation-backdrop/);
-    const clickPanel = () => {
-      const at = { clientX: 700, clientY: 200 };
-      fireEvent.pointerDown(backdrop!, at);
-      fireEvent.pointerUp(backdrop!, at);
-    };
-    clickPanel();
-    fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+    const panel = screen.getByTestId("panel-0-1");
+    chooseForPanel(panel, "Hide panel");
     press("z");
     select("t1", "t3");
     press("z", true);
@@ -277,8 +283,7 @@ describe("Duplicate and Delete in the app", () => {
     openMenu("t1");
     fireEvent.click(item("Duplicate"));
     const [copy] = selected();
-    clickPanel();
-    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    chooseForPanel(panel, "Show panel");
     expect(labels()).toEqual(["t1", "t2", "t3", copy]);
   });
 

@@ -29,6 +29,7 @@ import type {
 } from "../../src/preload/api";
 import { basename } from "../../src/renderer/basename";
 import { dropFiles, filePanel, stubBrowser } from "../helpers/app";
+import { chooseForPanel, control, isGray } from "../helpers/menus";
 
 class FakeBitmap {
   closed = false;
@@ -445,8 +446,10 @@ describe("opening a project", () => {
       expect(painted()).toContain(bitmap);
 
       // The mark that makes a load clean must not outlive it.
-      fireEvent.click(screen.getAllByTestId("panel-0-0").at(-1)!);
-      press("Remove from panel");
+      chooseForPanel(
+        screen.getAllByTestId("panel-0-0").at(-1)!,
+        "Remove from panel",
+      );
       expect([activeTab(), canUndo()]).toEqual(["fig.mosaic•", true]);
     },
   );
@@ -512,47 +515,51 @@ describe("Calibrate and Crop without a picture", () => {
     screen.queryByTestId("calibration-modal"),
     screen.queryByTestId("crop-modal"),
   ];
+  const choose = (name: string) =>
+    chooseForPanel(screen.getByTestId("panel-0-0"), name);
+  function clickWithScaleBarTool(): void {
+    fireEvent.click(screen.getByTestId("anno-tool-scalebar"));
+    fireEvent.pointerDown(screen.getByTestId("annotation-layer"), {
+      button: 0,
+      clientX: 50,
+      clientY: 50,
+    });
+  }
 
   it.each(["Calibrate scale…", "Crop…"])(
-    "%s says the image is still loading, and opens nothing later",
-    async (button) => {
+    "%s is gray while the image loads, and opens nothing later",
+    async (name) => {
       drawApp();
       await addToPanel("cells.png");
-      press(button);
-      const toast = screen.getByText("cells.png is still loading.");
-      expect(toast.closest(".toast--info")).not.toBeNull();
+      choose(name);
+      expect(isGray(control(name))).toBe(true);
       expect(windows()).toEqual([null, null]);
 
       await answer(0);
       expect(windows()).toEqual([null, null]);
-      press(button);
+      choose(name);
       expect(windows().filter((w) => w !== null)).toHaveLength(1);
     },
   );
 
-  it.each([
-    ["Calibrate scale…", "unreadable"],
-    ["Calibrate scale…", "missing"],
-    ["Crop…", "unreadable"],
-    ["Crop…", "missing"],
-  ] as const)(
-    "%s says it can't read an image that is %s",
-    async (button, reason) => {
+  it.each(["unreadable", "missing"] as const)(
+    "the scale bar tool says it can't read an image that is %s",
+    async (reason) => {
       drawApp();
       await addToPanel("cells.png");
       await answer(0, { ok: false, reason, message: "why" });
-      press(button);
+      clickWithScaleBarTool();
       const toast = screen.getByText("Can't read cells.png.");
       expect(toast.closest(".toast--error")).not.toBeNull();
       expect(windows()).toEqual([null, null]);
     },
   );
 
-  it("the crop badge answers like the Crop button", async () => {
+  it("the crop badge says the image is still loading, and opens nothing later", async () => {
     drawApp();
     await addToPanel("cells.png");
     await answer(0);
-    press("Crop…");
+    choose("Crop…");
     fireEvent.change(screen.getByTestId("crop-aspect"), {
       target: { value: "4:3" },
     });
@@ -563,7 +570,8 @@ describe("Calibrate and Crop without a picture", () => {
     redo();
 
     fireEvent.click(screen.getByTestId("crop-badge-0-0"));
-    expect(screen.getByText("cells.png is still loading.")).toBeDefined();
+    const toast = screen.getByText("cells.png is still loading.");
+    expect(toast.closest(".toast--info")).not.toBeNull();
     await answer(1);
     expect(windows()).toEqual([null, null]);
   });
@@ -571,19 +579,14 @@ describe("Calibrate and Crop without a picture", () => {
   it("the scale bar tool leaves nothing pending", async () => {
     drawApp();
     await addToPanel("cells.png");
-    fireEvent.click(screen.getByTestId("anno-tool-scalebar"));
-    fireEvent.pointerDown(screen.getByTestId("annotation-layer"), {
-      button: 0,
-      clientX: 50,
-      clientY: 50,
-    });
+    clickWithScaleBarTool();
     expect(screen.getByText("cells.png is still loading.")).toBeDefined();
     await answer(0);
     expect(windows()).toEqual([null, null]);
 
-    // Calibrating by the button must not place the bar asked for before.
+    // Calibrating from the menu must not place the bar asked for before.
     fireEvent.click(screen.getByTestId("anno-tool-select"));
-    press("Calibrate scale…");
+    choose("Calibrate scale…");
     const canvas = screen.getByTestId("calibration-canvas");
     fireEvent.click(canvas, { clientX: 1, clientY: 1 });
     fireEvent.click(canvas, { clientX: 15, clientY: 1 });
@@ -596,11 +599,11 @@ describe("Calibrate and Crop without a picture", () => {
 
   it.each(["Calibrate scale…", "Crop…"])(
     "an open %s window keeps its image, whatever Undo is asked for",
-    async (button) => {
+    async (name) => {
       drawApp();
       await addToPanel("cells.png");
       await answer(0);
-      press(button);
+      choose(name);
       expect(windows().filter((w) => w !== null)).toHaveLength(1);
 
       undo();
@@ -665,7 +668,6 @@ describe("Frame mode when the picture goes", () => {
     await answer(1, { ok: false, reason: "unreadable", message: "why" });
     expect(mode()).toBe("selected");
     expect(hint()).not.toContain("frame");
-    expect(screen.queryByText(/pan & zoom/)).toBeNull();
     expect(screen.getByTestId("panel-0-0").draggable).toBe(true);
   });
 
@@ -674,12 +676,8 @@ describe("Frame mode when the picture goes", () => {
     await addToPanel("cells.png");
     await answer(0);
     expect(hint()).toContain("Double-click to frame");
-    expect(screen.getByText(/double-click panel to pan & zoom/)).toBeDefined();
-    fireEvent.change(screen.getByLabelText("Fit"), {
-      target: { value: "stretch" },
-    });
+    chooseForPanel(screen.getByTestId("panel-0-0"), "Stretch");
     expect(hint()).toContain("Stretch can't be framed, Fit and Fill can");
-    expect(screen.queryByText(/double-click panel/)).toBeNull();
   });
 });
 

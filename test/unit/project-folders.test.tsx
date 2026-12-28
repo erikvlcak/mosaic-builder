@@ -176,9 +176,9 @@ describe("a saved project", () => {
       nextProject(folders, unplaced, `/${tabs}.mosaic`);
       await chooseInMenu("menu:open");
       expect(screen.getAllByRole("tab")).toHaveLength(tabs);
-      // It shows only while the project has no image.
-      expect(screen.getAllByTestId("getting-started")).toHaveLength(tabs);
       expect(isUnsaved()).toBe(false);
+      await chooseInMenu("menu:save");
+      expect(saveProject.mock.lastCall![0].file.state.pool).toEqual([]);
     }
   });
 

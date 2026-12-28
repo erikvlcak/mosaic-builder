@@ -76,8 +76,10 @@ it("the middle of an empty panel moves the view, and opens one picker", async ()
 
   // The second click of this one meets the panel that the first has restored.
   const box = (await page.getByTestId("panel-0-0").boundingBox())!;
-  await page.mouse.click(box.x + box.width - 10, box.y + box.height - 10);
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.mouse.click(box.x + box.width - 10, box.y + box.height - 10, {
+    button: "right",
+  });
+  await page.getByRole("menuitem", { name: "Delete panel" }).click();
   await page.mouse.dblclick(...(await middleOf(page, "hole-0-0")));
   await page.getByTestId("panel-0-0").waitFor();
   await page.waitForTimeout(300);

@@ -5,8 +5,8 @@
  * when nothing changes, letting React effects skip.
  *
  * The annotation layer treats a 1-element set the same as the legacy
- * single-id selection — properties panel, chrome, drag-to-move all work
- * unchanged for `size === 1`. Multi-select only kicks in past that.
+ * single-id selection — chrome and drag-to-move work unchanged for
+ * `size === 1`. Multi-select only kicks in past that.
  */
 
 const EMPTY_SELECTION: ReadonlySet<string> = new Set();
@@ -71,19 +71,4 @@ export function toggleInSelection(
 
 export function setSelection(ids: Iterable<string>): ReadonlySet<string> {
   return new Set(ids);
-}
-
-export function unionSelection(
-  selection: ReadonlySet<string>,
-  ids: Iterable<string>,
-): ReadonlySet<string> {
-  const next = new Set(selection);
-  let changed = false;
-  for (const id of ids) {
-    if (!next.has(id)) {
-      next.add(id);
-      changed = true;
-    }
-  }
-  return changed ? next : selection;
 }

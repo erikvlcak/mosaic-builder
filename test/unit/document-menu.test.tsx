@@ -26,7 +26,7 @@ import {
   stubBrowser,
 } from "../helpers/app";
 import { hitFigure, image, label } from "../helpers/figures";
-import { item, menu as anyMenu } from "../helpers/menus";
+import { chooseForPanel, item, menu as anyMenu } from "../helpers/menus";
 
 // Read once on import: only a Mac takes Ctrl+click for a right-click.
 vi.hoisted(() =>
@@ -487,8 +487,7 @@ describe("Shift+F10", () => {
 
   it("does nothing in a text field or below a dialog", () => {
     expect(shiftF10(screen.getByLabelText("Gutter (pixels)"))).toBe(true);
-    fireEvent.click(panel("0-0"));
-    fireEvent.click(screen.getByText("Crop…"));
+    chooseForPanel(panel("0-0"), "Crop…");
     expect(screen.getByText("Crop image")).toBeTruthy();
     expect(shiftF10()).toBe(true);
     expect(menu()).toBeNull();

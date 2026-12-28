@@ -9,7 +9,7 @@ import { toMosaicFile } from "../../src/renderer/model/serialize";
 import { CANVAS, image } from "../helpers/figures";
 import { pixelsOf } from "../helpers/image-pixels";
 import { tempDir } from "../helpers/temp-dir";
-import { testedApp } from "../helpers/tested-app";
+import { setFit, testedApp } from "../helpers/tested-app";
 
 const at = tempDir("labels");
 const { start, chooseFromMenu, answerDialogs } = testedApp(() =>
@@ -107,18 +107,13 @@ it("stay on their picture, and are hidden while their spot is out of view", asyn
   expect(right).toBeLessThan(0.497);
 
   // Filled, the panel shows the middle of the picture only.
-  const note = page.getByTestId("labels-out-of-view");
-  await page.getByLabel("Fit", { exact: true }).selectOption("cover");
-  await note.waitFor();
-  expect(await labels.count()).toBe(0);
+  await setFit(page, white, "Fill");
+  await expect.poll(() => labels.count()).toBe(0);
   const [none] = await exported("filled.png");
   expect(none).toBe(1);
 
   await page.getByTestId("undo-btn").click();
-  await note.waitFor({ state: "detached" });
-  await labels.first().click();
+  await expect.poll(() => labels.count()).toBe(1);
   await page.getByTestId("redo-btn").click();
   await expect.poll(() => labels.count()).toBe(0);
-  // It was selected, but nobody sees what Delete would take out.
-  await note.waitFor();
 });

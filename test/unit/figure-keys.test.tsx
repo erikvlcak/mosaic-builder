@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { MosaicApi } from "../../src/preload/api";
 import {
   initialFigureState,
@@ -52,7 +52,6 @@ async function figure(): Promise<FigureState> {
 const first = async () => (await figure()).panels[0]!;
 
 const panel = (at = "0-0") => screen.getByTestId(`panel-${at}`);
-const properties = () => within(screen.getByTestId("properties-panel"));
 const isFraming = () => screen.queryByTestId("frame-chrome") !== null;
 const isPanning = () => screen.queryByText(/^Panning/) !== null;
 const canRedo = () =>
@@ -127,14 +126,9 @@ describe("Space", () => {
 });
 
 describe("after a click on a control that takes no text", () => {
-  const fit = () => properties().getByLabelText<HTMLElement>("Fit");
-
-  it.each([
-    ["Outer gutter", outerGutter],
-    ["Fit", fit],
-  ])("%s, the keys act on the selected picture", async (_, control) => {
+  it("the keys act on the selected picture", async () => {
     click(panel());
-    click(control());
+    click(outerGutter());
     keyDown("r");
     expect((await first()).transform!.rotation).toBe(90);
     keyDown("Enter");
@@ -147,13 +141,18 @@ describe("after a click on a control that takes no text", () => {
     expect((await first()).imageId).toBeUndefined();
   });
 
-  it("a list that was reached with Tab keeps its keys", async () => {
+  it("a list keeps its keys only when it was reached with Tab", async () => {
     click(panel());
-    tabTo(fit());
+    click(screen.getByTestId("style-letters-btn"));
+    const list = screen.getByLabelText("Pattern");
+    click(list);
+    keyDown("r");
+    expect((await first()).transform!.rotation).toBe(90);
+    tabTo(list);
     keyDown("r");
     keyDown("Enter");
     expect(isFraming()).toBe(false);
-    expect((await first()).transform!.rotation).toBe(0);
+    expect((await first()).transform!.rotation).toBe(90);
   });
 });
 
@@ -175,7 +174,12 @@ describe("with a label selected", () => {
   it("a click on a picture selects the picture alone", async () => {
     clickLabel();
     click(panel("0-1"));
-    expect(properties().getByText("Selected panel")).toBeDefined();
+    expect(
+      screen.getByRole("option", { selected: true }).getAttribute("aria-label"),
+    ).toMatch(/^Panel B/);
+    expect(
+      screen.queryByRole("button", { name: /^Text “/, pressed: true }),
+    ).toBeNull();
     keyDown("r");
     keyDown("Delete");
     const { panels, annotations } = await figure();

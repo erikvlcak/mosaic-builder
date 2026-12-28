@@ -4,11 +4,7 @@ import {
   setGlobalStyle,
   setScalebarCornerAll,
 } from "../../model/figure-actions";
-import type {
-  Corner,
-  GlobalAnnoStyle,
-  ScaleBarStyle,
-} from "../../model/global-style";
+import type { GlobalAnnoStyle, ScaleBarStyle } from "../../model/global-style";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
 import { NumberField } from "../Properties/inputs/NumberField";
 import { ColorField } from "../Properties/inputs/ColorField";
@@ -20,12 +16,6 @@ interface Props {
   globalStyle: GlobalAnnoStyle;
   dispatch: Dispatch<FigureAction>;
   commit: FieldCommit;
-  /**
-   * Called after "Corner (all bars)" moves the placed bars, so the Scale
-   * tool's picker (session state outside FigureState) follows and the next
-   * bar lands in the same corner.
-   */
-  onCornerAll: (corner: Corner) => void;
 }
 
 /**
@@ -36,7 +26,6 @@ export function ScalebarStylePopover({
   globalStyle,
   dispatch,
   commit,
-  onCornerAll,
 }: Props): JSX.Element {
   const bar = globalStyle.scalebar;
 
@@ -92,7 +81,6 @@ export function ScalebarStylePopover({
         onChange={(corner) => {
           dispatch(setScalebarCornerAll(corner));
           commit.flush();
-          onCornerAll(corner);
         }}
       />
       <NumberField

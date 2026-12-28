@@ -180,11 +180,8 @@ describe("new annotations", () => {
       expect(bar({}, state).cornerOverride).toBe("tr");
     });
 
-    it("gets the chosen length and corner, but no length that is too long", () => {
-      expect(bar({ lengthValue: 150, cornerOverride: "tl" })).toMatchObject({
-        lengthValue: 150,
-        cornerOverride: "tl",
-      });
+    it("gets the chosen length, unless that is too long", () => {
+      expect(bar({ lengthValue: 150 }).lengthValue).toBe(150);
       expect(bar({ lengthValue: 201 }).lengthValue).toBe(50);
     });
 

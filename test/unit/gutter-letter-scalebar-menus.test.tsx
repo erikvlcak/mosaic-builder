@@ -347,15 +347,16 @@ describe("in the app", () => {
 
   it("Hide all letters hides them and leaves none selected", () => {
     const letters = () => screen.queryAllByTestId(/^anno-hit-letter/);
-    const sidebar = () => screen.queryByRole("button", { name: /^Reset to g/ });
+    const selected = () =>
+      screen.queryAllByRole("button", { name: /^Letter “/, pressed: true });
     openMenuOf(LETTER_A);
-    expect(sidebar()).not.toBeNull();
+    expect(selected()).toHaveLength(1);
     fireEvent.click(item("Hide all letters"));
     expect(menu()).toBeNull();
     expect(letters()).toHaveLength(0);
-    expect(sidebar()).toBeNull();
+    expect(selected()).toEqual([]);
     undo();
     expect(letters()).toHaveLength(4);
-    expect(sidebar()).toBeNull();
+    expect(selected()).toEqual([]);
   });
 });

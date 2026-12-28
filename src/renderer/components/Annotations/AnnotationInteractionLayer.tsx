@@ -33,7 +33,7 @@ import {
 } from "react";
 import type { Dispatch } from "react";
 import type { Figure } from "../../model/types";
-import { unitsFor, type LengthUnits } from "../Properties/ScalebarAnnoForm";
+import { unitsFor, type LengthUnits } from "./length-units";
 import { ScaleBarPopover } from "./ScaleBarPopover";
 import type {
   BarLength,
@@ -46,7 +46,6 @@ import { lineHeight } from "../../model/text-size";
 import { isWindowSwitch } from "../../hooks/useFieldCommit";
 import { useOpenField } from "../../hooks/useOpenFields";
 import { changeTyping } from "../../hooks/change-typing";
-import { LABEL_STYLE_ATTR } from "../Properties/TextStylePickerPanel";
 import type { FigureAction } from "../../model/figure-actions";
 import {
   addAnnotation,
@@ -107,25 +106,13 @@ export interface AnnotationLayerHandle {
 
 interface Props {
   activeTool: Tool;
-  /**
-   * Picker state. The Symbol-tool click-to-place reads symbolId/fillMode/
-   * strokeStyle/color/strokeWidthPx from this so the user's picker selection
-   * survives canvas placement (no auto-select after placement either, so
-   * the user can keep stamping more symbols of the same style).
-   */
+  /** What the Symbol tool places. */
   defaultSymbolStyle: DefaultSymbolStyle;
-  /**
-   * Text-tool picker state. `settleText` reads font/sizePt/bold/
-   * italic/color/bgColor from this so the picker form actually steers
-   * placement instead of being a no-op preview.
-   */
+  /** What the Text tool places, and how it looks while it is typed. */
   defaultTextStyle: DefaultTextStyle;
   /**
-   * Scalebar-tool picker state. The click-to-place popover reads length/
-   * unit from this (so the picker pre-fills the popover), and
-   * `commitScalebar` reads `cornerOverride` for the new annotation.
-   * Edits inside the popover write back through `onDefaultScalebarStyleChange`
-   * so the sidebar picker stays in sync with the popover.
+   * The length and unit that the click-to-place popover offers. What is typed
+   * there goes back through `onDefaultScalebarStyleChange`, for the next bar.
    */
   defaultScalebarStyle: DefaultScalebarStyle;
   onDefaultScalebarStyleChange: (next: DefaultScalebarStyle) => void;
@@ -142,7 +129,7 @@ interface Props {
   figurePxH: number;
   /**
    * Current selection. A 1-element set behaves exactly like the legacy
-   * single-id selection — chrome, drag, properties form all unchanged.
+   * single-id selection — chrome and drag unchanged.
    * A larger set engages multi-select: per-anno chrome on every member, a
    * group bounding box, and bulk drag.
    */
@@ -640,8 +627,7 @@ export const AnnotationInteractionLayer = forwardRef<
     }
 
     if (activeTool === "symbol") {
-      // Click-to-place: drop a symbol at this point using the picker's
-      // current style. No drag-to-size — the four corner handles + rotation
+      // Click-to-place, no drag-to-size: the four corner handles + rotation
       // handle take over after selection.
       dispatch(addAnnotation(newSymbol(c.fx, c.fy, defaultSymbolStyle, hit)));
       // One-shot stamp: the tool returns to Select after placing (no
@@ -1156,7 +1142,7 @@ export const AnnotationInteractionLayer = forwardRef<
   function commitScalebar(length: BarLength): void {
     if (pendingScalebar === null) return;
     const { panelId, offered } = pendingScalebar;
-    // Sync the picker so subsequent placements remember this length.
+    // The next bar is offered this length.
     if (
       length.lengthValue !== offered?.lengthValue ||
       length.lengthUnit !== offered.lengthUnit
@@ -1227,10 +1213,6 @@ export const AnnotationInteractionLayer = forwardRef<
     changeTyping(command);
   }
 
-  const ownsPress = (target: Element): boolean =>
-    target === textInputRef.current ||
-    target.closest(`[${LABEL_STYLE_ATTR}]`) !== null;
-
   useOpenField(
     pendingText === null
       ? null
@@ -1243,7 +1225,7 @@ export const AnnotationInteractionLayer = forwardRef<
           },
           redo: () => changeText("redo"),
           cancel: () => setPendingText(null),
-          owns: ownsPress,
+          owns: (target) => target === textInputRef.current,
         },
   );
 
@@ -1807,9 +1789,7 @@ export const AnnotationInteractionLayer = forwardRef<
           onClick={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
           onBlur={(e) => {
-            const { target, relatedTarget: next } = e;
-            const isOwn = next instanceof Element && ownsPress(next);
-            if (!isWindowSwitch(target) && !isOwn) settleText("leave");
+            if (!isWindowSwitch(e.target)) settleText("leave");
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {

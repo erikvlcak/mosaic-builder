@@ -8,6 +8,7 @@ import {
   _electron,
   type ElectronApplication,
   type Page,
+  type Locator,
 } from "playwright-core";
 import { afterEach } from "vitest";
 
@@ -161,6 +162,19 @@ export async function message(
   }
   await page.getByRole("button", { name: "Dismiss notification" }).click();
   await shown.waitFor({ state: "detached" });
+}
+
+/** Sets how a picture fills its panel, in the panel's menu. */
+export async function setFit(
+  page: Page,
+  panel: Locator,
+  fit: "Fit" | "Fill" | "Stretch",
+): Promise<void> {
+  // Not its middle, where a label can lie.
+  await panel.click({ button: "right", position: { x: 20, y: 60 } });
+  await page.getByRole("menuitemradio", { name: fit, exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("menu").waitFor({ state: "detached" });
 }
 
 /** With its helper processes: on Windows they would hold the test's folder. */

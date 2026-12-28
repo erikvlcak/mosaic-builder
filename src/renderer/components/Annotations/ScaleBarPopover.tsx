@@ -7,7 +7,7 @@ import {
 } from "react";
 import type { BarLength } from "../../model/annotations";
 import { useEscape } from "../../hooks/useEscape";
-import type { LengthUnits } from "../Properties/ScalebarAnnoForm";
+import type { LengthUnits } from "./length-units";
 
 const MARGIN_PX = 8;
 

@@ -1,6 +1,6 @@
 /** What a click, a drag or a key acts on when several things lie together. */
 
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import type { Page } from "playwright-core";
 import sharp from "sharp";
 import { expect, it } from "vitest";
@@ -170,10 +170,13 @@ it("a press over the gap between two rows is for the label on it", async () => {
   const grip = page.getByTestId("anno-symbol-handle-rotate");
   const { x, y } = (await grip.boundingBox())!;
   await drag(page, [x + 4, y + 4], [x + 60, y + 40]);
-  const angle = page.getByLabel(/^Rotation/);
-  await expect
-    .poll(async () => Number(await angle.inputValue()))
-    .toBeGreaterThan(20);
+  await chooseFromMenu("File", "Save");
+  await page.getByText("Project saved", { exact: true }).waitFor();
+  const saved = JSON.parse(await readFile(at("fig.mosaic"), "utf8")) as {
+    state: { annotations: Annotation[] };
+  };
+  const ring = saved.state.annotations.find((a) => a.id === "ring");
+  expect((ring as SymbolAnnotation).rotationDeg).toBeGreaterThan(20);
 
   // A tool places on the gutter too.
   await page.getByTestId("anno-tool-text").click();
@@ -230,7 +233,14 @@ it("the first click beside a framed picture selects, and tools place on it", asy
   await panels(page).first().dblclick();
   await framing.waitFor();
   await page.mouse.click(...p(60, 540));
-  await page.getByText(/empty$/).waitFor();
+  await expect
+    .poll(() => page.getByRole("option", { selected: true }).count())
+    .toBe(1);
+  expect(
+    await page
+      .getByRole("option", { selected: true })
+      .getAttribute("aria-label"),
+  ).toMatch(/^Panel C, .*empty/);
 
   await panels(page).first().dblclick();
   await framing.waitFor();
@@ -299,19 +309,15 @@ it("the selection follows a dragged picture and ends with what is gone", async (
   await page.keyboard.type("B");
   await page.keyboard.press("Enter");
   await page.keyboard.press("ControlOrMeta+z");
-  expect(await page.getByText("Get started").count()).toBe(0);
   await panels(page).first().click();
   await page.keyboard.press("Delete");
   expect(await panels(page).count()).toBe(0);
 });
 
-it("a tool shows its own settings and ignores what is selected", async () => {
+it("a tool ignores what is selected", async () => {
   const page = await open([label("t", 100, 100)]);
-  const size = page.getByLabel(/^Size/).first();
   await hitOf(page, "t").click();
   await page.getByTestId("anno-tool-text").click();
-  await size.fill("40");
-  await size.press("Tab");
   // The × deletes the label and places nothing.
   await page.getByTestId("anno-delete-chip").click();
   expect(await isShown(page, "t")).toBe(false);
@@ -323,7 +329,6 @@ it("a tool shows its own settings and ignores what is selected", async () => {
   await panels(page).first().click();
   const { x, y } = (await handle.boundingBox())!;
   await page.getByTestId("anno-tool-text").click();
-  expect(await size.inputValue()).toBe("40");
   await page.mouse.click(x + 8, y + 4);
   await textField(page).waitFor();
   await page.keyboard.press("Escape");

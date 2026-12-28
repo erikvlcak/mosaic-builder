@@ -29,6 +29,7 @@ import {
 } from "../helpers/app";
 import type { LoadedProject } from "../../src/renderer/tabs/useTabs";
 import { image } from "../helpers/figures";
+import { chooseForPanel } from "../helpers/menus";
 
 stubBrowser();
 
@@ -117,8 +118,7 @@ const undoButton = () => screen.getByTestId<HTMLButtonElement>("undo-btn");
 const activeTab = () => screen.getByRole("tab", { selected: true }).textContent;
 
 async function removeFromPanel(at: string): Promise<void> {
-  fireEvent.click(panel(at));
-  fireEvent.click(screen.getByRole("button", { name: "Remove from panel" }));
+  chooseForPanel(panel(at), "Remove from panel");
   await settled();
 }
 
@@ -339,9 +339,8 @@ describe("a picture that couldn't be read", () => {
       message: "gone",
     });
     await dropFiles(panel("0-0"), [PATH], [203, 153]);
-    fireEvent.click(panel("0-0"));
     const crop = () => {
-      fireEvent.click(screen.getByRole("button", { name: "Crop…" }));
+      chooseForPanel(panel("0-0"), "Crop…");
       return screen.queryByTestId("crop-modal");
     };
     expect(crop()).toBeNull();
@@ -355,14 +354,13 @@ describe("a picture that couldn't be read", () => {
 describe("a picture that goes while a window shows it", () => {
   it.each(["Crop…", "Calibrate scale…"])(
     "closes the window of %s for good",
-    async (button) => {
+    async (command) => {
       let read = (_: ReadPathsResult): void => {};
       const { loadWorkingCopy } = await start(figureOf(typed()), {
         readPaths: () => new Promise((done) => (read = done)),
       });
-      fireEvent.click(panel("0-0"));
       await dropFiles(panel("0-1"), [PATH], [597, 153]);
-      fireEvent.click(screen.getByRole("button", { name: button }));
+      chooseForPanel(panel("0-0"), command);
       expect(screen.queryByRole("dialog")).not.toBeNull();
 
       loadWorkingCopy.mockResolvedValueOnce({
@@ -378,9 +376,8 @@ describe("a picture that goes while a window shows it", () => {
       fireEvent.focus(window);
       await settled();
       expect(screen.queryByRole("dialog")).toBeNull();
-      // Its picture is back, so the button works again.
-      fireEvent.click(panel("0-0"));
-      fireEvent.click(screen.getByRole("button", { name: button }));
+      // Its picture is back, so the command works again.
+      chooseForPanel(panel("0-0"), command);
       expect(screen.queryByRole("dialog")).not.toBeNull();
     },
   );

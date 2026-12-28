@@ -13,24 +13,20 @@ type Commit = {
 function setup(): {
   dispatch: ReturnType<typeof vi.fn<(a: FigureAction) => void>>;
   commit: Commit;
-  onCornerAll: ReturnType<typeof vi.fn>;
   lastBar: () => (typeof DEFAULT_GLOBAL_STYLE)["scalebar"] | undefined;
 } {
   const dispatch = vi.fn<(a: FigureAction) => void>();
   const commit = { markDirty: vi.fn(), flush: vi.fn() };
-  const onCornerAll = vi.fn();
   render(
     <ScalebarStylePopover
       globalStyle={DEFAULT_GLOBAL_STYLE}
       dispatch={dispatch}
       commit={commit}
-      onCornerAll={onCornerAll}
     />,
   );
   return {
     dispatch,
     commit,
-    onCornerAll,
     lastBar: () => {
       const last = dispatch.mock.calls.at(-1)?.[0];
       return last?.type === "SET_GLOBAL_STYLE"
@@ -110,14 +106,13 @@ describe("ScalebarStylePopover", () => {
     expectSealed(commit);
   });
 
-  it("'Corner (all bars)' moves every bar and tells the picker (B10)", () => {
-    const { dispatch, onCornerAll } = setup();
+  it("'Corner (all bars)' moves every bar (B10)", () => {
+    const { dispatch } = setup();
     const corner = screen.getByRole("group", { name: "Corner (all bars)" });
     fireEvent.click(within(corner).getByRole("button", { name: "Top-left" }));
     expect(dispatch).toHaveBeenCalledWith({
       type: "SET_SCALEBAR_CORNER_ALL",
       corner: "tl",
     });
-    expect(onCornerAll).toHaveBeenCalledWith("tl");
   });
 });

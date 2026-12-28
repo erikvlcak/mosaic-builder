@@ -47,6 +47,28 @@ export function openMenuOf(testId: string): void {
   });
 }
 
+/** Right-clicks a panel in the app, in its middle. */
+export function openMenuOfPanel(panel: HTMLElement): void {
+  const [left, top, width, height] = (
+    ["left", "top", "width", "height"] as const
+  ).map((side) => parseFloat(panel.style[side])) as [
+    number,
+    number,
+    number,
+    number,
+  ];
+  fireEvent.contextMenu(panel, {
+    clientX: left + width / 2,
+    clientY: top + height / 2,
+  });
+}
+
+/** Chooses from the menu of a panel in the app. */
+export function chooseForPanel(panel: HTMLElement, name: string): void {
+  openMenuOfPanel(panel);
+  fireEvent.click(control(name));
+}
+
 interface MenuPageProps {
   target: MenuTarget;
   start: FigureState;
@@ -64,6 +86,9 @@ function MenuPage({ target, start, env, onClose, onState }: MenuPageProps) {
       <button type="button" onClick={history.undo}>
         Undo
       </button>
+      <button type="button" onClick={history.redo}>
+        Redo
+      </button>
       <DocumentMenu
         menu={{ target, x: 0, y: 0, fx: 0, fy: 0 }}
         env={{ state, dispatch, ...env } as MenuEnv}
@@ -74,6 +99,6 @@ function MenuPage({ target, start, env, onClose, onState }: MenuPageProps) {
   );
 }
 
-/** Shows a menu without the app, beside an Undo button. */
+/** Shows a menu without the app, beside an Undo and a Redo button. */
 export const renderMenu = (props: MenuPageProps) =>
   render(<MenuPage {...props} />);
