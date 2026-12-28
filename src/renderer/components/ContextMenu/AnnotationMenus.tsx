@@ -4,7 +4,13 @@ import type {
   SymbolAnnotation,
   TextAnnotation,
 } from "../../model/annotations";
-import { bulkUpdateAnnos, updateAnnotation } from "../../model/figure-actions";
+import { setOwnStyle, updateAnnotation } from "../../model/figure-actions";
+import {
+  symbolLook,
+  textLook,
+  type OwnSymbolStyle,
+  type OwnTextStyle,
+} from "../../model/own-style";
 import { GLYPHS } from "../../platform/shortcuts";
 import { canFillSymbol } from "../../symbols/library";
 import { SYMBOL_SIZE_LIMITS, TEXT_SIZE_LIMITS } from "../../model/annotations";
@@ -24,7 +30,10 @@ import {
   MenuStepper,
 } from "./menu-items";
 
-type Env = Pick<MenuEnv, "dispatch" | "onDuplicate" | "onDeleteAnnotations">;
+type Env = Pick<
+  MenuEnv,
+  "state" | "dispatch" | "onDuplicate" | "onDeleteAnnotations"
+>;
 
 /** A label's menu (right-click menu, design D14). */
 export function TextMenu({
@@ -35,8 +44,9 @@ export function TextMenu({
   env: Env;
 }): JSX.Element {
   const menu = useMenu();
-  const patch = (p: Partial<TextAnnotation>): void =>
-    env.dispatch(updateAnnotation(anno.id, p));
+  const look = textLook(env.state.globalStyle, anno);
+  const setStyle = (p: OwnTextStyle): void =>
+    env.dispatch(setOwnStyle([anno.id], p));
   return (
     <>
       <MenuFields>
@@ -44,34 +54,34 @@ export function TextMenu({
           label="Text"
           value={anno.text}
           multiline
-          onChange={(text) => patch({ text })}
+          onChange={(text) => env.dispatch(updateAnnotation(anno.id, { text }))}
         />
         <BoldItalicButtons
           label="Text style"
-          bold={anno.bold}
-          italic={anno.italic}
-          onChange={(p) => menu.run(() => patch(p))}
+          bold={look.bold}
+          italic={look.italic}
+          onChange={(p) => menu.run(() => setStyle(p))}
         />
       </MenuFields>
       <MenuStepper
         label="Size"
-        value={anno.sizePt}
+        value={look.sizePt}
         step={1}
         {...TEXT_SIZE_LIMITS}
         unit="pt"
-        onChange={(sizePt) => patch({ sizePt })}
+        onChange={(sizePt) => setStyle({ sizePt })}
       />
       <MenuFields>
         <ColorField
           label="Color"
-          value={anno.color}
-          onChange={(color) => patch({ color })}
+          value={look.color}
+          onChange={(color) => setStyle({ color })}
         />
       </MenuFields>
       <MenuCheck
         label="Halo"
-        checked={anno.halo === true}
-        onChange={(halo) => patch({ halo })}
+        checked={look.halo}
+        onChange={(halo) => setStyle({ halo })}
       />
       <MenuDivider />
       <DuplicateItem ids={[anno.id]} env={env} />
@@ -88,15 +98,16 @@ export function SymbolMenu({
   anno: SymbolAnnotation;
   env: Env;
 }): JSX.Element {
-  const patch = (p: Partial<SymbolAnnotation>): void =>
-    env.dispatch(updateAnnotation(anno.id, p));
+  const look = symbolLook(env.state.globalStyle, anno);
+  const setStyle = (p: OwnSymbolStyle): void =>
+    env.dispatch(setOwnStyle([anno.id], p));
 
   function fillButton(label: string, fillMode: FillMode): JSX.Element {
     return (
       <MenuButton
         label={label}
-        pressed={anno.fillMode === fillMode}
-        onPress={() => patch({ fillMode })}
+        pressed={look.fillMode === fillMode}
+        onPress={() => setStyle({ fillMode })}
       />
     );
   }
@@ -106,8 +117,8 @@ export function SymbolMenu({
       <MenuFields>
         <ColorField
           label="Color"
-          value={anno.color}
-          onChange={(color) => patch({ color })}
+          value={look.color}
+          onChange={(color) => setStyle({ color })}
         />
       </MenuFields>
       <MenuStepper
@@ -116,7 +127,9 @@ export function SymbolMenu({
         step={4}
         {...SYMBOL_SIZE_LIMITS}
         unit="px"
-        onChange={(sizePx) => patch({ sizePx })}
+        onChange={(sizePx) =>
+          env.dispatch(updateAnnotation(anno.id, { sizePx }))
+        }
       />
       {canFillSymbol(anno.symbolId) && (
         <MenuRow>
@@ -126,8 +139,8 @@ export function SymbolMenu({
       )}
       <MenuCheck
         label="Halo"
-        checked={anno.halo === true}
-        onChange={(halo) => patch({ halo })}
+        checked={look.halo}
+        onChange={(halo) => setStyle({ halo })}
       />
       <MenuDivider />
       <DuplicateItem ids={[anno.id]} env={env} />
@@ -138,8 +151,7 @@ export function SymbolMenu({
 
 /**
  * The menu of several annotations (right-click menu, design D15). Scale bars
- * among them are only deleted: their color is the figure's, and they belong
- * to their image.
+ * among them are only deleted: they belong to their image.
  */
 export function SeveralMenu({
   annos,
@@ -149,17 +161,22 @@ export function SeveralMenu({
   env: Env;
 }): JSX.Element {
   const ids = annos.map((a) => a.id);
-  const own = annos.filter((a) => a.kind !== "scalebar");
+  const labels = annos.filter((a) => a.kind !== "scalebar");
   return (
     <>
-      {own.length > 0 && (
+      {labels.length > 0 && (
         <>
           <MenuFields>
             <ColorField
               label="Color"
-              value={commonColor(own)}
+              value={commonColor(labels, env.state.globalStyle)}
               onChange={(color) =>
-                env.dispatch(bulkUpdateAnnos(ids, { color }))
+                env.dispatch(
+                  setOwnStyle(
+                    labels.map((a) => a.id),
+                    { color },
+                  ),
+                )
               }
             />
           </MenuFields>

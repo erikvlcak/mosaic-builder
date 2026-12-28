@@ -5,6 +5,7 @@ import type {
   ResolvedAnnotation,
 } from "./types";
 import type { FigureState } from "./figure-state";
+import { LETTER_PREFIX } from "./own-style";
 import { DEFAULT_TRANSFORM } from "./panels";
 import { labelsOutOfView } from "./relocate-anno";
 import { labelForPattern } from "../render/letters";
@@ -51,10 +52,9 @@ export function deriveFigure(state: FigureState, opts: DeriveOptions): Figure {
   // Synthesise letter annotations (z=0) for each visible panel in
   // row-major order. Letters draw with the active `letterPattern`; manual
   // text overrides win over the pattern (so changing the pattern doesn't
-  // overwrite hand-edited labels). Style overrides aren't carried on the
-  // resolved annotation — `draw-annotations.ts` reads them straight off
-  // `state.letterOverrides[panelId].style` via the figure's globalStyle
-  // path. The annotation pass DOES NOT depend on
+  // overwrite hand-edited labels). No annotation here carries the figure's
+  // style, only its own: a copy or a drag starts from it, and would make the
+  // figure's style its own. The annotation pass DOES NOT depend on
   // globalStyle.letters.enabled here — drawAnnotations checks the flag at
   // render time so toggling doesn't require a re-derive.
   const letters: ResolvedAnnotation[] = visiblePanels.map((p) => {
@@ -62,7 +62,7 @@ export function deriveFigure(state: FigureState, opts: DeriveOptions): Figure {
     const overrideText = state.letterOverrides[p.id]?.text;
     const text = overrideText ?? auto;
     return {
-      id: `letter:${p.id}`,
+      id: LETTER_PREFIX + p.id,
       kind: "letter" as const,
       panelId: p.id,
       z: 0,

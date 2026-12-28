@@ -33,7 +33,6 @@ import {
 import type { OriginalFile } from "../../src/renderer/model/original-file";
 import { TRANSIENT_ACTIONS } from "../../src/renderer/state/use-history-reducer";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
-import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 import type { TextAnnotation } from "../../src/renderer/model/annotations";
 import { image, placeIntoPanel } from "../helpers/figures";
@@ -68,7 +67,6 @@ describe("useHistoryReducer — commit", () => {
 
 describe("combinedReducer — a label without words", () => {
   const label = (id: string, text: string): TextAnnotation => ({
-    ...initialDefaultTextStyle(),
     id,
     kind: "text",
     z: 1,
@@ -293,12 +291,8 @@ describe("transient actions coalesce until commit", () => {
       x: 10,
       y: 10,
       text: "hi",
-      font: "Arial",
-      sizePt: 12,
-      bold: false,
-      italic: false,
-      color: "#000",
       z: 1,
+      style: { color: "#000" },
     };
     act(() => result.current[1](addAnnotation(seedAnno)));
     act(() => void result.current[2].commit());
@@ -348,8 +342,7 @@ describe("transient actions coalesce until commit", () => {
     const { result } = renderHook(() =>
       useHistoryReducer(initialFigureState()),
     );
-    const style = initialDefaultTextStyle();
-    const label = { ...style, kind: "text" as const, z: 5, x: 0, y: 0 };
+    const label = { kind: "text" as const, z: 5, x: 0, y: 0 };
     act(() =>
       result.current[1](
         addAnnotations([
@@ -748,15 +741,14 @@ describe("TRANSIENT_ACTIONS categorization is exhaustive", () => {
       BULK_UPDATE_ANNOS: "transient",
       BULK_REMOVE_ANNOS: "history",
       // Field-driven, like the gutter fields.
-      SET_LETTER_OVERRIDE: "transient",
+      SET_OWN_STYLE: "transient",
+      SET_LETTER_TEXT: "transient",
+      RESET_OWN_STYLES: "history",
       SET_LETTER_PATTERN: "history",
-      CLEAR_ALL_LETTER_OVERRIDES: "history",
       // Drag-driven: dispatched continuously while scrubbing a style control
       // (e.g. a color/size slider with live preview); coalesced on commit().
       SET_GLOBAL_STYLE: "transient",
       SET_LETTERS_ENABLED: "history",
-      // Discrete: "Corner (all bars)" moves every bar in one undo step.
-      SET_SCALEBAR_CORNER_ALL: "history",
       SET_IMAGE_CALIBRATION: "history",
       SET_PANEL_HIDDEN: "history",
       DELETE_PANEL: "history",

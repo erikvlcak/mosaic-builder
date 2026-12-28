@@ -10,7 +10,11 @@
  * narrows to the 3 editable kinds.
  */
 
-import type { Corner } from "./global-style";
+import type {
+  OwnScaleBarStyle,
+  OwnSymbolStyle,
+  OwnTextStyle,
+} from "./own-style";
 
 export type AnnotationKind = "text" | "symbol" | "scalebar" | "letter"; // "letter" is derived-only — not in user-facing Annotation union
 
@@ -67,22 +71,8 @@ export interface TextAnnotation extends BaseAnnotation {
    */
   anchor?: ImageAnchor;
   text: string;
-  /** CSS font-family. */
-  font: string;
-  /** Points; converted to px via dpi at draw time (px = pt * dpi/72). */
-  sizePt: number;
-  bold: boolean;
-  italic: boolean;
-  /** "#RRGGBB" or "#RRGGBBAA". */
-  color: string;
-  /** Optional pad-rect fill. */
-  bgColor?: string;
-  /**
-   * When true, paint a contrasting outline (halo) behind the glyphs so the
-   * text stays legible on any background. Optional so pre-halo `.mosaic`
-   * files (absent ⇒ false) render pixel-identically.
-   */
-  halo?: boolean;
+  /** Only what this text sets itself; see `textLook`. Never empty. */
+  style?: OwnTextStyle;
 }
 
 /** Of `sizePt` and `sizePx`, for every field that sets one. */
@@ -111,19 +101,8 @@ export interface SymbolAnnotation extends BaseAnnotation {
    * flipped. Only a symbol without `symmetry` needs it (symbols/library.ts).
    */
   mirrored?: boolean;
-  color: string;
-  /** Contrasting outline around the shape; see `TextAnnotation.halo`. */
-  halo?: boolean;
-  /** Stroke width when outlined (or for stroke-only geometries). */
-  strokeWidthPx: number;
-  /**
-   * Fill vs outline. For `geometry: "stroke-only"` symbols the renderer
-   * falls back to outlined rendering even if this is "filled" — the picker
-   * UI prevents that combination, but the renderer is defensive.
-   */
-  fillMode: FillMode;
-  /** Honoured only when `fillMode === "outlined"` (or geometry is stroke-only). */
-  strokeStyle: StrokeStyle;
+  /** Only what this symbol sets itself; see `symbolLook`. Never empty. */
+  style?: OwnSymbolStyle;
 }
 
 // BoxAnnotation removed in spec 06 — symbols now cover the rectangle use case
@@ -136,8 +115,8 @@ export interface ScaleBarAnnotation extends BaseAnnotation {
   /** Bar length in `lengthUnit`. e.g. 50, 100, 1.0. */
   lengthValue: number;
   lengthUnit: "um" | "mm" | "px";
-  /** Override globalStyle.scalebar.corner just for this instance. */
-  cornerOverride?: Corner;
+  /** Only what this bar sets itself; see `scaleBarLook`. Never empty. */
+  style?: OwnScaleBarStyle;
 }
 
 /**

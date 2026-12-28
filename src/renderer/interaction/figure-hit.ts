@@ -7,6 +7,7 @@
 import type { ImageAnchor } from "../model/annotations";
 import type { FigureState } from "../model/figure-state";
 import type { Corner } from "../model/global-style";
+import { letterLook, scaleBarLook, textLook } from "../model/own-style";
 import { cellsWithoutPanel, panelCovers, type Panel } from "../model/panels";
 import type { ImagePoolItem } from "../model/pool";
 import type { Figure, ResolvedAnnotation } from "../model/types";
@@ -18,7 +19,6 @@ import {
   rectContains,
   type PanelRect,
 } from "../render/coords";
-import { mergeLetterStyle } from "../render/draw-annotations";
 import {
   isBarTooLong,
   placeScaleBar,
@@ -201,7 +201,7 @@ function scaleBarHitRect(a: ResolvedBar, hit: HitFigure): PanelRect | null {
   const ctx = imageContextOf(a.panelId, hit);
   if (ctx === null) return null;
   const { panel, panelRect, image } = ctx;
-  const style = hit.figure.globalStyle.scalebar;
+  const style = scaleBarLook(hit.figure.globalStyle, a);
   const measure = (text: string): number => textWidth(text, fontOf(style));
   const placed = placeScaleBar(
     a,
@@ -237,7 +237,7 @@ function scaleBarHitRect(a: ResolvedBar, hit: HitFigure): PanelRect | null {
 export function annotationRect(a: UserAnno, hit: HitFigure): PanelRect | null {
   switch (a.kind) {
     case "text": {
-      const { w, h } = textSize(a);
+      const { w, h } = textSize(a.text, textLook(hit.figure.globalStyle, a));
       return { x: a.x, y: a.y, w: Math.max(MIN_HIT_PX, w), h };
     }
     case "symbol": {
@@ -257,15 +257,14 @@ export function letterRects({
   figure,
   panelRectsById,
 }: HitFigure): LetterRect[] {
-  const { letters } = figure.globalStyle;
-  const { enabled, corner, paddingPx } = letters;
-  if (!enabled) return [];
+  const { globalStyle, letterOverrides } = figure;
+  if (!globalStyle.letters.enabled) return [];
   return figure.annotations.flatMap((a): LetterRect[] => {
     if (a.kind !== "letter") return [];
     const rect = panelRectsById.get(a.panelId);
     if (rect === undefined) return [];
-    const own = figure.letterOverrides?.[a.panelId]?.style;
-    const style = mergeLetterStyle(letters, own);
+    const style = letterLook(globalStyle, letterOverrides?.[a.panelId]);
+    const { corner, paddingPx } = style;
     const w = Math.max(MIN_HIT_PX, textWidth(a.text, fontOf(style)));
     const h = lineHeight(style.sizePt);
     const atLeft = corner === "tl" || corner === "bl";

@@ -14,9 +14,7 @@ import {
   browseZoneRect,
   type PanelRect,
 } from "../../src/renderer/render/coords";
-import { initialDefaultSymbolStyle } from "../../src/renderer/model/default-symbol-style";
-import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
-import { initialDefaultScalebarStyle } from "../../src/renderer/model/default-scalebar-style";
+import { ANY_LENGTH } from "../helpers/figures";
 
 beforeAll(() => {
   if (typeof window !== "undefined" && !("PointerEvent" in window)) {
@@ -79,10 +77,9 @@ function setup(): { onPanelClick: ReturnType<typeof vi.fn> } {
   render(
     <AnnotationInteractionLayer
       activeTool="select"
-      defaultSymbolStyle={initialDefaultSymbolStyle()}
-      defaultTextStyle={initialDefaultTextStyle()}
-      defaultScalebarStyle={initialDefaultScalebarStyle()}
-      onDefaultScalebarStyleChange={vi.fn()}
+      symbolId="arrow-filled-right"
+      nextBarLength={ANY_LENGTH}
+      onNextBarLengthChange={vi.fn()}
       figure={FIG}
       panelRectsById={new Map([[PANEL_ID, PANEL_RECT]])}
       imagesById={new Map()}

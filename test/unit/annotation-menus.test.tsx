@@ -30,7 +30,7 @@ vi.hoisted(() =>
 
 const label = (id: string, y = 100): TextAnnotation => ({
   ...figures.label(id, 100, y),
-  color: "#ff0000",
+  style: { color: "#ff0000" },
 });
 
 const symbol = (symbolId: string): SymbolAnnotation => ({
@@ -42,10 +42,7 @@ const symbol = (symbolId: string): SymbolAnnotation => ({
   y: 100,
   sizePx: 40,
   rotationDeg: 0,
-  color: "#0000ff",
-  strokeWidthPx: 2,
-  fillMode: "outlined",
-  strokeStyle: "solid",
+  style: { color: "#0000ff", fillMode: "outlined" },
 });
 
 const bar = (id: string): ScaleBarAnnotation => ({
@@ -115,17 +112,17 @@ describe("the items and their undo steps", () => {
     [
       "a label",
       [label("t1")],
-      ["Text", "Bold", "Italic", ...SIZE, ...COLOR, "Halo", ...COMMANDS],
+      ["Text", "Bold", "Italic", ...SIZE, ...COLOR, "Halo✓", ...COMMANDS],
     ],
     [
       "a closed shape",
       [symbol("shape-square")],
-      [...COLOR, ...SIZE, "Outlined", "Filled", "Halo", ...COMMANDS],
+      [...COLOR, ...SIZE, "Outlined", "Filled", "Halo✓", ...COMMANDS],
     ],
     [
       "an open shape",
       [symbol("arrow-line-right")],
-      [...COLOR, ...SIZE, "Halo", ...COMMANDS],
+      [...COLOR, ...SIZE, "Halo✓", ...COMMANDS],
     ],
     [
       "a scale bar and a label",
@@ -148,9 +145,9 @@ describe("the items and their undo steps", () => {
       });
     }
     fireEvent.click(button("Bold"));
-    expect(shown()).toMatchObject({ text: "cell", bold: true });
+    expect(shown()).toMatchObject({ text: "cell", style: { bold: true } });
     undo();
-    expect(shown()).toMatchObject({ text: "cell", bold: false });
+    expect(shown()).toEqual({ ...label("t1"), text: "cell" });
     undo();
     expect(shown()).toMatchObject({ text: "hello" });
   });
@@ -166,13 +163,20 @@ describe("the items and their undo steps", () => {
     fireEvent.click(button("Italic"));
     fireEvent.click(button("Increase size"));
     fireEvent.click(control("Halo"));
-    expect(shown()).toMatchObject({ italic: true, sizePt: 13, halo: true });
+    const color = "#ff0000";
+    // The figure's text is regular, 12 pt and has a halo.
+    expect(shown().style).toEqual({
+      color,
+      italic: true,
+      sizePt: 13,
+      halo: false,
+    });
     undo();
-    expect(shown<TextAnnotation>().halo).not.toBe(true);
+    expect(shown().style).toEqual({ color, italic: true, sizePt: 13 });
     undo();
-    expect(shown()).toMatchObject({ italic: true, sizePt: 12 });
+    expect(shown().style).toEqual({ color, italic: true });
     undo();
-    expect(shown()).toMatchObject({ italic: false });
+    expect(shown().style).toEqual({ color });
   });
 
   it("shows a whole number for a symbol that grew with its picture", () => {
@@ -192,16 +196,18 @@ describe("the items and their undo steps", () => {
     pick("#00bb00");
     fireEvent.change(color());
     expect(shown()).toMatchObject({
-      fillMode: "filled",
       sizePx: 44,
-      color: "#00bb00",
+      style: { fillMode: "filled", color: "#00bb00" },
     });
     undo();
-    expect(shown()).toMatchObject({ sizePx: 44, color: "#0000ff" });
+    expect(shown()).toMatchObject({ sizePx: 44, style: { color: "#0000ff" } });
     undo();
-    expect(shown()).toMatchObject({ fillMode: "filled", sizePx: 40 });
+    expect(shown()).toMatchObject({
+      sizePx: 40,
+      style: { fillMode: "filled" },
+    });
     undo();
-    expect(shown()).toMatchObject({ fillMode: "outlined" });
+    expect(shown()).toMatchObject({ style: { fillMode: "outlined" } });
   });
 
   it("colors the text and symbols of several in one step", () => {
@@ -212,12 +218,15 @@ describe("the items and their undo steps", () => {
     fireEvent.change(color());
     expect(annotations).toEqual([
       bar("b1"),
-      { ...label("t1"), color: "#00bb00" },
-      { ...symbol("shape-square"), color: "#00bb00" },
+      { ...label("t1"), style: { color: "#00bb00" } },
+      {
+        ...symbol("shape-square"),
+        style: { color: "#00bb00", fillMode: "outlined" },
+      },
     ]);
     undo();
-    expect(shown(1)).toMatchObject({ color: "#ff0000" });
-    expect(shown(2)).toMatchObject({ color: "#0000ff" });
+    expect(shown(1)).toMatchObject({ style: { color: "#ff0000" } });
+    expect(shown(2)).toMatchObject({ style: { color: "#0000ff" } });
   });
 });
 

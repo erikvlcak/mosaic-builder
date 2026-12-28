@@ -10,21 +10,7 @@ const FIGURE: Figure = {
   canvas: { widthPx: 1000, heightPx: 600, background: "#FFFFFF" },
   grid: { rows: 1, cols: 1, gutterPx: 0, gutterColor: "#FFFFFF" },
   panels: [{ row: 0, col: 0, kind: "placeholder", label: "" }],
-  annotations: [
-    {
-      id: "t",
-      kind: "text",
-      z: 0,
-      x: 0,
-      y: 0,
-      text: "Text",
-      font: "Arial",
-      sizePt: 12,
-      bold: false,
-      italic: false,
-      color: "#000000",
-    },
-  ],
+  annotations: [{ id: "t", kind: "text", z: 0, x: 0, y: 0, text: "Text" }],
   globalStyle: DEFAULT_GLOBAL_STYLE,
 };
 const SIZE = fullExportSize(1000, 600, 5);

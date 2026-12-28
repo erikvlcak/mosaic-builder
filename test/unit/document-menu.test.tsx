@@ -319,10 +319,7 @@ describe("a double-click on a label", () => {
         symbolId: "shape-circle",
         sizePx: 40,
         rotationDeg: 0,
-        color: "#000000",
-        strokeWidthPx: 1,
-        fillMode: "outlined",
-        strokeStyle: "solid",
+        style: { strokeWidthPx: 1, fillMode: "outlined" },
       },
       {
         id: "bar",

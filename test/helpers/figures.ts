@@ -1,3 +1,4 @@
+import type { NewBarLength } from "../../src/renderer/components/Annotations/new-annotation";
 import type { HitFigure } from "../../src/renderer/interaction/figure-hit";
 import {
   placeImages,
@@ -70,6 +71,9 @@ export function figureWithScaleBar(
   };
 }
 
+/** What the next bar is offered while nobody has typed a length. */
+export const ANY_LENGTH: NewBarLength = { lengthValue: null, lengthUnit: "um" };
+
 /** For an image that is in the pool already. */
 export const placeIntoPanel = (
   imageId: string,
@@ -84,11 +88,6 @@ export const label = (id: string, x: number, y: number): TextAnnotation => ({
   x,
   y,
   text: "hello",
-  font: "Arial",
-  sizePt: 12,
-  bold: false,
-  italic: false,
-  color: "#000000",
 });
 
 /** The figure of 800 × 600 px as `DocumentView` hands it to the hit tests. */

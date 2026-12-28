@@ -1,20 +1,18 @@
 import type { Dispatch } from "react";
 import type { FigureAction } from "../../model/figure-actions";
 import {
-  clearAllLetterOverrides,
+  resetOwnStyles,
   setGlobalStyle,
   setLetterPattern,
   setLettersEnabled,
 } from "../../model/figure-actions";
 import type { FigureState, LetterPattern } from "../../model/figure-state";
+import { isTransparentHex } from "../../model/color";
 import type { LetterStyle } from "../../model/global-style";
+import { idsWithOwnStyle } from "../../model/own-style";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
 import { NumberField } from "../Properties/inputs/NumberField";
-import {
-  ColorField,
-  TRANSPARENT_HEX,
-  isTransparentHex,
-} from "../Properties/inputs/ColorField";
+import { ColorField } from "../Properties/inputs/ColorField";
 import { BoldItalicButtons } from "../Properties/inputs/BoldItalicButtons";
 import { CornerField } from "../Properties/inputs/CornerField";
 import { SelectField } from "../Properties/inputs/SelectField";
@@ -48,6 +46,7 @@ export function LettersStylePopover({
   commit,
 }: Props): JSX.Element {
   const letters = state.globalStyle.letters;
+  const ownStyled = idsWithOwnStyle(state, "letter");
 
   function patch(p: Partial<LetterStyle>, immediate = false): void {
     dispatch(
@@ -114,26 +113,16 @@ export function LettersStylePopover({
       />
       <ColorField
         label="Background"
-        value={letters.bgColor ?? TRANSPARENT_HEX}
+        value={letters.bgColor}
         allowAlpha
-        onChange={(bgColor) => {
-          if (!isTransparentHex(bgColor)) {
-            patch({ bgColor });
-            return;
-          }
-          if (letters.bgColor === undefined) return;
-          const { bgColor: _drop, ...rest } = letters;
-          dispatch(setGlobalStyle({ ...state.globalStyle, letters: rest }));
-          commit.markDirty();
-          commit.flush();
-        }}
+        onChange={(bgColor) => patch({ bgColor }, isTransparentHex(bgColor))}
         onBlur={commit.flush}
       />
       <label className="checkbox-row">
         <input
           type="checkbox"
           aria-label="Halo"
-          checked={letters.halo === true}
+          checked={letters.halo}
           onChange={(e) => patch({ halo: e.currentTarget.checked }, true)}
         />
         Halo (outline for contrast)
@@ -151,17 +140,17 @@ export function LettersStylePopover({
         onChange={(paddingPx) => patch({ paddingPx })}
         onBlur={commit.flush}
       />
-      {Object.keys(state.letterOverrides).length > 0 && (
+      {ownStyled.length > 0 && (
         <button
           type="button"
           className="btn"
-          title="Removes the text, font, size, style, color and background set on single letters. All follow the pattern and the style above again."
+          title="All letters follow the style above again. Typed letters stay."
           onClick={() => {
-            dispatch(clearAllLetterOverrides());
+            dispatch(resetOwnStyles(ownStyled));
             commit.flush();
           }}
         >
-          Reset all letter overrides
+          Reset all
         </button>
       )}
     </>

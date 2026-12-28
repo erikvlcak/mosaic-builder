@@ -37,10 +37,10 @@ import {
   removeAnnotation,
   bulkUpdateAnnos,
   bulkRemoveAnnos,
-  setLetterOverride,
+  setLetterPattern,
+  setLetterText,
   setGlobalStyle,
   setLettersEnabled,
-  setScalebarCornerAll,
   setImageCalibration,
   setOuterGutter,
   setPanelHidden,
@@ -954,11 +954,6 @@ function textAnno(id: string, panelId?: string): TextAnnotation {
     x: 10,
     y: 10,
     text: "hello",
-    font: "Arial",
-    sizePt: 12,
-    bold: false,
-    italic: false,
-    color: "#000000",
   };
 }
 function symbolAnno(id: string, panelId?: string): SymbolAnnotation {
@@ -972,10 +967,7 @@ function symbolAnno(id: string, panelId?: string): SymbolAnnotation {
     y: 25,
     sizePx: 60,
     rotationDeg: 0,
-    color: "#FF0000",
-    strokeWidthPx: 2,
-    fillMode: "filled",
-    strokeStyle: "solid",
+    style: { color: "#FF0000" },
   };
 }
 function scalebarAnno(id: string, panelId: string): ScaleBarAnnotation {
@@ -1018,20 +1010,15 @@ describe("figureReducer (M6 annotations)", () => {
     expect(s1.annotations).toEqual([ann]);
   });
 
-  it("ADD_ANNOTATION carries fillMode and strokeStyle through verbatim", () => {
+  it("ADD_ANNOTATION keeps the style that an annotation has of its own", () => {
     const s0 = initialFigureState();
     const pid = panelIdAt(s0, 0, 0);
     const ann: SymbolAnnotation = {
       ...symbolAnno("a-fields", pid),
-      fillMode: "outlined",
-      strokeStyle: "dashed",
-      strokeWidthPx: 4,
+      style: { fillMode: "outlined", strokeWidthPx: 4 },
     };
     const s1 = figureReducer(s0, addAnnotation(ann));
-    const stored = s1.annotations[0] as SymbolAnnotation;
-    expect(stored.fillMode).toBe("outlined");
-    expect(stored.strokeStyle).toBe("dashed");
-    expect(stored.strokeWidthPx).toBe(4);
+    expect(s1.annotations).toEqual([ann]);
   });
 
   it("ADD_ANNOTATION adds a scale bar when panel has calibrated image", () => {
@@ -1105,16 +1092,10 @@ describe("figureReducer (M6 annotations)", () => {
   it("UPDATE_ANNOTATION shallow-merges patch", () => {
     let s = initialFigureState();
     s = figureReducer(s, addAnnotation(textAnno("t1")));
-    s = figureReducer(
-      s,
-      updateAnnotation("t1", {
-        x: 99,
-        color: "#112233",
-      } as Partial<Annotation>),
-    );
+    s = figureReducer(s, updateAnnotation("t1", { x: 99, z: 7 }));
     const t = s.annotations[0] as TextAnnotation;
     expect(t.x).toBe(99);
-    expect(t.color).toBe("#112233");
+    expect(t.z).toBe(7);
     // unchanged fields preserved
     expect(t.text).toBe("hello");
     expect(t.id).toBe("t1");
@@ -1146,26 +1127,31 @@ describe("figureReducer (M6 annotations)", () => {
       ...textAnno("t1"),
       anchor: { imgU: 0.25, imgV: 0.5 },
     };
-    const s = figureReducer(initialFigureState(), addAnnotation(bound));
-    const { color, sizePt } = bound;
+    const symbol = symbolAnno("s1");
+    const s = figureReducer(
+      initialFigureState(),
+      addAnnotations([bound, symbol]),
+    );
     const anchor = { imgU: 0.25, imgV: 0.5 };
-    const same = { color, sizePt, anchor };
+    const same = { text: bound.text, anchor };
     expect(figureReducer(s, updateAnnotation("t1", same))).toBe(s);
     expect(figureReducer(s, updateAnnotation("t1", {}))).toBe(s);
-    const bulk = bulkUpdateAnnos(["t1"], { color, sizePt });
+    const bulk = bulkUpdateAnnos(["s1"], { sizePx: symbol.sizePx });
     expect(figureReducer(s, bulk)).toBe(s);
     const moved = { anchor: { imgU: 0.25, imgV: 0.6 } };
     expect(figureReducer(s, updateAnnotation("t1", moved))).not.toBe(s);
   });
 
   it("UPDATE_ANNOTATION takes a field that is set to undefined away", () => {
-    const s = [
-      addAnnotation({ ...textAnno("t1"), bgColor: "#FFFFFF" }),
+    const s0 = initialFigureState();
+    const s = run(
+      s0,
+      addAnnotation(textAnno("t1", panelIdAt(s0, 0, 0))),
       updateAnnotation("t1", {
-        bgColor: undefined,
+        panelId: undefined,
       } as unknown as Partial<Annotation>),
-    ].reduce((prev, a) => figureReducer(prev, a), initialFigureState());
-    expect(s.annotations[0]).not.toHaveProperty("bgColor");
+    );
+    expect(s.annotations[0]).not.toHaveProperty("panelId");
   });
 
   it("UPDATE_ANNOTATION no-op on unknown id", () => {
@@ -1257,62 +1243,21 @@ describe("figureReducer (M6 annotations)", () => {
     expect(s2).toBe(s1);
   });
 
-  it("SET_LETTER_OVERRIDE writes a text override for a panel id", () => {
+  it("SET_LETTER_TEXT sets a letter's words, and none make it automatic again", () => {
     const s0 = initialFigureState();
     const pid = panelIdAt(s0, 0, 0);
-    const s1 = figureReducer(s0, setLetterOverride(pid, { text: "A1" }));
-    expect(s1.letterOverrides[pid]).toEqual({ text: "A1" });
+    const s1 = figureReducer(s0, setLetterText(pid, "A1"));
+    expect(s1.letterOverrides).toEqual({ [pid]: { text: "A1" } });
+    expect(figureReducer(s1, setLetterText(pid, "A1"))).toBe(s1);
+    expect(figureReducer(s1, setLetterText(pid, ""))).toEqual(s0);
+    expect(figureReducer(s0, setLetterText("ghost", "A1"))).toBe(s0);
   });
 
-  it("SET_LETTER_OVERRIDE deletes when override is null", () => {
+  it("SET_LETTER_PATTERN keeps the typed letters", () => {
     const s0 = initialFigureState();
     const pid = panelIdAt(s0, 0, 0);
-    let s = figureReducer(s0, setLetterOverride(pid, { text: "A1" }));
-    expect(s.letterOverrides[pid]).toEqual({ text: "A1" });
-    s = figureReducer(s, setLetterOverride(pid, null));
-    expect(s.letterOverrides[pid]).toBeUndefined();
-    expect(Object.keys(s.letterOverrides)).not.toContain(pid);
-  });
-
-  it("SET_LETTER_OVERRIDE returns a fresh object (not the same reference)", () => {
-    const s0 = initialFigureState();
-    const pid = panelIdAt(s0, 0, 0);
-    const s1 = figureReducer(s0, setLetterOverride(pid, { text: "X" }));
-    expect(s1.letterOverrides).not.toBe(s0.letterOverrides);
-  });
-
-  it("SET_LETTER_OVERRIDE writes a style-only override", () => {
-    const s0 = initialFigureState();
-    const pid = panelIdAt(s0, 0, 0);
-    const s1 = figureReducer(
-      s0,
-      setLetterOverride(pid, { style: { color: "#FF0000" } }),
-    );
-    expect(s1.letterOverrides[pid]).toEqual({ style: { color: "#FF0000" } });
-  });
-
-  it("SET_LETTER_OVERRIDE collapses an empty override object to a delete", () => {
-    const s0 = initialFigureState();
-    const pid = panelIdAt(s0, 0, 0);
-    // Pre-seed an override to verify the empty payload deletes it.
-    let s = figureReducer(s0, setLetterOverride(pid, { text: "A1" }));
-    expect(s.letterOverrides[pid]).toEqual({ text: "A1" });
-    s = figureReducer(s, setLetterOverride(pid, {}));
-    expect(s.letterOverrides[pid]).toBeUndefined();
-  });
-
-  it("SET_LETTER_OVERRIDE no-ops when value is unchanged (preserves identity)", () => {
-    const s0 = initialFigureState();
-    const pid = panelIdAt(s0, 0, 0);
-    const s1 = figureReducer(
-      s0,
-      setLetterOverride(pid, { text: "A1", style: { color: "#FF0000" } }),
-    );
-    const s2 = figureReducer(
-      s1,
-      setLetterOverride(pid, { text: "A1", style: { color: "#FF0000" } }),
-    );
-    expect(s2).toBe(s1);
+    const s = run(s0, setLetterText(pid, "A1"), setLetterPattern("numeric"));
+    expect(s.letterOverrides).toEqual({ [pid]: { text: "A1" } });
   });
 
   it("SET_LETTER_PATTERN updates the figure-wide pattern", () => {
@@ -1331,98 +1276,47 @@ describe("figureReducer (M6 annotations)", () => {
     expect(s2).toBe(s1);
   });
 
-  it("CLEAR_ALL_LETTER_OVERRIDES wipes every entry", () => {
-    const s0 = initialFigureState();
-    const p0 = panelIdAt(s0, 0, 0);
-    const p1 = panelIdAt(s0, 0, 1);
-    let s = figureReducer(s0, setLetterOverride(p0, { text: "Z" }));
-    s = figureReducer(s, setLetterOverride(p1, { style: { bold: false } }));
-    expect(Object.keys(s.letterOverrides).length).toBe(2);
-    s = figureReducer(s, { type: "CLEAR_ALL_LETTER_OVERRIDES" });
-    expect(s.letterOverrides).toEqual({});
-  });
-
-  it("SET_GLOBAL_STYLE replaces the global style when colors validate", () => {
-    const s0 = initialFigureState();
+  it("SET_GLOBAL_STYLE sets the look of all four kinds", () => {
+    const { letters, text, symbols, scalebar } = DEFAULT_GLOBAL_STYLE;
     const next: GlobalAnnoStyle = {
-      letters: {
-        ...DEFAULT_GLOBAL_STYLE.letters,
-        color: "#112233",
-        bgColor: "#445566",
-      },
-      scalebar: {
-        ...DEFAULT_GLOBAL_STYLE.scalebar,
-        color: "#778899",
-        barColor: "#AABBCC",
-      },
+      letters: { ...letters, color: "#112233", bgColor: "#445566" },
+      text: { ...text, sizePt: 20 },
+      symbols: { ...symbols, newSizePx: 90 },
+      scalebar: { ...scalebar, corner: "tl" },
     };
-    const s1 = figureReducer(s0, setGlobalStyle(next));
-    expect(s1.globalStyle.letters.color).toBe("#112233");
-    expect(s1.globalStyle.letters.bgColor).toBe("#445566");
-    expect(s1.globalStyle.scalebar.color).toBe("#778899");
-    expect(s1.globalStyle.scalebar.barColor).toBe("#AABBCC");
+    const s = figureReducer(initialFigureState(), setGlobalStyle(next));
+    expect(s.globalStyle).toEqual(next);
+    expect(figureReducer(s, setGlobalStyle(structuredClone(next)))).toBe(s);
   });
 
-  it("SET_GLOBAL_STYLE rejects invalid color", () => {
+  it.each([
+    ["letters", "color"],
+    ["letters", "bgColor"],
+    ["text", "color"],
+    ["text", "bgColor"],
+    ["symbols", "color"],
+    ["scalebar", "color"],
+  ] as const)("SET_GLOBAL_STYLE rejects an invalid %s %s", (kind, field) => {
     const s0 = initialFigureState();
-    const bad: GlobalAnnoStyle = {
-      ...DEFAULT_GLOBAL_STYLE,
-      letters: { ...DEFAULT_GLOBAL_STYLE.letters, color: "purple" },
-    };
-    const s1 = figureReducer(s0, setGlobalStyle(bad));
-    expect(s1).toBe(s0);
+    const section = { ...DEFAULT_GLOBAL_STYLE[kind], [field]: "purple" };
+    const bad = { ...DEFAULT_GLOBAL_STYLE, [kind]: section };
+    expect(figureReducer(s0, setGlobalStyle(bad))).toBe(s0);
   });
 
   it("SET_LETTERS_ENABLED toggles only the letters.enabled boolean", () => {
     const s0 = initialFigureState();
     expect(s0.globalStyle.letters.enabled).toBe(true);
     const s1 = figureReducer(s0, setLettersEnabled(false));
-    expect(s1.globalStyle.letters.enabled).toBe(false);
-    // Other fields preserved
-    expect(s1.globalStyle.letters.font).toBe(s0.globalStyle.letters.font);
-    expect(s1.globalStyle.scalebar).toEqual(s0.globalStyle.scalebar);
+    expect(s1.globalStyle).toEqual({
+      ...s0.globalStyle,
+      letters: { ...s0.globalStyle.letters, enabled: false },
+    });
   });
 
   it("SET_LETTERS_ENABLED no-op when value already matches", () => {
     const s0 = initialFigureState();
     const s1 = figureReducer(s0, setLettersEnabled(true));
     expect(s1).toBe(s0);
-  });
-
-  // ADD_ANNOTATION refuses a bar on an uncalibrated panel; this action
-  // doesn't care, so these states put the bars in directly.
-  function withBars(...bars: ScaleBarAnnotation[]): FigureState {
-    const s0 = initialFigureState();
-    return { ...s0, annotations: [...bars, textAnno("t1")] };
-  }
-
-  it("SET_SCALEBAR_CORNER_ALL moves every bar and the global corner (B10)", () => {
-    const s = withBars(
-      { ...scalebarAnno("sb1", "p1"), cornerOverride: "br" },
-      scalebarAnno("sb2", "p2"),
-    );
-    const s1 = figureReducer(s, setScalebarCornerAll("tl"));
-    expect(s1.globalStyle.scalebar.corner).toBe("tl");
-    expect(
-      s1.annotations.map((x) =>
-        x.kind === "scalebar" ? x.cornerOverride : x.kind,
-      ),
-    ).toEqual(["tl", "tl", "text"]);
-    expect(s1.annotations[2]).toBe(s.annotations[2]);
-    expect(s1.globalStyle.letters).toEqual(s.globalStyle.letters);
-  });
-
-  it("SET_SCALEBAR_CORNER_ALL with no bars sets only the global corner (B10)", () => {
-    const s0 = initialFigureState();
-    const s1 = figureReducer(s0, setScalebarCornerAll("bl"));
-    expect(s1.globalStyle.scalebar.corner).toBe("bl");
-    expect(s1.annotations).toBe(s0.annotations);
-  });
-
-  it("SET_SCALEBAR_CORNER_ALL returns the same state when everything already sits there", () => {
-    // DEFAULT_GLOBAL_STYLE.scalebar.corner is "br".
-    const s = withBars({ ...scalebarAnno("sb1", "p1"), cornerOverride: "br" });
-    expect(figureReducer(s, setScalebarCornerAll("br"))).toBe(s);
   });
 
   it("SET_IMAGE_CALIBRATION writes calibration onto a pool item", () => {
@@ -1484,8 +1378,8 @@ describe("figureReducer (M6 annotations)", () => {
     const s0 = initialFigureState();
     const pid_outside = panelIdAt(s0, 1, 1);
     const pid_kept = panelIdAt(s0, 0, 0);
-    let s = figureReducer(s0, setLetterOverride(pid_outside, { text: "Z" }));
-    s = figureReducer(s, setLetterOverride(pid_kept, { text: "A" }));
+    let s = figureReducer(s0, setLetterText(pid_outside, "Z"));
+    s = figureReducer(s, setLetterText(pid_kept, "A"));
     s = figureReducer(s, { type: "RESIZE_GRID", rows: 1, cols: 1 } as const);
     expect(s.letterOverrides[pid_outside]).toBeUndefined();
     expect(s.letterOverrides[pid_kept]).toEqual({ text: "A" });
@@ -1495,8 +1389,8 @@ describe("figureReducer (M6 annotations)", () => {
     const s0 = initialFigureState();
     const pid_tl = panelIdAt(s0, 0, 0);
     const pid_tr = panelIdAt(s0, 0, 1);
-    let s = figureReducer(s0, setLetterOverride(pid_tl, { text: "TL" }));
-    s = figureReducer(s, setLetterOverride(pid_tr, { text: "TR" }));
+    let s = figureReducer(s0, setLetterText(pid_tl, "TL"));
+    s = figureReducer(s, setLetterText(pid_tr, "TR"));
     s = figureReducer(s, {
       type: "MERGE_CELLS",
       cells: [
@@ -1523,7 +1417,7 @@ describe("figureReducer (M6 annotations)", () => {
     } as const);
     const merged = s.panels.find((p) => p.colSpan === 2);
     if (merged === undefined) throw new Error("expected merged");
-    s = figureReducer(s, setLetterOverride(merged.id, { text: "MM" }));
+    s = figureReducer(s, setLetterText(merged.id, "MM"));
     expect(s.letterOverrides[merged.id]).toEqual({ text: "MM" });
     s = figureReducer(s, {
       type: "UNMERGE_PANEL",
@@ -1687,7 +1581,7 @@ describe("figureReducer (hide / delete / restore — spec 02)", () => {
   it("DELETE_PANEL drops the per-panel letter override", () => {
     let s = initialFigureState();
     const pid = panelIdAt(s, 0, 0);
-    s = figureReducer(s, setLetterOverride(pid, { text: "Z1" }));
+    s = figureReducer(s, setLetterText(pid, "Z1"));
     expect(s.letterOverrides[pid]).toEqual({ text: "Z1" });
     s = figureReducer(s, deletePanel(pid));
     expect(s.letterOverrides[pid]).toBeUndefined();
@@ -1705,11 +1599,6 @@ describe("figureReducer (hide / delete / restore — spec 02)", () => {
       x: 10,
       y: 10,
       text: "hi",
-      font: "system-ui",
-      sizePt: 12,
-      bold: false,
-      italic: false,
-      color: "#000000",
     };
     const annoOnOther: TextAnnotation = {
       ...annoOnDeleted,
@@ -1778,85 +1667,38 @@ describe("figureReducer (bulk annotation actions)", () => {
     return s;
   }
 
-  it("BULK_UPDATE_ANNOS applies common keys across mixed kinds", () => {
-    const s0 = withAnnos(textAnno("t1"), symbolAnno("s1"));
+  it("BULK_UPDATE_ANNOS gives each annotation what its kind has", () => {
+    const s0 = withAnnos(textAnno("t1"), symbolAnno("s1"), symbolAnno("s2"));
     const s1 = figureReducer(
       s0,
-      bulkUpdateAnnos(["t1", "s1"], {
-        color: "#123456",
-      } as Partial<Annotation>),
+      bulkUpdateAnnos(["t1", "s1", "s2", "ghost"], { sizePx: 90 }),
     );
-    const t = s1.annotations.find((a) => a.id === "t1") as TextAnnotation;
-    const sym = s1.annotations.find((a) => a.id === "s1") as SymbolAnnotation;
-    expect(t.color).toBe("#123456");
-    expect(sym.color).toBe("#123456");
-  });
-
-  it("BULK_UPDATE_ANNOS drops keys invalid for some kinds (heterogeneous patch)", () => {
-    const s0 = withAnnos(textAnno("t1"), symbolAnno("s1"));
-    const s1 = figureReducer(
-      s0,
-      // 'sizePt' valid for text only; 'strokeWidthPx' valid for symbol only.
-      bulkUpdateAnnos(["t1", "s1"], {
-        sizePt: 24,
-        strokeWidthPx: 5,
-      } as Partial<Annotation>),
-    );
-    const t = s1.annotations.find((a) => a.id === "t1") as TextAnnotation;
-    const sym = s1.annotations.find((a) => a.id === "s1") as SymbolAnnotation;
-    expect(t.sizePt).toBe(24); // applied to text
-    expect(sym.strokeWidthPx).toBe(5); // applied to symbol
-    expect(
-      (t as unknown as { strokeWidthPx?: number }).strokeWidthPx,
-    ).toBeUndefined();
+    expect(s1.annotations).toEqual([
+      textAnno("t1"),
+      { ...symbolAnno("s1"), sizePx: 90 },
+      { ...symbolAnno("s2"), sizePx: 90 },
+    ]);
   });
 
   it("BULK_UPDATE_ANNOS no-ops when no patch keys are valid for any selected anno", () => {
     const s0 = withAnnos(textAnno("t1"));
-    const s1 = figureReducer(
-      s0,
-      bulkUpdateAnnos(["t1"], { strokeWidthPx: 9 } as Partial<Annotation>),
-    );
+    const s1 = figureReducer(s0, bulkUpdateAnnos(["t1"], { sizePx: 90 }));
     expect(s1).toBe(s0);
   });
 
   it("BULK_UPDATE_ANNOS no-ops on empty ids", () => {
-    const s0 = withAnnos(textAnno("t1"));
-    expect(
-      figureReducer(
-        s0,
-        bulkUpdateAnnos([], { color: "#abcdef" } as Partial<Annotation>),
-      ),
-    ).toBe(s0);
+    const s0 = withAnnos(symbolAnno("s1"));
+    expect(figureReducer(s0, bulkUpdateAnnos([], { sizePx: 90 }))).toBe(s0);
   });
 
-  it("BULK_UPDATE_ANNOS strips id and kind from the patch", () => {
-    const s0 = withAnnos(textAnno("t1"));
+  it("BULK_UPDATE_ANNOS changes neither what an annotation is nor its style", () => {
+    const s0 = withAnnos(symbolAnno("s1"));
+    const patch = { id: "x", kind: "text", style: { color: "#abcdef" } };
     const s1 = figureReducer(
       s0,
-      bulkUpdateAnnos(["t1"], {
-        id: "hijack",
-        kind: "symbol",
-        color: "#abcdef",
-      } as unknown as Partial<Annotation>),
+      bulkUpdateAnnos(["s1"], patch as unknown as Partial<Annotation>),
     );
-    const t = s1.annotations.find((a) => a.id === "t1") as TextAnnotation;
-    expect(t.id).toBe("t1");
-    expect(t.kind).toBe("text");
-    expect(t.color).toBe("#abcdef");
-  });
-
-  it("BULK_UPDATE_ANNOS skips ids not in state", () => {
-    const s0 = withAnnos(textAnno("t1"));
-    const s1 = figureReducer(
-      s0,
-      bulkUpdateAnnos(["t1", "ghost"], {
-        color: "#222222",
-      } as Partial<Annotation>),
-    );
-    const t = s1.annotations.find((a) => a.id === "t1") as TextAnnotation;
-    expect(t.color).toBe("#222222");
-    expect(s1.annotations).toHaveLength(1);
+    expect(s1).toBe(s0);
   });
 
   it("BULK_REMOVE_ANNOS removes only the listed ids", () => {

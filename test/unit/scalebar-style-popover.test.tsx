@@ -65,12 +65,11 @@ describe("ScalebarStylePopover", () => {
     expectSealed(commit);
   });
 
-  it("one Color writes both the bar and its label", () => {
+  it("Color reaches the bar and its label", () => {
     const { lastBar } = setup();
     fireEvent.change(screen.getByLabelText("Color hex"), {
       target: { value: "#FF0000" },
     });
-    expect(lastBar()?.barColor).toBe("#FF0000");
     expect(lastBar()?.color).toBe("#FF0000");
   });
 
@@ -106,13 +105,11 @@ describe("ScalebarStylePopover", () => {
     expectSealed(commit);
   });
 
-  it("'Corner (all bars)' moves every bar (B10)", () => {
-    const { dispatch } = setup();
-    const corner = screen.getByRole("group", { name: "Corner (all bars)" });
+  it("Corner is the figure's, a step of its own", () => {
+    const { lastBar, commit } = setup();
+    const corner = screen.getByRole("group", { name: "Corner" });
     fireEvent.click(within(corner).getByRole("button", { name: "Top-left" }));
-    expect(dispatch).toHaveBeenCalledWith({
-      type: "SET_SCALEBAR_CORNER_ALL",
-      corner: "tl",
-    });
+    expect(lastBar()?.corner).toBe("tl");
+    expectSealed(commit);
   });
 });

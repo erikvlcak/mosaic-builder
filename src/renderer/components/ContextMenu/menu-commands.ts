@@ -1,7 +1,6 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { isUserAnno, type HitFigure } from "../../interaction/figure-hit";
 import type { BarLength } from "../../model/annotations";
-import type { DefaultSymbolStyle } from "../../model/default-symbol-style";
 import {
   addAnnotation,
   addAnnotations,
@@ -20,7 +19,8 @@ interface Args {
   state: FigureState;
   dispatch: Dispatch<FigureAction>;
   hit: HitFigure;
-  symbolStyle: DefaultSymbolStyle;
+  /** The shape that "Symbol" adds. */
+  symbolId: string;
   /** The canvas box of this document. */
   wrapperRef: RefObject<HTMLElement>;
   /** The panel that is selected or framed. */
@@ -44,7 +44,7 @@ export function menuCommands({
   state,
   dispatch,
   hit,
-  symbolStyle,
+  symbolId,
   wrapperRef,
   focusedPanelId,
   setPanelInteraction,
@@ -63,7 +63,7 @@ export function menuCommands({
 > {
   return {
     onAddSymbol: (fx, fy) =>
-      dispatch(addAnnotation(newSymbol(fx, fy, symbolStyle, hit))),
+      dispatch(addAnnotation(newSymbol(fx, fy, symbolId, hit))),
 
     onAddScaleBar: (panelId) => {
       const imageId = state.panels.find((p) => p.id === panelId)?.imageId;

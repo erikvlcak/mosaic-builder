@@ -26,3 +26,10 @@ export function groundFor(color: string): Ground {
   if ((own + 0.05) / (DARK_LUMINANCE + 0.05) < MIN_CONTRAST) return "light";
   return "either";
 }
+
+/** "None", as a color that is stored like any other. */
+export const TRANSPARENT_HEX = "#FFFFFF00";
+
+export function isTransparentHex(color: string): boolean {
+  return /^#[0-9a-f]{6}00$/i.test(color);
+}

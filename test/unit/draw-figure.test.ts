@@ -10,6 +10,10 @@ import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import { DEFAULT_TRANSFORM } from "../../src/renderer/model/panels";
 import type { PanelTransform } from "../../src/renderer/model/panels";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
+import type {
+  OwnLetterStyle,
+  OwnTextStyle,
+} from "../../src/renderer/model/own-style";
 
 interface Call {
   op: string;
@@ -752,11 +756,14 @@ describe("drawAnnotations", () => {
         x: 50,
         y: 60,
         text: "Hello",
-        font: "Arial",
-        sizePt: 14,
-        bold: false,
-        italic: false,
-        color: "#222",
+        style: {
+          font: "Arial",
+          sizePt: 14,
+          bold: false,
+          italic: false,
+          color: "#222",
+          halo: false,
+        },
       },
     ]);
     drawAnnotations(ctx, fig, EMPTY_DEPS);
@@ -779,12 +786,15 @@ describe("drawAnnotations", () => {
         x: 50,
         y: 60,
         text,
-        font: "Arial",
-        sizePt,
-        bold: false,
-        italic: false,
-        color: "#222",
-        bgColor: "#FFEEAA",
+        style: {
+          font: "Arial",
+          sizePt,
+          bold: false,
+          italic: false,
+          color: "#222",
+          bgColor: "#FFEEAA",
+          halo: false,
+        },
       },
     ]);
     drawAnnotations(ctx, fig, EMPTY_DEPS);
@@ -810,7 +820,7 @@ describe("drawAnnotations", () => {
     expect(fillRectIdx).toBeLessThan(fillTextIdx);
   });
 
-  function label(text: string, more: { halo?: boolean } = {}): Figure {
+  function label(text: string, own: { halo?: boolean } = {}): Figure {
     return figWith([
       {
         id: "t",
@@ -819,13 +829,16 @@ describe("drawAnnotations", () => {
         x: 50,
         y: 60,
         text,
-        font: "Arial",
-        sizePt: 10,
-        bold: false,
-        italic: false,
-        color: "#000000",
-        bgColor: "#FFEEAA",
-        ...more,
+        style: {
+          font: "Arial",
+          sizePt: 10,
+          bold: false,
+          italic: false,
+          color: "#000000",
+          bgColor: "#FFEEAA",
+          halo: false,
+          ...own,
+        },
       },
     ]);
   }
@@ -866,6 +879,69 @@ describe("drawAnnotations", () => {
     ]);
   });
 
+  describe("in the figure's style", () => {
+    const { letters, text } = DEFAULT_GLOBAL_STYLE;
+    const NONE = "#FFFFFF00";
+    const STYLE = {
+      ...DEFAULT_GLOBAL_STYLE,
+      letters: { ...letters, paddingPx: 6, sizePt: 20, bgColor: "#FFEEAA" },
+      text: {
+        ...text,
+        sizePt: 20,
+        bold: true,
+        color: "#0000FF",
+        bgColor: "#AAFFEE",
+      },
+    };
+    const painted = (fig: Figure) => {
+      const ctx = makeRecorder();
+      drawAnnotations(ctx, fig, EMPTY_DEPS);
+      return ctx.calls;
+    };
+
+    it("a text without settings has the figure's, and each of its own wins alone", () => {
+      const plain = { id: "t", kind: "text", z: 0, x: 50, y: 60 } as const;
+      const draw = (style?: OwnTextStyle) => {
+        const own = style === undefined ? {} : { style };
+        return painted(figWith([{ ...plain, text: "Hi", ...own }], STYLE));
+      };
+      const all = ["fillRect", "strokeText", "fillText"];
+      expect(draw().map((c) => c.op)).toEqual(all);
+      expect(draw()[0]!.fillStyle).toBe("#AAFFEE");
+      expect(draw()[2]).toMatchObject({ fillStyle: "#0000FF" });
+      expect(draw()[2]!.font).toBe(`bold 20px ${text.font}`);
+
+      const red = draw({ color: "#FF0000" });
+      expect(red.map((c) => c.op)).toEqual(all);
+      expect(red[2]!.fillStyle).toBe("#FF0000");
+      expect(red[2]!.font).toBe(`bold 20px ${text.font}`);
+      expect(draw({ bold: false })[2]!.font).toBe(`20px ${text.font}`);
+      expect(draw({ bgColor: NONE }).map((c) => c.op)).toEqual(all.slice(1));
+      expect(draw({ halo: false }).map((c) => c.op)).toEqual([
+        "fillRect",
+        "fillText",
+      ]);
+    });
+
+    it("a letter can have a corner, no background and no halo of its own", () => {
+      const letter = { id: "letter:p1", kind: "letter", z: 0 } as const;
+      const fig = figWith([{ ...letter, panelId: "p1", text: "A" }], STYLE);
+      const own = (style: OwnLetterStyle) =>
+        painted({ ...fig, letterOverrides: { p1: { style } } });
+      expect(painted(fig).map((c) => c.op)).toEqual([
+        "fillRect",
+        "strokeText",
+        "fillText",
+      ]);
+      // The panel goes from 10 to 110, and the letter is 12 wide and 20 high.
+      expect(painted(fig)[2]!.args).toEqual(["A", 16, 36]);
+      expect(own({ corner: "br" })[2]!.args).toEqual(["A", 92, 104]);
+      expect(own({ bgColor: NONE, halo: false }).map((c) => c.op)).toEqual([
+        "fillText",
+      ]);
+    });
+  });
+
   it("skips an orphaned letter whose panelId no longer resolves", () => {
     const ctx = makeRecorder();
     const fig = figWith([
@@ -887,11 +963,14 @@ describe("drawAnnotations", () => {
         x: 50,
         y: 60,
         text: "ghost",
-        font: "Arial",
-        sizePt: 14,
-        bold: false,
-        italic: false,
-        color: "#222",
+        style: {
+          font: "Arial",
+          sizePt: 14,
+          bold: false,
+          italic: false,
+          color: "#222",
+          halo: false,
+        },
       },
     ]);
     drawAnnotations(ctx, fig, EMPTY_DEPS);
@@ -912,11 +991,14 @@ describe("drawAnnotations", () => {
         x: 20,
         y: 30,
         text: "user",
-        font: "Arial",
-        sizePt: 14,
-        bold: false,
-        italic: false,
-        color: "#FF0000",
+        style: {
+          font: "Arial",
+          sizePt: 14,
+          bold: false,
+          italic: false,
+          color: "#FF0000",
+          halo: false,
+        },
       },
     ]);
     drawAnnotations(ctx, fig, EMPTY_DEPS);
@@ -960,7 +1042,6 @@ describe("drawAnnotations", () => {
     function scaleBarFig(opts: {
       transform?: PanelTransform;
       style?: typeof DEFAULT_GLOBAL_STYLE;
-      cornerOverride?: "tl" | "tr" | "bl" | "br";
       lengthValue?: number;
     }): Figure {
       const transform = opts.transform ?? DEFAULT_TRANSFORM;
@@ -986,9 +1067,6 @@ describe("drawAnnotations", () => {
             z: 1,
             lengthValue: opts.lengthValue ?? 50,
             lengthUnit: "um",
-            ...(opts.cornerOverride !== undefined
-              ? { cornerOverride: opts.cornerOverride }
-              : {}),
             // figure-derivations would normally add this; we mimic it here.
             resolvedPanelId: "p1",
           } as Figure["annotations"][number],
@@ -1046,7 +1124,7 @@ describe("drawAnnotations", () => {
       // The bar's fillRect: x + w should equal panelW - padding = 90;
       // y + h should equal panelH - padding = 90.
       const barFills = ctx.calls.filter(
-        (c) => c.op === "fillRect" && c.fillStyle === style.scalebar.barColor,
+        (c) => c.op === "fillRect" && c.fillStyle === style.scalebar.color,
       );
       expect(barFills.length).toBeGreaterThanOrEqual(1);
       const last = barFills[barFills.length - 1];
@@ -1084,12 +1162,12 @@ describe("drawAnnotations", () => {
 
       const barFill1 = ctx1.calls
         .filter(
-          (c) => c.op === "fillRect" && c.fillStyle === style.scalebar.barColor,
+          (c) => c.op === "fillRect" && c.fillStyle === style.scalebar.color,
         )
         .pop();
       const barFill2 = ctx2.calls
         .filter(
-          (c) => c.op === "fillRect" && c.fillStyle === style.scalebar.barColor,
+          (c) => c.op === "fillRect" && c.fillStyle === style.scalebar.color,
         )
         .pop();
       const w1 = (barFill1?.args as number[])[2] ?? 0;
@@ -1107,7 +1185,7 @@ describe("drawAnnotations", () => {
           ...DEFAULT_GLOBAL_STYLE.scalebar,
           // Use a unique color so we can pick out the bar's fillRect from
           // the canvas/gutter background fills.
-          barColor: "#ABCDEF",
+          color: "#ABCDEF",
           showLabel: false,
         },
       };
@@ -1134,7 +1212,7 @@ describe("drawAnnotations", () => {
       drawFigure(ctx, fig, new Map([["img-cal", bitmap]]), calibratedPool());
       // Bar fillRect must exist; label fillText must not.
       const barFills = ctx.calls.filter(
-        (c) => c.op === "fillRect" && c.fillStyle === style.scalebar.barColor,
+        (c) => c.op === "fillRect" && c.fillStyle === style.scalebar.color,
       );
       expect(barFills.length).toBeGreaterThanOrEqual(1);
       const labels = ctx.calls.filter((c) => c.op === "fillText");
@@ -1148,8 +1226,9 @@ describe("drawAnnotations", () => {
       const ctx = makeRecorder();
       const { letters, scalebar } = DEFAULT_GLOBAL_STYLE;
       const style = {
+        ...DEFAULT_GLOBAL_STYLE,
         letters: { ...letters, enabled: false },
-        scalebar: { ...scalebar, color, barColor: color },
+        scalebar: { ...scalebar, color },
       };
       const fig = scaleBarFig({ style, lengthValue: 5 });
       drawFigure(ctx, fig, new Map(), calibratedPool());
@@ -1163,6 +1242,20 @@ describe("drawAnnotations", () => {
       expect(last.slice(0, 2).map((c) => c.strokeStyle)).toEqual([halo, halo]);
       expect(last[0]!.args).toEqual(last[2]!.args);
       expect(last[1]!.args).toEqual(last[3]!.args);
+    });
+
+    it("a bar's own color, corner and label win over the figure's", () => {
+      const ctx = makeRecorder();
+      const fig = scaleBarFig({ style: LETTERS_OFF, lengthValue: 5 });
+      const [bar] = fig.annotations;
+      const style = { color: "#ABCDEF", corner: "tl", showLabel: false };
+      const annotations = [{ ...bar, style }] as Figure["annotations"];
+      drawFigure(ctx, { ...fig, annotations }, new Map(), calibratedPool());
+      const { paddingPx, thicknessPx } = DEFAULT_GLOBAL_STYLE.scalebar;
+      const last = ctx.calls.at(-1)!;
+      expect(last).toMatchObject({ op: "fillRect", fillStyle: "#ABCDEF" });
+      const [x, y, , h] = last.args;
+      expect([x, y, h]).toEqual([paddingPx, paddingPx, thicknessPx]);
     });
 
     it("showLabel = true renders the unit label with the µm glyph (br corner: label above the bar)", () => {
@@ -1222,7 +1315,7 @@ describe("drawAnnotations", () => {
         ...DEFAULT_GLOBAL_STYLE,
         scalebar: {
           ...DEFAULT_GLOBAL_STYLE.scalebar,
-          barColor: "#ABCDEF",
+          color: "#ABCDEF",
           showLabel: false,
         },
       };
@@ -1286,11 +1379,14 @@ describe("drawAnnotations", () => {
         x: 0,
         y: 0,
         text: "A",
-        font: "Arial",
-        sizePt: 12,
-        bold: false,
-        italic: false,
-        color: "#AAAAAA",
+        style: {
+          font: "Arial",
+          sizePt: 12,
+          bold: false,
+          italic: false,
+          color: "#AAAAAA",
+          halo: false,
+        },
       },
       {
         id: "low",
@@ -1299,11 +1395,14 @@ describe("drawAnnotations", () => {
         x: 0,
         y: 0,
         text: "B",
-        font: "Arial",
-        sizePt: 12,
-        bold: false,
-        italic: false,
-        color: "#BBBBBB",
+        style: {
+          font: "Arial",
+          sizePt: 12,
+          bold: false,
+          italic: false,
+          color: "#BBBBBB",
+          halo: false,
+        },
       },
     ];
     const orderBefore = original.map((a) => a.id);

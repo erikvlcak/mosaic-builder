@@ -43,11 +43,7 @@ const TEXT: TextAnnotation = {
   x: 100,
   y: 200,
   text: "hi",
-  font: "system-ui",
-  sizePt: 12,
-  bold: false,
-  italic: false,
-  color: "#000000",
+  style: { sizePt: 14 },
 };
 
 const SYMBOL: SymbolAnnotation = {
@@ -59,10 +55,7 @@ const SYMBOL: SymbolAnnotation = {
   y: 30,
   sizePx: 60,
   rotationDeg: 0,
-  color: "#000000",
-  strokeWidthPx: 2,
-  fillMode: "filled",
-  strokeStyle: "solid",
+  style: { strokeWidthPx: 3 },
 };
 
 const SCALE: ScaleBarAnnotation = {
@@ -86,7 +79,7 @@ describe("scaleAnnotations", () => {
     const t = out[0] as TextAnnotation;
     expect(t.x).toBe(200);
     expect(t.y).toBe(600);
-    expect(t.sizePt).toBe(12); // unchanged — points are not figure-px
+    expect(t.style).toEqual({ sizePt: 14 }); // unchanged — points are not figure-px
   });
 
   it("scales symbol x/y but leaves sizePx/rotationDeg/strokeWidthPx alone", () => {
@@ -96,7 +89,7 @@ describe("scaleAnnotations", () => {
     expect(a.y).toBe(90);
     expect(a.sizePx).toBe(60); // unchanged — visual size, not figure coordinate
     expect(a.rotationDeg).toBe(0); // unchanged
-    expect(a.strokeWidthPx).toBe(2); // unchanged
+    expect(a.style).toEqual({ strokeWidthPx: 3 }); // unchanged
   });
 
   it("leaves scalebar unchanged (corner-anchored, no figure-px coords)", () => {

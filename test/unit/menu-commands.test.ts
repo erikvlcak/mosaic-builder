@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { menuCommands } from "../../src/renderer/components/ContextMenu/menu-commands";
-import { initialDefaultSymbolStyle } from "../../src/renderer/model/default-symbol-style";
 import type { FigureAction } from "../../src/renderer/model/figure-actions";
 import {
   initialFigureState,
@@ -43,7 +42,7 @@ function setup(scaleBarUnit: "um" | "px" = "um") {
     ...calls,
     state,
     hit: hitFigure(state),
-    symbolStyle: initialDefaultSymbolStyle(),
+    symbolId: "arrow-filled-right",
     scaleBarUnit,
     wrapperRef: { current: null },
     focusedPanelId: "p1",

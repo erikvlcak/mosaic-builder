@@ -39,7 +39,7 @@ const BAR: ScaleBarAnnotation = {
   panelId: A.id,
   lengthValue: 20,
   lengthUnit: "um",
-  cornerOverride: "br",
+  style: { corner: "br" },
 };
 /** A calibrated image at the top left, with a scale bar. */
 const WITH_BAR: FigureState = {
@@ -227,13 +227,13 @@ describe("the items and their undo steps", () => {
       // The same length as the 50 µm before.
       lengthValue: 0.05,
       lengthUnit: "mm",
-      cornerOverride: "tl",
+      style: { corner: "tl" },
     });
     expect(onClose).not.toHaveBeenCalled();
     undo();
-    expect(state.annotations[0]).toMatchObject({ cornerOverride: "tr" });
+    expect(state.annotations[0]).toMatchObject({ style: { corner: "tr" } });
     undo();
-    expect(state.annotations[0]).toMatchObject({ cornerOverride: "br" });
+    expect(state.annotations[0]).toMatchObject({ style: { corner: "br" } });
     undo();
     expect(state.annotations[0]).toMatchObject({
       lengthValue: 50,
@@ -258,14 +258,18 @@ describe("the items and their undo steps", () => {
   });
 
   it("shows the figure's corner for a scale bar without its own", () => {
-    const { cornerOverride: _own, ...bar } = BAR;
-    const { letters, scalebar } = BLANK.globalStyle;
+    const { style: _own, ...bar } = BAR;
+    const { globalStyle } = BLANK;
+    const scalebar = { ...globalStyle.scalebar, corner: "tr" as const };
     open(SCALE_BAR, {
       ...WITH_BAR,
       annotations: [bar],
-      globalStyle: { letters, scalebar: { ...scalebar, corner: "tr" } },
+      globalStyle: { ...globalStyle, scalebar },
     });
     expect(inMenu("Top-right").getAttribute("aria-pressed")).toBe("true");
+    // Shown already: the bar goes on following.
+    press("Top-right");
+    expect(state.annotations).toEqual([bar]);
   });
 
   it("recalibrates the bar's image, once its picture is there", () => {
@@ -277,17 +281,18 @@ describe("the items and their undo steps", () => {
     expect(onCalibrate).toHaveBeenCalledWith(IMAGE.id);
   });
 
-  it("changes a letter's text and color, and resets both", () => {
+  it("changes a letter's text and color, and Reset keeps the text", () => {
     open(LETTER);
     expect(isGray(item("Reset this letter"))).toBe(true);
     expect(inMenu("Text").placeholder).toBe("A");
     edit("Text", "x", "x1");
+    expect(isGray(item("Reset this letter"))).toBe(true);
     edit("Color", "#00aa00");
     const changed = { [A.id]: { text: "x1", style: { color: "#00aa00" } } };
     expect(state.letterOverrides).toEqual(changed);
     fireEvent.click(item("Reset this letter"));
     expect(onClose).toHaveBeenCalledOnce();
-    expect(state.letterOverrides).toEqual({});
+    expect(state.letterOverrides).toEqual({ [A.id]: { text: "x1" } });
     undo();
     expect(state.letterOverrides).toEqual(changed);
     undo();

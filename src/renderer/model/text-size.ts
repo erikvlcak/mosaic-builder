@@ -75,18 +75,15 @@ export function textWidth(text: string, font: TextFont): number {
   return ctx.measureText(text).width;
 }
 
-/** The size of a text annotation in figure px. */
-export function textSize(t: {
-  text: string;
-  font: string;
-  sizePt: number;
-  bold: boolean;
-  italic: boolean;
-}): { w: number; h: number } {
-  const lines = textLines(t.text);
-  const font = fontOf(t);
+/** The size of a text annotation in figure px. `look` is its `textLook`. */
+export function textSize(
+  text: string,
+  look: { font: string; sizePt: number; bold: boolean; italic: boolean },
+): { w: number; h: number } {
+  const lines = textLines(text);
+  const font = fontOf(look);
   return {
     w: Math.max(...lines.map((line) => textWidth(line, font))),
-    h: lines.length * lineHeight(t.sizePt),
+    h: lines.length * lineHeight(look.sizePt),
   };
 }

@@ -1,9 +1,6 @@
 import type { Dispatch } from "react";
 import type { FigureAction } from "../../model/figure-actions";
-import {
-  setGlobalStyle,
-  setScalebarCornerAll,
-} from "../../model/figure-actions";
+import { setGlobalStyle } from "../../model/figure-actions";
 import type { GlobalAnnoStyle, ScaleBarStyle } from "../../model/global-style";
 import type { FieldCommit } from "../../hooks/useFieldCommit";
 import { NumberField } from "../Properties/inputs/NumberField";
@@ -20,7 +17,7 @@ interface Props {
 
 /**
  * Body of STYLE ▸ Scale bar: every figure-wide `ScaleBarStyle` field (design
- * D6). One Color control writes both the bar and its label.
+ * D6).
  */
 export function ScalebarStylePopover({
   globalStyle,
@@ -62,26 +59,23 @@ export function ScalebarStylePopover({
       />
       <ColorField
         label="Color"
-        value={bar.barColor}
-        onChange={(barColor) => patch({ barColor, color: barColor })}
+        value={bar.color}
+        onChange={(color) => patch({ color })}
         onBlur={commit.flush}
       />
       <label className="checkbox-row">
         <input
           type="checkbox"
           aria-label="Halo"
-          checked={bar.halo === true}
+          checked={bar.halo}
           onChange={(e) => patch({ halo: e.currentTarget.checked }, true)}
         />
         Halo (outline for contrast)
       </label>
       <CornerField
-        label="Corner (all bars)"
+        label="Corner"
         value={bar.corner}
-        onChange={(corner) => {
-          dispatch(setScalebarCornerAll(corner));
-          commit.flush();
-        }}
+        onChange={(corner) => patch({ corner }, true)}
       />
       <NumberField
         label="Padding (px)"

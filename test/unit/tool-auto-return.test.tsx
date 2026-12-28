@@ -12,9 +12,7 @@ import { AnnotationInteractionLayer } from "../../src/renderer/components/Annota
 import type { Figure } from "../../src/renderer/model/types";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 import type { Tool } from "../../src/renderer/components/Toolbar/AnnotationToolbar";
-import { initialDefaultSymbolStyle } from "../../src/renderer/model/default-symbol-style";
-import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
-import { initialDefaultScalebarStyle } from "../../src/renderer/model/default-scalebar-style";
+import { ANY_LENGTH } from "../helpers/figures";
 
 beforeAll(() => {
   if (typeof window !== "undefined" && !("PointerEvent" in window)) {
@@ -54,10 +52,9 @@ function setup(tool: Tool) {
   render(
     <AnnotationInteractionLayer
       activeTool={tool}
-      defaultSymbolStyle={initialDefaultSymbolStyle()}
-      defaultTextStyle={initialDefaultTextStyle()}
-      defaultScalebarStyle={initialDefaultScalebarStyle()}
-      onDefaultScalebarStyleChange={() => {}}
+      symbolId="arrow-filled-right"
+      nextBarLength={ANY_LENGTH}
+      onNextBarLengthChange={() => {}}
       figure={FIG}
       panelRectsById={new Map()}
       imagesById={new Map()}

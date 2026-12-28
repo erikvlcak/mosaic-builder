@@ -31,7 +31,8 @@ export const TRANSIENT_ACTIONS: ReadonlySet<FigureAction["type"]> = new Set([
   "RESIZE_PANEL_FREEFORM",
   "SET_GUTTER_PX",
   "SET_GUTTER_COLOR",
-  "SET_LETTER_OVERRIDE",
+  "SET_OWN_STYLE",
+  "SET_LETTER_TEXT",
   "BULK_UPDATE_ANNOS",
 ]);
 

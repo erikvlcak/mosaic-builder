@@ -54,6 +54,11 @@ async function savedBars(): Promise<unknown[]> {
   return saved.mock.lastCall![0].file.state.annotations;
 }
 
+const barArea = (): HTMLElement =>
+  screen
+    .getAllByTestId(/^anno-hit-/)
+    .find((area) => !area.dataset.testid!.includes("letter"))!;
+
 function addScaleBarByMenu(): void {
   fireEvent.contextMenu(screen.getByTestId("panel-0-0"), {
     clientX: 200,
@@ -87,9 +92,31 @@ it("a new bar goes where STYLE says after a project is opened", async () => {
     globalStyle: { ...globalStyle, scalebar },
   });
   addScaleBarByMenu();
-  expect(await savedBars()).toMatchObject([
-    { lengthValue: 50, lengthUnit: "um", cornerOverride: "tr" },
-  ]);
+  const { left, top } = barArea().style;
+  expect(parseFloat(left)).toBeGreaterThan(200);
+  expect(parseFloat(top)).toBeLessThan(150);
+  const [bar] = await savedBars();
+  expect(bar).toMatchObject({ lengthValue: 50, lengthUnit: "um" });
+  expect(bar).not.toHaveProperty("style");
+});
+
+it("a bar dragged to another corner has it as its own, and brought back it follows", async () => {
+  await open(withLength(20));
+  const at = { button: 0, pointerId: 1 };
+  const drag = async (...moves: [number, number][]) => {
+    const area = screen.getByTestId("anno-hit-bar");
+    fireEvent.pointerDown(area, { ...at, clientX: 350, clientY: 270 });
+    for (const [clientX, clientY] of moves) {
+      fireEvent.pointerMove(area, { ...at, clientX, clientY });
+    }
+    const [clientX, clientY] = moves.at(-1)!;
+    fireEvent.pointerUp(area, { ...at, clientX, clientY });
+    const [bar] = (await savedBars()) as ScaleBarAnnotation[];
+    return bar!.style;
+  };
+  // The figure's corner is the lower right one.
+  expect(await drag([50, 30], [350, 260])).toBeUndefined();
+  expect(await drag([50, 30])).toEqual({ corner: "tl" });
 });
 
 it("a calibration that was asked for a bar gives it a length that fits", async () => {
@@ -102,7 +129,10 @@ it("a calibration that was asked for a bar gives it a length that fits", async (
   fireEvent.click(canvas, { clientX: 15, clientY: 1 });
   fireEvent.click(screen.getByTestId("calibration-save"));
   const [bar] = (await savedBars()) as ScaleBarAnnotation[];
-  expect(bar).toMatchObject({ kind: "scalebar", cornerOverride: "br" });
+  expect(bar).toMatchObject({
+    kind: "scalebar",
+    panelId: FIGURE.panels[0]!.id,
+  });
   expect(badge()).toBeNull();
 });
 

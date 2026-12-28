@@ -4,6 +4,7 @@
  */
 
 import { cellKey, type FigureState } from "../model/figure-state";
+import { LETTER_PREFIX } from "../model/own-style";
 import { cellsWithoutPanel } from "../model/panels";
 import { imagesOf } from "../model/used-files";
 import { computePanelRectMap, type PanelRect } from "../render/coords";
@@ -26,8 +27,6 @@ export interface CanvasSelection {
   /** Shift-clicked cells, as `cellKey`s. */
   cells: ReadonlySet<string>;
 }
-
-const LETTER_PREFIX = "letter:";
 
 /** The selected annotations that exist, without letters. */
 export function selectedUserAnnoIds(

@@ -1,5 +1,9 @@
-import { setLetterOverride } from "../../model/figure-actions";
-import { withLetterStyle, withLetterText } from "../../model/letter-override";
+import {
+  resetOwnStyles,
+  setLetterText,
+  setOwnStyle,
+} from "../../model/figure-actions";
+import { LETTER_PREFIX, letterLook } from "../../model/own-style";
 import { labelForPattern } from "../../render/letters";
 import { ColorField } from "../Properties/inputs/ColorField";
 import { TextField } from "../Properties/inputs/TextField";
@@ -18,6 +22,7 @@ export function LetterMenu({
   const panel = state.panels.find((p) => p.id === panelId);
   if (panel === undefined) return null;
   const override = state.letterOverrides[panelId];
+  const ids = [LETTER_PREFIX + panelId];
   return (
     <>
       <MenuFields>
@@ -30,24 +35,18 @@ export function LetterMenu({
             state.cols,
             state.letterPattern,
           )}
-          onChange={(text) =>
-            dispatch(setLetterOverride(panelId, withLetterText(override, text)))
-          }
+          onChange={(text) => dispatch(setLetterText(panelId, text))}
         />
         <ColorField
           label="Color"
-          value={override?.style?.color ?? state.globalStyle.letters.color}
-          onChange={(color) =>
-            dispatch(
-              setLetterOverride(panelId, withLetterStyle(override, { color })),
-            )
-          }
+          value={letterLook(state.globalStyle, override).color}
+          onChange={(color) => dispatch(setOwnStyle(ids, { color }))}
         />
       </MenuFields>
       <MenuItem
         label="Reset this letter"
-        disabled={override === undefined}
-        onSelect={() => dispatch(setLetterOverride(panelId, null))}
+        disabled={override?.style === undefined}
+        onSelect={() => dispatch(resetOwnStyles(ids))}
       />
       <MenuDivider />
       <MenuItem

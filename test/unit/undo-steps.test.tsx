@@ -22,10 +22,7 @@ const SYMBOL: SymbolAnnotation = {
   y: 450,
   sizePx: 40,
   rotationDeg: 0,
-  color: "#000000",
-  strokeWidthPx: 2,
-  fillMode: "outlined",
-  strokeStyle: "solid",
+  style: { fillMode: "outlined" },
 };
 
 const undo = () =>
@@ -200,16 +197,17 @@ describe("a change in an element's window that is complete at once is its own un
 
   it("typing a letter's text is one step, and so is its Reset", () => {
     showLetter();
+    pickRed();
+    fireEvent.click(button("Reset this letter"));
     enter("Text", "X");
     enter("Text", "X1");
-    fireEvent.click(button("Reset this letter"));
-    pickRed();
     undo();
     expect(field("Text").value).toBe("");
+    expect(field("Color").value).toBe("#ffffff");
     undo();
-    expect(field("Text").value).toBe("X1");
+    expect(field("Color").value).toBe("#ff0000");
     undo();
-    expect(field("Text").value).toBe("");
+    expect(field("Color").value).toBe("#ffffff");
   });
 });
 

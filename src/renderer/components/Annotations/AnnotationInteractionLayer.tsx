@@ -41,6 +41,7 @@ import type {
   TextAnnotation,
 } from "../../model/annotations";
 import { groundFor } from "../../model/color";
+import { scaleBarLook } from "../../model/own-style";
 import { sameValue } from "../../model/same-value";
 import { lineHeight } from "../../model/text-size";
 import { isWindowSwitch } from "../../hooks/useFieldCommit";
@@ -50,6 +51,7 @@ import type { FigureAction } from "../../model/figure-actions";
 import {
   addAnnotation,
   canMeasure,
+  setOwnStyle,
   updateAnnotation,
   removeAnnotation,
 } from "../../model/figure-actions";
@@ -62,9 +64,6 @@ import { snapDelta, type Guideline, type SnapRect } from "../../render/snap";
 import { DRAG_MIME, parseDrag, type DragPayload } from "../../dnd/drag-payload";
 import type { ImagePoolItem } from "../../model/pool";
 import type { Tool } from "../Toolbar/AnnotationToolbar";
-import type { DefaultSymbolStyle } from "../../model/default-symbol-style";
-import type { DefaultTextStyle } from "../../model/default-text-style";
-import type { DefaultScalebarStyle } from "../../model/default-scalebar-style";
 import {
   addToSelection,
   clearSelection,
@@ -92,6 +91,7 @@ import {
   newScaleBar,
   newSymbol,
   newText,
+  type NewBarLength,
 } from "./new-annotation";
 
 export interface AnnotationLayerHandle {
@@ -106,16 +106,14 @@ export interface AnnotationLayerHandle {
 
 interface Props {
   activeTool: Tool;
-  /** What the Symbol tool places. */
-  defaultSymbolStyle: DefaultSymbolStyle;
-  /** What the Text tool places, and how it looks while it is typed. */
-  defaultTextStyle: DefaultTextStyle;
+  /** The shape that the Symbol tool places. */
+  symbolId: string;
   /**
    * The length and unit that the click-to-place popover offers. What is typed
-   * there goes back through `onDefaultScalebarStyleChange`, for the next bar.
+   * there goes back through `onNextBarLengthChange`, for the next bar.
    */
-  defaultScalebarStyle: DefaultScalebarStyle;
-  onDefaultScalebarStyleChange: (next: DefaultScalebarStyle) => void;
+  nextBarLength: NewBarLength;
+  onNextBarLengthChange: (next: NewBarLength) => void;
   figure: Figure;
   /** Panel rects in FIGURE-PX, keyed by panel id. */
   panelRectsById: ReadonlyMap<string, PanelRect>;
@@ -397,10 +395,9 @@ export const AnnotationInteractionLayer = forwardRef<
 >(function AnnotationInteractionLayer(
   {
     activeTool: chosenTool,
-    defaultSymbolStyle,
-    defaultTextStyle,
-    defaultScalebarStyle,
-    onDefaultScalebarStyleChange,
+    symbolId,
+    nextBarLength,
+    onNextBarLengthChange,
     figure,
     panelRectsById,
     imagesById,
@@ -595,10 +592,7 @@ export const AnnotationInteractionLayer = forwardRef<
         return;
       }
       const img = imagesById.get(panel.imageId);
-      if (
-        img === undefined ||
-        !canMeasure(img, defaultScalebarStyle.lengthUnit)
-      ) {
+      if (img === undefined || !canMeasure(img, nextBarLength.lengthUnit)) {
         // Uncalibrated image: instead of dead-ending, open the calibration
         // flow for this image. The parent stashes the pending placement and
         // places the bar once calibration succeeds. Fall back to the error
@@ -620,7 +614,7 @@ export const AnnotationInteractionLayer = forwardRef<
         cssX: c.cssX,
         cssY: c.cssY,
         keepArmed: e.shiftKey,
-        offered: newBarLength(panelId, defaultScalebarStyle, hit),
+        offered: newBarLength(panelId, nextBarLength, hit),
         units: unitsFor(img),
       });
       return;
@@ -629,7 +623,7 @@ export const AnnotationInteractionLayer = forwardRef<
     if (activeTool === "symbol") {
       // Click-to-place, no drag-to-size: the four corner handles + rotation
       // handle take over after selection.
-      dispatch(addAnnotation(newSymbol(c.fx, c.fy, defaultSymbolStyle, hit)));
+      dispatch(addAnnotation(newSymbol(c.fx, c.fy, symbolId, hit)));
       // One-shot stamp: the tool returns to Select after placing (no
       // auto-select of the new symbol). Shift+click keeps it armed for
       // stamping several in a row.
@@ -852,14 +846,17 @@ export const AnnotationInteractionLayer = forwardRef<
   ): void {
     const now = figure.annotations.find((a) => a.id === start.id);
     if (now?.kind !== "scalebar") return;
-    const own = figure.globalStyle.scalebar.corner;
+    const began = scaleBarLook(figure.globalStyle, start).corner;
     // A long bar has its middle near the picture's: brought back to where it
     // was, it must not jump.
-    const corner = isDrag(dx * figToCssX, dy * figToCssY)
+    const nearest = isDrag(dx * figToCssX, dy * figToCssY)
       ? nearestCorner(start, dx, dy, hit)
-      : (start.cornerOverride ?? own);
-    if (corner === null || corner === (now.cornerOverride ?? own)) return;
-    dispatch(updateAnnotation(start.id, { cornerOverride: corner }));
+      : began;
+    if (nearest === null) return;
+    // Back where it began, a bar that followed the figure's corner still does.
+    const corner = nearest === began ? start.style?.corner : nearest;
+    if (corner === now.style?.corner) return;
+    dispatch(setOwnStyle([start.id], { corner }));
   }
 
   /** Until then a press is a click, which moves, resizes and turns nothing. */
@@ -1147,9 +1144,9 @@ export const AnnotationInteractionLayer = forwardRef<
       length.lengthValue !== offered?.lengthValue ||
       length.lengthUnit !== offered.lengthUnit
     ) {
-      onDefaultScalebarStyleChange({ ...defaultScalebarStyle, ...length });
+      onNextBarLengthChange(length);
     }
-    const bar = newScaleBar(panelId, defaultScalebarStyle, hit, length);
+    const bar = newScaleBar(panelId, nextBarLength, hit, length);
     if (bar !== null) dispatch(addAnnotation(bar));
     if (!pendingScalebar.keepArmed) onToolAutoReturn?.();
     setPendingScalebar(null);
@@ -1161,7 +1158,8 @@ export const AnnotationInteractionLayer = forwardRef<
 
   // Spaces at the start can be an indent. At the end nobody sees them.
   const typedText = pendingTextValue.trimEnd();
-  const typedOn = groundFor(defaultTextStyle.color);
+  const { text: textStyle } = figure.globalStyle;
+  const typedOn = groundFor(textStyle.color);
   const placedText = figure.annotations.find(
     (a): a is TextAnnotation => a.id === pendingText?.id && a.kind === "text",
   );
@@ -1169,7 +1167,7 @@ export const AnnotationInteractionLayer = forwardRef<
   function settleText(how: "stay" | "leave"): void {
     if (pendingText === null) return;
     const { id, fx, fy, keepArmed } = pendingText;
-    const text = { ...newText(fx, fy, typedText, defaultTextStyle, hit), id };
+    const text = { ...newText(fx, fy, typedText, hit), id };
     if (placedText === undefined) {
       if (typedText !== "") dispatch(addAnnotation(text));
     } else if (typedText === "") {
@@ -1808,10 +1806,10 @@ export const AnnotationInteractionLayer = forwardRef<
             pointerEvents: "auto",
             // Match the eventual annotation's font/size so the user sees
             // the result roughly in place as they type.
-            font: `${defaultTextStyle.italic ? "italic " : ""}${
-              defaultTextStyle.bold ? "700 " : ""
-            }${defaultTextStyle.sizePt}px/${lineHeight(1)} ${defaultTextStyle.font}`,
-            color: defaultTextStyle.color,
+            font: `${textStyle.italic ? "italic " : ""}${
+              textStyle.bold ? "700 " : ""
+            }${textStyle.sizePt}px/${lineHeight(1)} ${textStyle.font}`,
+            color: textStyle.color,
           }}
         />
       )}
@@ -1824,7 +1822,7 @@ export const AnnotationInteractionLayer = forwardRef<
           offered={
             pendingScalebar.offered ?? {
               lengthValue: null,
-              lengthUnit: defaultScalebarStyle.lengthUnit,
+              lengthUnit: nextBarLength.lengthUnit,
             }
           }
           units={pendingScalebar.units}

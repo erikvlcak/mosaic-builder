@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   newScaleBar,
   newSymbol,
@@ -8,9 +8,6 @@ import type {
   SymbolAnnotation,
   TextAnnotation,
 } from "../../src/renderer/model/annotations";
-import { initialDefaultScalebarStyle } from "../../src/renderer/model/default-scalebar-style";
-import { initialDefaultSymbolStyle } from "../../src/renderer/model/default-symbol-style";
-import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
 import {
   addAnnotation,
   addAnnotations,
@@ -30,8 +27,10 @@ import {
   resizePanelFreeformAction,
   restorePanelAt,
   rotatePanel90,
+  setGlobalStyle,
   setGutterPx,
   setOuterGutter,
+  setOwnStyle,
   setPanelCrop,
   setPanelFit,
   setPanelTransform,
@@ -49,6 +48,7 @@ import {
   initialFigureState,
   type FigureState,
 } from "../../src/renderer/model/figure-state";
+import { textLook } from "../../src/renderer/model/own-style";
 import {
   DEFAULT_TRANSFORM,
   findPanelAt,
@@ -60,7 +60,29 @@ import {
   drawFigure,
   type DrawCtx,
 } from "../../src/renderer/render/draw-figure";
-import { CANVAS, hitFigure, placeIntoPanel } from "../helpers/figures";
+import {
+  DEFAULT_GLOBAL_STYLE,
+  type TextStyle,
+} from "../../src/renderer/model/global-style";
+import {
+  ANY_LENGTH,
+  CANVAS,
+  hitFigure,
+  placeIntoPanel,
+} from "../helpers/figures";
+
+/** Every font has a width of its own here: "bold 12px Arial" is a longer name. */
+class EveryFontDiffers {
+  font = "";
+  getContext(): this {
+    return this;
+  }
+  measureText(text: string): { width: number } {
+    const size = Number(/(\d+)px/.exec(this.font)![1]);
+    return { width: text.length * (size / 2 + this.font.length / 10) };
+  }
+}
+vi.stubGlobal("OffscreenCanvas", EveryFontDiffers);
 
 const IMG_A: ImagePoolItem = {
   id: "a",
@@ -114,11 +136,7 @@ describe("figureReducer with annotations that are bound to nothing", () => {
       x: 100,
       y: 100,
       text: "hi",
-      font: "Arial",
-      sizePt: 12,
-      bold: false,
-      italic: false,
-      color: "#000",
+      style: { color: "#000" },
     };
     const next = figureReducer(s, addAnnotation(text));
     const turned = figureReducer(next, rotatePanel90(panelIdAt(s, 0, 0)));
@@ -134,14 +152,10 @@ describe("figureReducer with annotations that are bound to nothing", () => {
       x: 100,
       y: 100,
       text: "hi",
-      font: "Arial",
-      sizePt: 12,
-      bold: false,
-      italic: false,
-      color: "#000",
       imageId: "a",
       anchor: { imgU: 0.5, imgV: 0.5 },
       panelId: panelIdAt(s, 0, 0),
+      style: { color: "#000" },
     };
     s = figureReducer(s, addAnnotation(text));
     s = figureReducer(s, unplacePanel(panelIdAt(s, 0, 0)));
@@ -168,13 +182,10 @@ describe("figureReducer image-bound annotation behavior", () => {
       y: 153,
       sizePx: 60,
       rotationDeg: 0,
-      color: "#FF0000",
-      strokeWidthPx: 2,
-      fillMode: "outlined",
-      strokeStyle: "solid",
       imageId: "a",
       panelId: pidA,
       anchor: { imgU: 0.5, imgV: 0.5 },
+      style: { color: "#FF0000", fillMode: "outlined" },
     };
     s = figureReducer(s, addAnnotation(symbol));
     const before = s.annotations.find(
@@ -219,13 +230,10 @@ describe("figureReducer image-bound annotation behavior", () => {
       y: 0,
       sizePx: 60,
       rotationDeg: 0,
-      color: "#FF0000",
-      strokeWidthPx: 2,
-      fillMode: "outlined",
-      strokeStyle: "solid",
       imageId: "a",
       panelId: pidA,
       anchor: { imgU: 0.55, imgV: 0.55 },
+      style: { color: "#FF0000", fillMode: "outlined" },
     };
     s = figureReducer(s, addAnnotation(symbol));
     // Replace image "a" with image "c" on pidA. Image "a" gets ousted.
@@ -250,13 +258,10 @@ describe("figureReducer image-bound annotation behavior", () => {
       y: 153,
       sizePx: 60,
       rotationDeg: 0,
-      color: "#FF0000",
-      strokeWidthPx: 2,
-      fillMode: "outlined",
-      strokeStyle: "solid",
       imageId: "a",
       panelId: pidA,
       anchor: { imgU: 0.5, imgV: 0.5 },
+      style: { color: "#FF0000", fillMode: "outlined" },
     };
     s = figureReducer(s, addAnnotation(symbol));
     // Swap A and B — image "a" now on pidB, image "b" on pidA.
@@ -276,14 +281,10 @@ describe("figureReducer image-bound annotation behavior", () => {
       x: 100,
       y: 100,
       text: "hi",
-      font: "Arial",
-      sizePt: 12,
-      bold: false,
-      italic: false,
-      color: "#000",
       imageId: "a",
       panelId: pidA,
       anchor: { imgU: 0.25, imgV: 0.25 },
+      style: { color: "#000" },
     };
     s = figureReducer(s, addAnnotation(text));
     const before = s.annotations.find((a) => a.id === "t1") as TextAnnotation;
@@ -309,13 +310,10 @@ describe("figureReducer image-bound annotation behavior", () => {
       y: 100,
       sizePx: 50,
       rotationDeg: 0,
-      color: "#FF0000",
-      strokeWidthPx: 2,
-      fillMode: "outlined",
-      strokeStyle: "solid",
       imageId: "a",
       panelId: pidA,
       anchor: { imgU: 0.25, imgV: 0.25 },
+      style: { color: "#FF0000", fillMode: "outlined" },
     };
     s = figureReducer(s, addAnnotation(sym));
     const beforeH = s.annotations.find(
@@ -347,14 +345,10 @@ describe("figureReducer image-bound annotation behavior", () => {
       x: 100,
       y: 100,
       text: "hi",
-      font: "Arial",
-      sizePt: 12,
-      bold: false,
-      italic: false,
-      color: "#000",
       imageId: "a",
       panelId: pidA,
       anchor: { imgU: 0.5, imgV: 0.5 },
+      style: { color: "#000" },
     };
     // Plus an unbound annotation on the same panel — should survive.
     const text2: TextAnnotation = {
@@ -364,11 +358,7 @@ describe("figureReducer image-bound annotation behavior", () => {
       x: 50,
       y: 50,
       text: "global",
-      font: "Arial",
-      sizePt: 12,
-      bold: false,
-      italic: false,
-      color: "#000",
+      style: { color: "#000" },
     };
     s = figureReducer(s, addAnnotation(text));
     s = figureReducer(s, addAnnotation(text2));
@@ -389,14 +379,10 @@ describe("figureReducer image-bound annotation behavior", () => {
       x: 100,
       y: 100,
       text: "hi",
-      font: "Arial",
-      sizePt: 12,
-      bold: false,
-      italic: false,
-      color: "#000",
       imageId: "a",
       panelId: pidA,
       anchor: { imgU: 0.5, imgV: 0.5 },
+      style: { color: "#000" },
     };
     s = figureReducer(s, addAnnotation(text));
 
@@ -430,13 +416,9 @@ describe("figureReducer image-bound annotation behavior", () => {
       x: 100,
       y: 100,
       text: "hi",
-      font: "Arial",
-      sizePt: 12,
-      bold: false,
-      italic: false,
-      color: "#000",
       imageId: "a",
       panelId: pidA,
+      style: { color: "#000" },
     };
     s = figureReducer(s, addAnnotation(text));
     s = figureReducer(s, swapPanels(pidA, pidB));
@@ -462,13 +444,10 @@ describe("figureReducer image-bound annotation behavior", () => {
       y: 15,
       sizePx: 60,
       rotationDeg: 0,
-      color: "#FF0000",
-      strokeWidthPx: 2,
-      fillMode: "outlined",
-      strokeStyle: "solid",
       imageId: "a",
       panelId: "p1",
       anchor: { imgU: 0.55, imgV: 0.55 },
+      style: { color: "#FF0000", fillMode: "outlined" },
     };
     expect(symbol.anchor?.imgU).toBe(0.55);
     expect(symbol.imageId).toBe("a");
@@ -571,14 +550,16 @@ function textAround(
   text: string,
   state: FigureState,
 ): TextAnnotation {
-  const style = initialDefaultTextStyle();
-  const { w, h } = textSize({ ...style, text });
-  return newText(x - w / 2, y - h / 2, text, style, hitFigure(state));
+  const { w, h } = textSize(text, DEFAULT_GLOBAL_STYLE.text);
+  return newText(x - w / 2, y - h / 2, text, hitFigure(state));
 }
 
-function middleOf(a: TextAnnotation | SymbolAnnotation): Point {
+function middleOf(
+  a: TextAnnotation | SymbolAnnotation,
+  look = DEFAULT_GLOBAL_STYLE.text,
+): Point {
   if (a.kind === "symbol") return [a.x, a.y];
-  const { w, h } = textSize(a);
+  const { w, h } = textSize(a.text, look);
   return [a.x + w / 2, a.y + h / 2];
 }
 
@@ -589,7 +570,7 @@ function withLabels(state: FigureState): FigureState {
     state,
     addAnnotations([
       textAround(label!, "cell", state),
-      newSymbol(...symbol!, initialDefaultSymbolStyle(), hitFigure(state)),
+      newSymbol(...symbol!, "arrow-filled-right", hitFigure(state)),
     ]),
   );
 }
@@ -765,8 +746,7 @@ describe("labels follow their image", () => {
       calibration: { pixelsPerUnit: 2, unit: "um", source: "manual" },
     };
     const start = { ...state, pool: [calibrated] };
-    const style = initialDefaultScalebarStyle();
-    const bar = newScaleBar(panelId, style, hitFigure(start))!;
+    const bar = newScaleBar(panelId, ANY_LENGTH, hitFigure(start))!;
     const { imageId: _old, ...unbound } = bar;
     const s = run(
       start,
@@ -822,30 +802,27 @@ describe("labels stay where they are", () => {
 });
 
 describe("a text", () => {
+  const figureSize = (sizePt: number): FigureAction =>
+    setGlobalStyle({
+      ...DEFAULT_GLOBAL_STYLE,
+      text: { ...DEFAULT_GLOBAL_STYLE.text, sizePt },
+    });
+
   it("stays inside its picture when that is flipped", () => {
     const { state, panelId } = placed();
     const near = drawnAt(state, 0.02, 0.5);
-    const text = newText(
-      ...near,
-      "Mitochondria",
-      initialDefaultTextStyle(),
-      hitFigure(state),
-    );
+    const text = newText(...near, "Mitochondria", hitFigure(state));
     const s = run(state, addAnnotation(text), flipPanelH(panelId));
-    const { x, sizePt } = s.annotations[0] as TextAnnotation;
-    const { w } = textSize(text);
-    expect(sizePt).toBe(text.sizePt);
-    expect(x + w).toBeCloseTo(drawnAt(s, 0.02, 0.5)[0], 6);
+    const flipped = s.annotations[0] as TextAnnotation;
+    const look = textLook(s.globalStyle, flipped);
+    const { w } = textSize("Mitochondria", DEFAULT_GLOBAL_STYLE.text);
+    expect(look.sizePt).toBe(DEFAULT_GLOBAL_STYLE.text.sizePt);
+    expect(flipped.x + w).toBeCloseTo(drawnAt(s, 0.02, 0.5)[0], 6);
   });
 
   it("is tied by its new middle once it says something else", () => {
     const { state, panelId } = placed();
-    const text = newText(
-      ...drawnAt(state, 0.1, 0.5),
-      "A",
-      initialDefaultTextStyle(),
-      hitFigure(state),
-    );
+    const text = newText(...drawnAt(state, 0.1, 0.5), "A", hitFigure(state));
     const longer = run(
       state,
       addAnnotation(text),
@@ -862,12 +839,159 @@ describe("a text", () => {
     expect(after[0]).not.toBeCloseTo(x, 0);
   });
 
+  it.each<[string, Partial<TextStyle>]>([
+    ["another font", { font: "Courier New" }],
+    ["another size", { sizePt: 40 }],
+    ["bold", { bold: true }],
+    ["italic", { italic: true }],
+  ])("stays on its spot in %s, the figure's or its own", (_what, change) => {
+    const { state, panelId } = placed();
+    const label = textAround(drawnAt(state, 0.3, 0.5), "Mitochondria", state);
+    const start = run(state, addAnnotation(label));
+    const text = { ...DEFAULT_GLOBAL_STYLE.text, ...change };
+    for (const action of [
+      setGlobalStyle({ ...DEFAULT_GLOBAL_STYLE, text }),
+      setOwnStyle([label.id], change),
+    ]) {
+      const changed = run(start, action);
+      const written = changed.annotations[0] as TextAnnotation;
+      // Its corner stays while it is written in another way.
+      expect([written.x, written.y]).toEqual([label.x, label.y]);
+      const [u, v] = spotAt(changed, middleOf(written, text));
+      const flipped = run(changed, flipPanelH(panelId));
+      const after = middleOf(flipped.annotations[0] as TextAnnotation, text);
+      const [x, y] = drawnAt(flipped, u, v);
+      expect(after[0]).toBeCloseTo(x, 6);
+      expect(after[1]).toBeCloseTo(y, 6);
+    }
+  });
+
+  it.each<[string, (id: string) => FigureAction, (id: string) => FigureAction]>(
+    [
+      ["a smaller figure size", () => figureSize(6), () => figureSize(12)],
+      ["a larger figure size", () => figureSize(24), () => figureSize(12)],
+      [
+        "a size of its own",
+        (id) => setOwnStyle([id], { sizePt: 24 }),
+        (id) => setOwnStyle([id], { sizePt: 12 }),
+      ],
+      [
+        "other words",
+        (id) => updateAnnotation(id, { text: "a" }),
+        (id) => updateAnnotation(id, { text: "Mitochondria" }),
+      ],
+    ],
+  )("whose spot is out of view keeps it in %s", (_what, change, back) => {
+    const { state, panelId } = placed();
+    const middle = drawnAt(state, 0.5, 0.5);
+    const { w } = hitFigure(state).panelRectsById.get(panelId)!;
+    const text = textAround(middle, "Mitochondria", state);
+    const start = run(state, addAnnotation(text));
+    const { anchor } = start.annotations[0] as TextAnnotation;
+    // Its middle is 5 px beside the panel, and its corner still in it.
+    const framed = { ...DEFAULT_TRANSFORM, zoom: 4, panX: w / 2 + 5 };
+    const hidden = run(start, setPanelTransform(panelId, framed));
+    expect([...labelsOutOfView(hidden)]).toEqual([text.id]);
+
+    const changed = run(hidden, change(text.id));
+    expect([...labelsOutOfView(changed)]).toEqual([text.id]);
+    expect(changed.annotations[0]).toHaveProperty("anchor", anchor);
+
+    const shown = run(changed, back(text.id), resetPanelTransform(panelId));
+    const [x, y] = middleOf(shown.annotations[0] as TextAnnotation);
+    expect(x).toBeCloseTo(middle[0], 6);
+    expect(y).toBeCloseTo(middle[1], 6);
+  });
+
+  it.each<[string, (panelId: string) => FigureAction]>([
+    ["flipped", flipPanelH],
+    ["turned", rotatePanel90],
+  ])(
+    "written larger while out of view is back at its place, and stays on its spot when the picture is %s",
+    (_what, turn) => {
+      const { state, panelId } = placed();
+      const label = textAround(drawnAt(state, 0.3, 0.4), "Mito", state);
+      const zoomedTo = (zoom: number, panX: number): FigureAction =>
+        setPanelTransform(panelId, { ...DEFAULT_TRANSFORM, zoom, panX });
+      const start = run(state, addAnnotation(label));
+      const hidden = run(start, zoomedTo(6, -900));
+      expect([...labelsOutOfView(hidden)]).toEqual([label.id]);
+
+      const larger = run(hidden, figureSize(40));
+      // It comes into view before the picture is back at its size.
+      const nearly = run(larger, zoomedTo(1.5, 0));
+      expect([...labelsOutOfView(nearly)]).toEqual([]);
+      const shown = run(nearly, resetPanelTransform(panelId));
+      const back = shown.annotations[0] as TextAnnotation;
+      expect(back.x).toBeCloseTo(label.x, 6);
+      expect(back.y).toBeCloseTo(label.y, 6);
+
+      const look = { ...DEFAULT_GLOBAL_STYLE.text, sizePt: 40 };
+      const [u, v] = spotAt(shown, middleOf(back, look));
+      const expectOnItsSpot = (s: FigureState): void => {
+        const after = middleOf(s.annotations[0] as TextAnnotation, look);
+        const [x, y] = drawnAt(s, u, v);
+        expect(after[0]).toBeCloseTo(x, 6);
+        expect(after[1]).toBeCloseTo(y, 6);
+      };
+      const once = run(shown, turn(panelId));
+      expectOnItsSpot(once);
+      expectOnItsSpot(run(once, turn(panelId)));
+
+      const unseen = run(larger, turn(panelId));
+      expect([...labelsOutOfView(unseen)]).toEqual([label.id]);
+      const { transform } = once.panels.find((p) => p.id === panelId)!;
+      expectOnItsSpot(run(unseen, setPanelTransform(panelId, transform!)));
+      // One step turns the picture back and shows all of it.
+      const [reset] = run(unseen, resetPanelTransform(panelId)).annotations;
+      expect((reset as TextAnnotation).x).toBeCloseTo(label.x, 6);
+      expect((reset as TextAnnotation).y).toBeCloseTo(label.y, 6);
+    },
+  );
+
+  it("written larger than its picture has room for stays on its spot in a flip", () => {
+    const { state, panelId } = placed();
+    const label = textAround(drawnAt(state, 0.02, 0.97), "Mito", state);
+    const start = run(state, addAnnotation(label));
+    const { anchor } = start.annotations[0] as TextAnnotation;
+    const larger = run(start, figureSize(40));
+    const written = larger.annotations[0] as TextAnnotation;
+    // Its new middle and its corner both lie beside the picture.
+    expect(written.anchor).toBe(anchor);
+    expect([...labelsOutOfView(larger)]).toEqual([]);
+
+    const look = { ...DEFAULT_GLOBAL_STYLE.text, sizePt: 40 };
+    const [u, v] = spotAt(larger, middleOf(written, look));
+    const flipped = run(larger, flipPanelH(panelId));
+    const after = middleOf(flipped.annotations[0] as TextAnnotation, look);
+    const [x, y] = drawnAt(flipped, u, v);
+    expect(after[0]).toBeCloseTo(x, 6);
+    expect(after[1]).toBeCloseTo(y, 6);
+  });
+
+  it("isn't touched by what doesn't change how it is written", () => {
+    const { state } = placed();
+    const at = drawnAt(state, 0.3, 0.5);
+    const own = { ...textAround(at, "cell", state), style: { sizePt: 9 } };
+    const { annotations } = run(state, addAnnotation(own));
+    const { text, letters, ...others } = DEFAULT_GLOBAL_STYLE;
+    for (const style of [
+      { text: { ...text, color: "#FF0000", halo: false }, letters, ...others },
+      { text, letters: { ...letters, sizePt: 40 }, ...others },
+      // It has a size of its own.
+      { text: { ...text, sizePt: 40 }, letters, ...others },
+    ]) {
+      const s = run({ ...state, annotations }, setGlobalStyle(style));
+      expect(s.globalStyle).toEqual(style);
+      expect(s.annotations).toBe(annotations);
+    }
+  });
+
   it("that hangs over the edge of its picture stays at its spot", () => {
     const { state, panelId } = placed();
     const text = newText(
       ...drawnAt(state, 0.99, 0.5),
       "Mitochondria",
-      initialDefaultTextStyle(),
       hitFigure(state),
     );
     expect(text.imageId).toBe("img");
@@ -886,10 +1010,9 @@ describe("a shape", () => {
     rotationDeg = 0,
   ): SymbolAnnotation {
     const { state, panelId } = placed();
-    const style = { ...initialDefaultSymbolStyle(), symbolId };
     const symbol = newSymbol(
       ...drawnAt(state, 0.5, 0.5),
-      style,
+      symbolId,
       hitFigure(state),
     );
     return arrowIn(
@@ -1057,7 +1180,7 @@ describe("labelsOutOfView", () => {
     const corner = newSymbol(
       x - 1e-9,
       y - 1e-9,
-      initialDefaultSymbolStyle(),
+      "arrow-filled-right",
       hitFigure(state),
     );
     expect(corner.imageId).toBe("img");

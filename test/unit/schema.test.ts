@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
 import {
   savedByAnother,
   validateMosaicFile,
@@ -7,7 +8,7 @@ import {
 } from "../../src/renderer/model/schema";
 
 const MIN_VALID: MosaicFile = {
-  schemaVersion: 5,
+  schemaVersion: 6,
   app: "mosaic-builder",
   appVersion: "0.1.0",
   createdAt: "2026-05-02T10:00:00Z",
@@ -27,28 +28,7 @@ const MIN_VALID: MosaicFile = {
     gutterColor: "#FFFFFF",
     outerGutter: true,
     annotations: [],
-    globalStyle: {
-      letters: {
-        enabled: true,
-        font: "Arial",
-        sizePt: 12,
-        color: "#000000",
-        corner: "tl",
-        paddingPx: 6,
-        bold: true,
-        italic: false,
-      },
-      scalebar: {
-        font: "Arial",
-        sizePt: 10,
-        color: "#FFFFFF",
-        barColor: "#FFFFFF",
-        thicknessPx: 4,
-        corner: "br",
-        paddingPx: 8,
-        showLabel: true,
-      },
-    },
+    globalStyle: DEFAULT_GLOBAL_STYLE,
     letterOverrides: {},
     letterPattern: "uppercase",
     layout: {
@@ -86,109 +66,16 @@ describe("panels that don't fit their grid", () => {
 });
 
 describe("validateMosaicFile", () => {
-  it("CURRENT_SCHEMA_VERSION is 5", () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(5);
+  it("CURRENT_SCHEMA_VERSION is 6", () => {
+    expect(CURRENT_SCHEMA_VERSION).toBe(6);
   });
 
   it("accepts a minimal valid file", () => {
     const r = validateMosaicFile(MIN_VALID);
     expect(r.ok).toBe(true);
     if (r.ok) {
-      expect(r.value.schemaVersion).toBe(5);
+      expect(r.value.schemaVersion).toBe(6);
       expect(r.value.state.rows).toBe(2);
-    }
-  });
-
-  it("accepts globalStyle.letters.halo when it is a boolean", () => {
-    const r = validateMosaicFile({
-      ...MIN_VALID,
-      state: {
-        ...MIN_VALID.state,
-        globalStyle: {
-          ...MIN_VALID.state.globalStyle,
-          letters: { ...MIN_VALID.state.globalStyle.letters, halo: true },
-        },
-      },
-    });
-    expect(r.ok).toBe(true);
-  });
-
-  it("rejects globalStyle.letters.halo when present but not a boolean", () => {
-    const r = validateMosaicFile({
-      ...MIN_VALID,
-      state: {
-        ...MIN_VALID.state,
-        globalStyle: {
-          ...MIN_VALID.state.globalStyle,
-          letters: {
-            ...MIN_VALID.state.globalStyle.letters,
-            halo: "yes",
-          } as unknown as MosaicFile["state"]["globalStyle"]["letters"],
-        },
-      },
-    });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/halo/);
-  });
-
-  it("rejects a text annotation whose halo is not a boolean", () => {
-    const r = validateMosaicFile({
-      ...MIN_VALID,
-      state: {
-        ...MIN_VALID.state,
-        annotations: [
-          {
-            id: "t1",
-            kind: "text",
-            z: 0,
-            x: 10,
-            y: 10,
-            text: "hi",
-            font: "Arial",
-            sizePt: 12,
-            bold: false,
-            italic: false,
-            color: "#000000",
-            halo: 1,
-          },
-        ] as unknown as MosaicFile["state"]["annotations"],
-      },
-    });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/halo/);
-  });
-
-  it("rejects a halo that is not a boolean, of the scale bars and a symbol", () => {
-    const { globalStyle } = MIN_VALID.state;
-    const symbol = {
-      id: "s1",
-      kind: "symbol",
-      z: 0,
-      symbolId: "shape-circle",
-      x: 10,
-      y: 10,
-      sizePx: 20,
-      rotationDeg: 0,
-      color: "#000000",
-      strokeWidthPx: 2,
-      fillMode: "filled",
-      strokeStyle: "solid",
-    };
-    const errorOf = (halo: unknown, more: object): string | null => {
-      const state = { ...MIN_VALID.state, ...more };
-      const r = validateMosaicFile({ ...MIN_VALID, state });
-      return r.ok ? null : `${typeof halo}: ${r.error}`;
-    };
-    for (const halo of [true, "yes"]) {
-      const bad =
-        halo === true ? null : (expect.stringMatching(/halo/) as string);
-      const scalebar = { ...globalStyle.scalebar, halo };
-      expect(
-        errorOf(halo, { globalStyle: { ...globalStyle, scalebar } }),
-      ).toEqual(bad);
-      expect(errorOf(halo, { annotations: [{ ...symbol, halo }] })).toEqual(
-        bad,
-      );
     }
   });
 
@@ -202,10 +89,6 @@ describe("validateMosaicFile", () => {
       y: 10,
       sizePx: 20,
       rotationDeg: 0,
-      color: "#000000",
-      strokeWidthPx: 2,
-      fillMode: "filled",
-      strokeStyle: "solid",
     };
     const check = (mirrored: unknown) =>
       validateMosaicFile({
@@ -217,77 +100,14 @@ describe("validateMosaicFile", () => {
     expect(bad.ok ? "" : bad.error).toMatch(/mirrored/);
   });
 
-  it("rejects schemaVersion 4 with a clear error", () => {
-    const r = validateMosaicFile({ ...MIN_VALID, schemaVersion: 4 });
+  it("rejects schemaVersion 5 with a clear error", () => {
+    const r = validateMosaicFile({ ...MIN_VALID, schemaVersion: 5 });
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.error).toMatch(
         /older format that is not supported|schemaVersion/,
       );
     }
-  });
-
-  it("accepts schemaVersion 5 when symbol annotations carry fillMode/strokeStyle", () => {
-    const r = validateMosaicFile({
-      ...MIN_VALID,
-      schemaVersion: 5,
-    });
-    expect(r.ok).toBe(true);
-  });
-
-  it("rejects a v5 symbol annotation missing fillMode", () => {
-    const r = validateMosaicFile({
-      ...MIN_VALID,
-      schemaVersion: 5,
-      state: {
-        ...MIN_VALID.state,
-        annotations: [
-          {
-            id: "s1",
-            kind: "symbol",
-            z: 0,
-            symbolId: "arrow-filled-right",
-            x: 10,
-            y: 10,
-            sizePx: 60,
-            rotationDeg: 0,
-            color: "#FF0000",
-            strokeWidthPx: 2,
-            strokeStyle: "solid",
-          },
-        ],
-      },
-    });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/fillMode/);
-  });
-
-  it("rejects a v5 symbol annotation with an invalid strokeStyle", () => {
-    const r = validateMosaicFile({
-      ...MIN_VALID,
-      schemaVersion: 5,
-      state: {
-        ...MIN_VALID.state,
-        annotations: [
-          {
-            id: "s1",
-            kind: "symbol",
-            z: 0,
-            symbolId: "arrow-filled-right",
-            x: 10,
-            y: 10,
-            sizePx: 60,
-            rotationDeg: 0,
-            color: "#FF0000",
-            strokeWidthPx: 2,
-            fillMode: "filled",
-            strokeStyle: "wavy",
-          },
-        ],
-      },
-    });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/strokeStyle/);
   });
 
   it.each([
@@ -498,6 +318,101 @@ describe("validateMosaicFile", () => {
   });
 });
 
+describe("the styles in a project", () => {
+  const errorOf = (more: object): string | null => {
+    const state = { ...MIN_VALID.state, ...more };
+    const r = validateMosaicFile({ ...MIN_VALID, state });
+    return r.ok ? null : r.error;
+  };
+  const place = { id: "a", z: 0, x: 10, y: 10 };
+  const ELEMENTS = {
+    text: { ...place, kind: "text", text: "hi" },
+    symbol: {
+      ...place,
+      kind: "symbol",
+      symbolId: "shape-circle",
+      sizePx: 20,
+      rotationDeg: 0,
+    },
+    scalebar: {
+      id: "a",
+      z: 0,
+      kind: "scalebar",
+      panelId: "p1",
+      lengthValue: 50,
+      lengthUnit: "um",
+    },
+  };
+
+  it.each([
+    ["letters", "enabled", "yes"],
+    ["letters", "corner", "top"],
+    ["letters", "paddingPx", -1],
+    ["letters", "bgColor", "none"],
+    ["text", "font", 1],
+    ["text", "sizePt", 0],
+    ["text", "italic", "yes"],
+    ["text", "halo", undefined],
+    ["symbols", "fillMode", "half"],
+    ["symbols", "strokeStyle", "wavy"],
+    ["symbols", "strokeWidthPx", -1],
+    ["symbols", "newSizePx", 3],
+    ["symbols", "newSizePx", 2001],
+    ["scalebar", "color", "white"],
+    ["scalebar", "thicknessPx", 0],
+    ["scalebar", "showLabel", "yes"],
+  ] as const)("refuses the figure's %s.%s of %s", (section, field, value) => {
+    const style = { ...DEFAULT_GLOBAL_STYLE[section], [field]: value };
+    const globalStyle = { ...DEFAULT_GLOBAL_STYLE, [section]: style };
+    expect(errorOf({ globalStyle })).toBe(
+      `state.globalStyle.${section}.${field}`,
+    );
+  });
+
+  it("refuses a figure without a style for one of the four kinds", () => {
+    const { text: _, ...globalStyle } = DEFAULT_GLOBAL_STYLE;
+    expect(errorOf({ globalStyle })).toBe(
+      "state.globalStyle.text: expected object",
+    );
+  });
+
+  it.each([
+    ["text", { bold: "yes" }, "bold"],
+    ["text", { sizePt: -1 }, "sizePt"],
+    ["text", { bgColor: "none" }, "bgColor"],
+    ["symbol", { strokeStyle: "wavy" }, "strokeStyle"],
+    ["symbol", { halo: 1 }, "halo"],
+    ["scalebar", { corner: "top" }, "corner"],
+    ["scalebar", { thicknessPx: 0 }, "thicknessPx"],
+  ] as const)("refuses a %s whose own style is %o", (kind, style, field) => {
+    expect(errorOf({ annotations: [{ ...ELEMENTS[kind], style }] })).toBe(
+      `state.annotations[0].style.${field}`,
+    );
+  });
+
+  it("refuses a letter's own corner that is none, and a style that is no object", () => {
+    expect(
+      errorOf({ letterOverrides: { p1: { style: { corner: "top" } } } }),
+    ).toBe("state.letterOverrides.p1.style.corner");
+    expect(errorOf({ letterOverrides: { p1: { style: 1 } } })).toBe(
+      "state.letterOverrides.p1.style: expected object",
+    );
+    expect(
+      errorOf({ annotations: [{ ...ELEMENTS.text, style: "bold" }] }),
+    ).toBe("state.annotations[0].style: expected object");
+  });
+
+  it("takes elements with some settings of their own, or none", () => {
+    const style = { bgColor: "#FFFFFF00", halo: false };
+    expect(
+      errorOf({
+        annotations: [ELEMENTS.text, { ...ELEMENTS.text, id: "b", style }],
+        letterOverrides: { p1: { text: "Z", style } },
+      }),
+    ).toBeNull();
+  });
+});
+
 describe("validateMosaicFile folders", () => {
   const withFolders = (folders: unknown) =>
     validateMosaicFile({ ...MIN_VALID, folders });
@@ -533,8 +448,8 @@ describe("validateMosaicFile folders", () => {
 
 describe("savedByAnother", () => {
   it.each([
-    [{ ...MIN_VALID, schemaVersion: 4 }, "older"],
-    [{ ...MIN_VALID, schemaVersion: 6 }, "newer"],
+    [{ ...MIN_VALID, schemaVersion: 5 }, "older"],
+    [{ ...MIN_VALID, schemaVersion: 7 }, "newer"],
     [MIN_VALID, null],
     [{ ...MIN_VALID, app: "another", schemaVersion: 1 }, null],
     [{ ...MIN_VALID, schemaVersion: "4" }, null],
@@ -544,10 +459,10 @@ describe("savedByAnother", () => {
   });
 });
 
-describe("schema v5 — layout (spec 11, carried into v5)", () => {
-  function v5File(layoutOverride?: object): unknown {
+describe("the layout of a project", () => {
+  function fileWith(layoutOverride?: object): unknown {
     return {
-      schemaVersion: 5,
+      schemaVersion: 6,
       app: "mosaic-builder",
       appVersion: "0.1.0",
       createdAt: "2026-05-09T00:00:00.000Z",
@@ -567,28 +482,7 @@ describe("schema v5 — layout (spec 11, carried into v5)", () => {
           { id: "p4", row: 1, col: 1, rowSpan: 1, colSpan: 1 },
         ],
         annotations: [],
-        globalStyle: {
-          letters: {
-            enabled: true,
-            font: "Arial",
-            sizePt: 12,
-            color: "#000000",
-            corner: "tl",
-            paddingPx: 6,
-            bold: true,
-            italic: false,
-          },
-          scalebar: {
-            font: "Arial",
-            sizePt: 10,
-            color: "#FFFFFF",
-            barColor: "#FFFFFF",
-            thicknessPx: 4,
-            corner: "br",
-            paddingPx: 8,
-            showLabel: true,
-          },
-        },
+        globalStyle: DEFAULT_GLOBAL_STYLE,
         letterOverrides: {},
         letterPattern: "uppercase",
         layout: layoutOverride ?? {
@@ -601,20 +495,20 @@ describe("schema v5 — layout (spec 11, carried into v5)", () => {
   }
 
   it("accepts a uniform layout with valid weights", () => {
-    const r = validateMosaicFile(v5File());
+    const r = validateMosaicFile(fileWith());
     expect(r.ok).toBe(true);
   });
 
   it("rejects uniform layout with mismatched colWeights length", () => {
     const r = validateMosaicFile(
-      v5File({ kind: "uniform", colWeights: [1.0], rowWeights: [0.5, 0.5] }),
+      fileWith({ kind: "uniform", colWeights: [1.0], rowWeights: [0.5, 0.5] }),
     );
     expect(r.ok).toBe(false);
   });
 
   it("accepts a free layout with valid rects", () => {
     const r = validateMosaicFile(
-      v5File({
+      fileWith({
         kind: "free",
         rects: {
           p1: { x: 0, y: 0, w: 100, h: 100 },
@@ -626,7 +520,7 @@ describe("schema v5 — layout (spec 11, carried into v5)", () => {
 
   it("rejects free layout with non-numeric rect", () => {
     const r = validateMosaicFile(
-      v5File({
+      fileWith({
         kind: "free",
         rects: { p1: { x: "wrong", y: 0, w: 100, h: 100 } },
       }),
@@ -635,7 +529,7 @@ describe("schema v5 — layout (spec 11, carried into v5)", () => {
   });
 
   it("rejects unknown layout.kind", () => {
-    const r = validateMosaicFile(v5File({ kind: "wat" }));
+    const r = validateMosaicFile(fileWith({ kind: "wat" }));
     expect(r.ok).toBe(false);
   });
 });

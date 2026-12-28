@@ -34,10 +34,7 @@ const circle = (
   symbolId: "shape-circle",
   sizePx,
   rotationDeg: 0,
-  color: "#000000",
-  strokeWidthPx: 1,
-  fillMode: "outlined",
-  strokeStyle: "solid",
+  style: { strokeWidthPx: 1, fillMode: "outlined" },
 });
 
 /** 2 × 2 panels, pictures in the upper two, and a wide gutter. */

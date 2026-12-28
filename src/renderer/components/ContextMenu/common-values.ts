@@ -1,4 +1,6 @@
-import type { Annotation } from "../../model/annotations";
+import type { SymbolAnnotation, TextAnnotation } from "../../model/annotations";
+import type { GlobalAnnoStyle } from "../../model/global-style";
+import { symbolLook, textLook } from "../../model/own-style";
 
 /** The value that all of them have, or null. */
 function common<T>(values: readonly T[]): T | null {
@@ -7,11 +9,15 @@ function common<T>(values: readonly T[]): T | null {
   return first;
 }
 
-/** Scale bars have theirs from the figure's style. */
-export function commonColor(annos: readonly Annotation[]): string | null {
+export function commonColor(
+  annos: readonly (TextAnnotation | SymbolAnnotation)[],
+  shared: GlobalAnnoStyle,
+): string | null {
   return common(
-    annos.flatMap((a) =>
-      a.kind === "scalebar" ? [] : [a.color.toUpperCase()],
-    ),
+    annos.map((a) => {
+      const look =
+        a.kind === "text" ? textLook(shared, a) : symbolLook(shared, a);
+      return look.color.toUpperCase();
+    }),
   );
 }

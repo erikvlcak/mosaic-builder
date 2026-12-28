@@ -1,4 +1,4 @@
-import type { BarLength, ScaleBarAnnotation } from "../model/annotations";
+import type { BarLength } from "../model/annotations";
 import type { ScaleBarStyle } from "../model/global-style";
 import type { Calibration, ImagePoolItem } from "../model/pool";
 import type { PanelCrop, PanelTransform } from "../model/panels";
@@ -260,12 +260,13 @@ export interface PlacedScaleBar {
 /**
  * Where a scale bar and its label are drawn: on the picture that the panel
  * shows, not beside it, where nothing sets them off. The canvas and the bar's
- * clickable area both take it from here (right-click menu, design D25). Null
- * when nothing is drawn, for example without a calibration.
+ * clickable area both take it from here (right-click menu, design D25). `look`
+ * is the bar's `scaleBarLook`. Null when nothing is drawn, for example without a
+ * calibration.
  */
 export function placeScaleBar(
-  bar: ScaleBarAnnotation,
-  style: ScaleBarStyle,
+  bar: BarLength,
+  look: ScaleBarStyle,
   panelRect: PanelRect,
   transform: PanelTransform,
   image: ImagePoolItem,
@@ -275,13 +276,13 @@ export function placeScaleBar(
   const picture = visiblePicture(panelRect, transform, image);
   if (barLength <= 0 || picture === null) return null;
 
-  const corner = bar.cornerOverride ?? style.corner;
+  const { corner } = look;
   const atCorner = scaleBarRect(
     corner,
-    style.paddingPx,
+    look.paddingPx,
     picture,
     barLength,
-    style.thicknessPx,
+    look.thicknessPx,
   );
   const rect = isBarTooLong(bar, panelRect, transform, image)
     ? atCorner
@@ -291,7 +292,7 @@ export function placeScaleBar(
           within(picture.x, picture.w, atCorner.x + barLength / 2, barLength) -
           barLength / 2,
       };
-  if (!style.showLabel) return { rect, label: null };
+  if (!look.showLabel) return { rect, label: null };
 
   const text = barLabel(bar);
   // Place the label on the side of the bar facing INTO the panel: above the
@@ -308,8 +309,8 @@ export function placeScaleBar(
       measure(text) + 2 * LABEL_GAP_PX,
     ),
     y: isTopCorner
-      ? rect.y + rect.h + LABEL_GAP_PX + style.sizePt // The tail of the µ hangs below the line.
-      : rect.y - LABEL_GAP_PX - style.sizePt / 4,
+      ? rect.y + rect.h + LABEL_GAP_PX + look.sizePt // The tail of the µ hangs below the line.
+      : rect.y - LABEL_GAP_PX - look.sizePt / 4,
   };
   return { rect, label };
 }

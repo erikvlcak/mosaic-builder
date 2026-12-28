@@ -15,10 +15,7 @@ const SYMBOL: SymbolAnnotation = {
   y: 450,
   sizePx: 40,
   rotationDeg: 0,
-  color: "#000000",
-  strokeWidthPx: 2,
-  fillMode: "outlined",
-  strokeStyle: "solid",
+  style: { fillMode: "outlined" },
 };
 
 /** A picture at the top left with a scale bar, a text, a symbol, and letters. */

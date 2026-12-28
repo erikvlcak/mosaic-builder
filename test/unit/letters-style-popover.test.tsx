@@ -5,6 +5,7 @@ import { LettersStylePopover } from "../../src/renderer/components/Toolbar/Lette
 import { initialFigureState } from "../../src/renderer/model/figure-state";
 import type { FigureState } from "../../src/renderer/model/figure-state";
 import type { FigureAction } from "../../src/renderer/model/figure-actions";
+import { panel } from "../helpers/figures";
 
 type SetGlobalStyle = Extract<FigureAction, { type: "SET_GLOBAL_STYLE" }>;
 
@@ -83,9 +84,7 @@ describe("LettersStylePopover", () => {
     };
     const { lastLetters, commit } = setup(state);
     fireEvent.click(screen.getByLabelText("Background transparent"));
-    const letters = lastLetters();
-    expect(letters).toBeDefined();
-    expect("bgColor" in letters!).toBe(false);
+    expect(lastLetters()?.bgColor).toBe("#FFFFFF00");
     expectSealed(commit);
   });
 
@@ -128,27 +127,29 @@ describe("LettersStylePopover", () => {
     expect(commit.flush).toHaveBeenCalled();
   });
 
-  it("shows 'Reset all letter overrides' only while an override exists", () => {
+  it("Reset all is for the letters with a style of their own", () => {
     const { dispatch } = setup({
       ...initialFigureState(),
-      letterOverrides: { p1: { text: "Z" } },
+      panels: [panel("p1", 0, 0), panel("p2", 0, 1)],
+      letterOverrides: { p1: { text: "Z" }, p2: { style: { bold: false } } },
     });
-    const btn = screen.getByRole("button", {
-      name: /reset all letter overrides/i,
-    });
+    const btn = screen.getByRole("button", { name: "Reset all" });
     expect(btn.getAttribute("title")).toBe(
-      "Removes the text, font, size, style, color and background set on single letters. All follow the pattern and the style above again.",
+      "All letters follow the style above again. Typed letters stay.",
     );
     fireEvent.click(btn);
     expect(dispatch).toHaveBeenCalledWith({
-      type: "CLEAR_ALL_LETTER_OVERRIDES",
+      type: "RESET_OWN_STYLES",
+      ids: ["letter:p2"],
     });
   });
 
-  it("hides the reset button when no override exists", () => {
-    setup();
-    expect(
-      screen.queryByRole("button", { name: /reset all letter overrides/i }),
-    ).toBeNull();
+  it("hides the reset button when no letter has its own style", () => {
+    setup({
+      ...initialFigureState(),
+      panels: [panel("p1", 0, 0)],
+      letterOverrides: { p1: { text: "Z" } },
+    });
+    expect(screen.queryByRole("button", { name: "Reset all" })).toBeNull();
   });
 });

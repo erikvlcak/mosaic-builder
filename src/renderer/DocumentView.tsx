@@ -39,6 +39,7 @@ import {
 import {
   newScaleBar,
   nudgePatch,
+  type NewBarLength,
 } from "./components/Annotations/new-annotation";
 import { CalibrationModal } from "./components/Annotations/CalibrationModal";
 import { RelinkModal } from "./components/Modals/RelinkModal";
@@ -75,12 +76,7 @@ import {
   figureReducer,
   type FigureState,
 } from "./model/figure-state";
-import { initialDefaultSymbolStyle } from "./model/default-symbol-style";
-import { initialDefaultTextStyle } from "./model/default-text-style";
-import {
-  type DefaultScalebarStyle,
-  initialDefaultScalebarStyle,
-} from "./model/default-scalebar-style";
+import { DEFAULT_SYMBOL_ID } from "./symbols/library";
 import {
   resizeGrid,
   setGutterPx,
@@ -187,10 +183,6 @@ const FIGURE_CANVAS = {
   heightPx: FIGURE_PX_H,
   background: CANVAS_BG,
 };
-
-// The tools have no settings (one place for settings, design D16).
-const NEW_TEXT_STYLE = initialDefaultTextStyle();
-const NEW_SYMBOL_STYLE = initialDefaultSymbolStyle();
 
 /** The tab's project file as the last save or load left it. */
 interface ProjectFile {
@@ -346,9 +338,11 @@ export const DocumentView = memo(function DocumentView({
     useState<PanelInteraction>(null);
   const focusedPanelId = focusedIdOf(panelInteraction);
   const [activeTool, setActiveTool] = useState<Tool>("select");
-  const [defaultScalebarStyle, setDefaultScalebarStyle] =
-    useState<DefaultScalebarStyle>(initialDefaultScalebarStyle);
-  // UI-only, like the scale bar's defaults above: at most one STYLE popover open.
+  const [nextBarLength, setNextBarLength] = useState<NewBarLength>({
+    lengthValue: null,
+    lengthUnit: "um",
+  });
+  // UI-only, like the next bar's length above: at most one STYLE popover open.
   const [openStylePopover, setOpenStylePopover] =
     useState<StylePopoverId | null>(null);
   // A tab opened from a file is that file from its first render, before the
@@ -1353,7 +1347,7 @@ export const DocumentView = memo(function DocumentView({
       const now = currentState();
       const bar = newScaleBar(
         panelId,
-        defaultScalebarStyle,
+        nextBarLength,
         hitFigureOf(
           deriveFigure(now, { canvas: FIGURE_CANVAS }),
           new Map(now.pool.map((item) => [item.id, item])),
@@ -1363,7 +1357,7 @@ export const DocumentView = memo(function DocumentView({
       dispatch(addAnnotation(bar));
       history.commit();
     },
-    [currentState, defaultScalebarStyle, dispatch, history],
+    [currentState, nextBarLength, dispatch, history],
   );
 
   // Calibration succeeded — if it was opened to add a scale bar, place the
@@ -1379,7 +1373,7 @@ export const DocumentView = memo(function DocumentView({
     state,
     dispatch,
     hit,
-    symbolStyle: NEW_SYMBOL_STYLE,
+    symbolId: DEFAULT_SYMBOL_ID,
     wrapperRef,
     focusedPanelId,
     setPanelInteraction,
@@ -1389,7 +1383,7 @@ export const DocumentView = memo(function DocumentView({
       clearSelectedFiles();
     },
     addScaleBar,
-    scaleBarUnit: defaultScalebarStyle.lengthUnit,
+    scaleBarUnit: nextBarLength.lengthUnit,
     calibrateForScaleBar: onRequestCalibration,
   });
 
@@ -1982,10 +1976,9 @@ export const DocumentView = memo(function DocumentView({
                     <AnnotationInteractionLayer
                       ref={annotationLayerRef}
                       activeTool={activeTool}
-                      defaultSymbolStyle={NEW_SYMBOL_STYLE}
-                      defaultTextStyle={NEW_TEXT_STYLE}
-                      defaultScalebarStyle={defaultScalebarStyle}
-                      onDefaultScalebarStyleChange={setDefaultScalebarStyle}
+                      symbolId={DEFAULT_SYMBOL_ID}
+                      nextBarLength={nextBarLength}
+                      onNextBarLengthChange={setNextBarLength}
                       figure={figure}
                       panelRectsById={panelRectsByIdMemo}
                       imagesById={imagesByIdMemo}

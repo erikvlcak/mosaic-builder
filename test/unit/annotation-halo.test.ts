@@ -3,7 +3,7 @@ import type { DrawCtx } from "../../src/renderer/render/draw-figure";
 import { drawAnnotations } from "../../src/renderer/render/draw-annotations";
 import type { Figure } from "../../src/renderer/model/types";
 import { DEFAULT_GLOBAL_STYLE } from "../../src/renderer/model/global-style";
-import { initialDefaultTextStyle } from "../../src/renderer/model/default-text-style";
+import type { OwnTextStyle } from "../../src/renderer/model/own-style";
 
 interface Call {
   op: string;
@@ -106,19 +106,6 @@ function letterStyle(patch: Record<string, unknown>) {
 }
 
 describe("letter halo", () => {
-  it("emits no strokeText when halo is absent (backward compatible)", () => {
-    const ctx = makeRecorder();
-    const fig = figWith(
-      [{ id: "letter:p1", kind: "letter", panelId: "p1", z: 0, text: "A" }],
-      // Explicit undefined = the pre-halo shape (default now ships halo: true).
-      letterStyle({ color: "#000000", halo: undefined }),
-    );
-    drawAnnotations(ctx, fig, DEPS);
-    expect(ctx.calls.some((c) => c.op === "strokeText")).toBe(false);
-    // The fillText call is still present and unchanged.
-    expect(ctx.calls.some((c) => c.op === "fillText")).toBe(true);
-  });
-
   it("emits no strokeText when halo is explicitly false", () => {
     const ctx = makeRecorder();
     const fig = figWith(
@@ -183,7 +170,7 @@ describe("letter halo", () => {
 });
 
 describe("text halo", () => {
-  function textAnno(patch: Record<string, unknown>) {
+  function textAnno(own: OwnTextStyle) {
     return {
       id: "t1",
       kind: "text" as const,
@@ -191,18 +178,13 @@ describe("text halo", () => {
       x: 50,
       y: 60,
       text: "Hi",
-      font: "Arial",
-      sizePt: 14,
-      bold: false,
-      italic: false,
-      color: "#000000",
-      ...patch,
+      style: own,
     };
   }
 
-  it("emits no strokeText when halo is absent (backward compatible)", () => {
+  it("emits no strokeText when halo is off for this text", () => {
     const ctx = makeRecorder();
-    const fig = figWith([textAnno({})]);
+    const fig = figWith([textAnno({ halo: false })]);
     drawAnnotations(ctx, fig, DEPS);
     expect(ctx.calls.some((c) => c.op === "strokeText")).toBe(false);
   });
@@ -237,7 +219,7 @@ describe("halo defaults", () => {
   });
 
   it("default text style ships halo on (black glyph stays legible on dark panels)", () => {
-    const s = initialDefaultTextStyle();
+    const s = DEFAULT_GLOBAL_STYLE.text;
     expect(s.halo).toBe(true);
     expect(s.color).toBe("#000000");
   });

@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { isTransparentHex, TRANSPARENT_HEX } from "../../../model/color";
 import { useDraft } from "./useDraft";
 
 interface Props {
@@ -10,14 +11,6 @@ interface Props {
   allowAlpha?: boolean;
 }
 
-const HEX8 = /^#[0-9A-Fa-f]{8}$/;
-
-/**
- * Canonical "no fill" value. Callers that store an optional color compare
- * against this to drop the field instead of persisting a zero-alpha fill.
- */
-export const TRANSPARENT_HEX = "#FFFFFF00";
-
 /**
  * The color that is meant, as "#RRGGBB" or "#RRGGBBAA". Other programs copy it
  * without the "#", in the short form, or with a space.
@@ -28,10 +21,6 @@ function hexOf(typed: string, allowAlpha: boolean): string | null {
   if (digits.length === 3) return `#${digits.replace(/./g, "$&$&")}`;
   const isWhole = digits.length === 6 || (allowAlpha && digits.length === 8);
   return isWhole ? `#${digits}` : null;
-}
-
-export function isTransparentHex(s: string): boolean {
-  return HEX8.test(s) && s.slice(7).toLowerCase() === "00";
 }
 
 /**

@@ -5,14 +5,17 @@ import {
   foldersFrom,
   fromMosaicFile,
 } from "../../src/renderer/model/serialize";
-import { initialFigureState } from "../../src/renderer/model/figure-state";
+import {
+  initialFigureState,
+  type FigureState,
+} from "../../src/renderer/model/figure-state";
 import {
   figureReducer,
   relinkPoolImage,
 } from "../../src/renderer/model/figure-actions";
 import type { ImagePoolItem } from "../../src/renderer/model/pool";
 import type { FolderSet } from "../../src/renderer/model/folders";
-import type { MosaicFile } from "../../src/renderer/model/schema";
+import { validateMosaicFile } from "../../src/renderer/model/schema";
 
 const SAMPLE_IMG: ImagePoolItem = {
   id: "img1",
@@ -44,14 +47,14 @@ it("a project has nothing that is only true of the file as it is now", () => {
 });
 
 describe("toMosaicFile", () => {
-  it("emits schemaVersion=5, app=mosaic-builder, copies state through", () => {
+  it("emits schemaVersion=6, app=mosaic-builder, copies state through", () => {
     const f = toMosaicFile({
       state: initialFigureState(),
       canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
       appVersion: "0.1.0",
       now: () => "2026-05-02T10:00:00Z",
     });
-    expect(f.schemaVersion).toBe(5);
+    expect(f.schemaVersion).toBe(6);
     expect(f.app).toBe("mosaic-builder");
     expect(f.appVersion).toBe("0.1.0");
     expect(f.createdAt).toBe("2026-05-02T10:00:00Z");
@@ -376,113 +379,85 @@ describe("relink round-trip (2.2)", () => {
   });
 });
 
-describe("serialize — letter halo (optional, backward-compatible)", () => {
-  it("round-trips globalStyle.letters.halo = true through v5", () => {
-    const base = initialFigureState();
-    const state = {
-      ...base,
-      globalStyle: {
-        ...base.globalStyle,
-        letters: { ...base.globalStyle.letters, halo: true },
-      },
-    };
-    const file = toMosaicFile({
-      state,
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      appVersion: "0.1.0",
-      now: () => "2026-07-11T00:00:00Z",
-    });
-    expect(file.state.globalStyle.letters.halo).toBe(true);
-    const back = fromMosaicFile(file);
-    expect(back.state.globalStyle.letters.halo).toBe(true);
-  });
+describe("the styles of a project", () => {
+  const reopened = (state: FigureState): FigureState => {
+    const canvas = { widthPx: 800, heightPx: 600, background: "#FFFFFF" };
+    const file = toMosaicFile({ state, canvas, appVersion: "0.1.0" });
+    const read = validateMosaicFile(JSON.parse(JSON.stringify(file)));
+    if (!read.ok) throw new Error(read.error);
+    return fromMosaicFile(read.value).state;
+  };
+  const place = { z: 0, x: 10, y: 10 };
+  const bar = { z: 0, kind: "scalebar", lengthUnit: "um" } as const;
 
-  it("round-trips a text annotation's halo flag through v5", () => {
-    const base = initialFigureState();
-    const state = {
-      ...base,
+  it("come back, the figure's and what an element sets itself", () => {
+    const blank = initialFigureState();
+    const panelId = blank.panels[0]!.id;
+    const { letters, text, symbols, scalebar } = blank.globalStyle;
+    const state: FigureState = {
+      ...blank,
+      globalStyle: {
+        letters: { ...letters, bgColor: "#112233", corner: "br" },
+        text: { ...text, sizePt: 20, halo: false },
+        symbols: { ...symbols, strokeStyle: "dotted", newSizePx: 90 },
+        scalebar: { ...scalebar, corner: "tl", showLabel: false },
+      },
+      letterOverrides: {
+        // No background, and no halo, where the figure's letters have them.
+        [panelId]: {
+          text: "Z",
+          style: { bgColor: "#FFFFFF00", halo: false, corner: "tr" },
+        },
+      },
       annotations: [
         {
+          ...place,
           id: "t1",
-          kind: "text" as const,
-          z: 0,
-          x: 10,
-          y: 10,
+          kind: "text",
           text: "Legend",
-          font: "Arial",
-          sizePt: 12,
-          bold: false,
-          italic: false,
-          color: "#000000",
-          halo: true,
+          style: { bgColor: "#FFFFFF00", halo: true },
+        },
+        { ...place, id: "t2", kind: "text", text: "follows" },
+        {
+          ...place,
+          id: "s1",
+          kind: "symbol",
+          symbolId: "shape-circle",
+          sizePx: 20,
+          rotationDeg: 0,
+          style: { halo: false, strokeWidthPx: 0 },
+        },
+        {
+          ...bar,
+          id: "b1",
+          panelId,
+          lengthValue: 50,
+          style: { corner: "br", halo: false },
         },
       ],
     };
-    const file = toMosaicFile({
-      state,
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      appVersion: "0.1.0",
-    });
-    const back = fromMosaicFile(file);
-    const t = back.state.annotations[0];
-    expect(t?.kind).toBe("text");
-    expect((t as { halo?: boolean }).halo).toBe(true);
+    expect(reopened(state)).toEqual(state);
   });
 
-  it("a pre-halo file (no halo field) loads without injecting halo (renders as before)", () => {
-    // v5 file whose letters block lacks `halo` — must load unchanged so it
-    // renders pixel-identically (absent ⇒ no stroke pass).
-    const v5 = {
-      schemaVersion: 5 as const,
-      app: "mosaic-builder" as const,
-      appVersion: "0.1.0",
-      createdAt: "2026-05-02T00:00:00Z",
-      modifiedAt: "2026-05-02T00:00:00Z",
-      canvas: { widthPx: 800, heightPx: 600, background: "#FFFFFF" },
-      state: {
-        rows: 1,
-        cols: 1,
-        gutterPx: 12,
-        gutterColor: "#FFFFFF",
-        outerGutter: true,
-        pool: [],
-        panels: [{ id: "p1", row: 0, col: 0, rowSpan: 1, colSpan: 1 }],
-        annotations: [],
-        globalStyle: {
-          letters: {
-            enabled: true,
-            font: "Arial",
-            sizePt: 12,
-            color: "#000000",
-            corner: "tl" as const,
-            paddingPx: 6,
-            bold: true,
-            italic: false,
-            // intentionally no halo — pre-halo file
-          },
-          scalebar: {
-            font: "Arial",
-            sizePt: 10,
-            color: "#FFFFFF",
-            barColor: "#FFFFFF",
-            thicknessPx: 4,
-            corner: "br" as const,
-            paddingPx: 8,
-            showLabel: true,
-          },
-        },
-        letterOverrides: {},
-        letterPattern: "uppercase" as const,
-        layout: { kind: "uniform" as const, colWeights: [1], rowWeights: [1] },
-      },
-    };
-    const r = fromMosaicFile(v5 as unknown as MosaicFile);
-    expect(r.state.globalStyle.letters.halo).toBeUndefined();
+  it("lose what a kind has no setting for, and are gone when nothing is left", () => {
+    const blank = initialFigureState();
+    const panelId = blank.panels[0]!.id;
+    const unknown = { style: { shadow: true } } as object;
+    const back = reopened({
+      ...blank,
+      letterOverrides: { [panelId]: unknown },
+      annotations: [
+        { ...place, id: "t1", kind: "text", text: "a", ...unknown },
+        { ...bar, id: "b1", panelId, lengthValue: 50, style: {} },
+      ],
+    });
+    expect(back.letterOverrides).toEqual({});
+    for (const a of back.annotations) expect(a).not.toHaveProperty("style");
   });
 });
 
-describe("serialize — layout v5 (spec 11 carried into v5)", () => {
-  it("toMosaicFile writes schemaVersion 5 with state.layout", () => {
+describe("the layout of a project", () => {
+  it("toMosaicFile writes schemaVersion 6 with state.layout", () => {
     const state = initialFigureState();
     const file = toMosaicFile({
       state,
@@ -490,7 +465,7 @@ describe("serialize — layout v5 (spec 11 carried into v5)", () => {
       appVersion: "0.1.0",
       now: () => "2026-05-09T00:00:00.000Z",
     });
-    expect(file.schemaVersion).toBe(5);
+    expect(file.schemaVersion).toBe(6);
     expect(file.state.layout).toEqual({
       kind: "uniform",
       colWeights: [0.5, 0.5],
@@ -498,7 +473,7 @@ describe("serialize — layout v5 (spec 11 carried into v5)", () => {
     });
   });
 
-  it("round-trips a free-form layout through v5", () => {
+  it("round-trips a free-form layout", () => {
     const state = initialFigureState();
     const free: typeof state = {
       ...state,

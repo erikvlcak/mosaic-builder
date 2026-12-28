@@ -1,5 +1,6 @@
 import type { ScaleBarAnnotation } from "../../model/annotations";
-import { updateAnnotation } from "../../model/figure-actions";
+import { setOwnStyle, updateAnnotation } from "../../model/figure-actions";
+import { scaleBarLook } from "../../model/own-style";
 import { withUnit } from "../../render/scalebar";
 import { unitsFor } from "../Annotations/length-units";
 import { CornerField } from "../Properties/inputs/CornerField";
@@ -22,8 +23,7 @@ export function ScaleBarMenu({
   const { state, dispatch } = env;
   const patch = (p: Partial<ScaleBarAnnotation>): void =>
     dispatch(updateAnnotation(anno.id, p));
-  // Where the bar is drawn: one without a corner follows the figure's.
-  const corner = anno.cornerOverride ?? state.globalStyle.scalebar.corner;
+  const { corner } = scaleBarLook(state.globalStyle, anno);
   const imageId = state.panels.find((p) => p.id === anno.panelId)?.imageId;
   const image = state.pool.find((item) => item.id === imageId);
   return (
@@ -47,11 +47,13 @@ export function ScaleBarMenu({
         <CornerField
           label="Corner"
           value={corner}
-          onChange={(cornerOverride) => {
+          onChange={(chosen) => {
             // The bar may only follow the figure's corner. Giving it that one
             // as its own would be an undo step that shows nothing.
-            if (cornerOverride === corner) return;
-            menu.run(() => patch({ cornerOverride }));
+            if (chosen === corner) return;
+            menu.run(() =>
+              dispatch(setOwnStyle([anno.id], { corner: chosen })),
+            );
           }}
         />
       </MenuFields>
